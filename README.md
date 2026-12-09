@@ -21,3 +21,7 @@ with `VITE_API_BASE_URL` (the API's `CORS_ORIGINS` must then allow this site).
 - `npm run dev`: dev server
 - `npm test`: unit tests (Vitest)
 - `npm run build`: type check and production build into `dist/`
+
+## License
+
+MIT, see [LICENSE](LICENSE).
