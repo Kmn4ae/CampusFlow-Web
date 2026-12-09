@@ -1,0 +1,133 @@
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import UploadWorkbench from "../UploadWorkbench";
+import { batchReceipts, ocrReceipt } from "../../lib/api";
+import type { BatchFileOutcome, ReceiptOut } from "../../types/receipt";
+
+vi.mock("../../lib/api", () => ({
+  MAX_BATCH_FILES: 20,
+  ALLOWED_EXTENSIONS: [".pdf", ".jpg", ".jpeg", ".png", ".webp"],
+  fileError: (f: File) => (/\.(pdf|jpe?g|png|webp)$/i.test(f.name) ? null : "지원하지 않는 형식입니다."),
+  ocrReceipt: vi.fn(),
+  batchReceipts: vi.fn(),
+  confirmReceipt: vi.fn(),
+  ApiError: class ApiError extends Error {},
+}));
+
+const receipt = (name: string): ReceiptOut => ({
+  merchant_name: name, raw_merchant_name: name, business_number: "", transaction_date: "", subtotal: null, tax: null,
+  total_amount: 0, discount_amount: null, representative: "", approval_number: "", file_hash: "h", items: [],
+  suggested_merchant_name: "", merchant_confidence: null, receipt_fingerprint: "", image_path: "",
+  duplicate_of_id: null, duplicate_reason: "", validation: null,
+});
+const outcome = (o: Partial<BatchFileOutcome>): BatchFileOutcome => ({
+  filename: "", status: "ok", receipt: null, receipt_id: null, duplicate_of_id: null, error: null, ...o,
+});
+const png = (n: string) => new File(["x"], n, { type: "image/png" });
+const pick = (...files: File[]) => fireEvent.change(screen.getByLabelText("영수증 파일"), { target: { files } });
+
+// editors of non-selected items stay mounted but hidden
+const merchantInput = () => screen.getAllByLabelText("상호").find((el) => !el.closest("[hidden]"))!;
+
+beforeEach(() => {
+  vi.spyOn(URL, "createObjectURL").mockImplementation(() => "blob:mock");
+  vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+});
+
+describe("UploadWorkbench", () => {
+  it("1 file uses ocrReceipt and shows the editor", async () => {
+    vi.mocked(ocrReceipt).mockResolvedValue(receipt("한가게"));
+    render(<UploadWorkbench />);
+    pick(png("a.png"));
+    await userEvent.click(screen.getByRole("button", { name: "인식 시작" }));
+    expect(await screen.findByLabelText("상호")).toHaveValue("한가게");
+    expect(ocrReceipt).toHaveBeenCalledTimes(1);
+    expect(batchReceipts).not.toHaveBeenCalled();
+    expect(screen.getByText("완료")).toBeInTheDocument();
+  });
+
+  it("2 files use batchReceipts with autoSave; skipped outcome is selectable and editable", async () => {
+    vi.mocked(batchReceipts).mockResolvedValue([
+      outcome({ status: "skipped", receipt: receipt("건너뜀가게") }),
+      outcome({ status: "error", error: "깨진 파일" }),
+    ]);
+    render(<UploadWorkbench />);
+    pick(png("a.png"), png("b.png"));
+    await userEvent.click(screen.getByLabelText("자동 저장"));
+    await userEvent.click(screen.getByRole("button", { name: "인식 시작" }));
+    await waitFor(() => expect(batchReceipts).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(batchReceipts).mock.calls[0][1]).toBe(true);
+    expect(vi.mocked(batchReceipts).mock.calls[0][0].map((f) => f.name)).toEqual(["a.png", "b.png"]);
+    expect(await screen.findByText("건너뜀")).toBeInTheDocument();
+    expect(screen.getByText("오류")).toBeInTheDocument();
+    expect(ocrReceipt).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "a.png" }));
+    const merchant = await screen.findByLabelText("상호");
+    await userEvent.clear(merchant);
+    await userEvent.type(merchant, "수정");
+    expect(merchant).toHaveValue("수정");
+  });
+
+  it("keeps unsaved edits when switching between queue items", async () => {
+    vi.mocked(batchReceipts).mockResolvedValue([
+      outcome({ receipt: receipt("A가게") }),
+      outcome({ receipt: receipt("B가게") }),
+    ]);
+    render(<UploadWorkbench />);
+    pick(png("a.png"), png("b.png"));
+    await userEvent.click(screen.getByRole("button", { name: "인식 시작" }));
+    await screen.findAllByText("완료");
+    await userEvent.click(screen.getByRole("button", { name: "a.png" }));
+    await userEvent.type(merchantInput(), "수정");
+    await userEvent.click(screen.getByRole("button", { name: "b.png" }));
+    expect(merchantInput()).toHaveValue("B가게");
+    await userEvent.click(screen.getByRole("button", { name: "a.png" }));
+    expect(merchantInput()).toHaveValue("A가게수정");
+  });
+
+  it("keeps edits of other items after removing the selected one", async () => {
+    vi.mocked(batchReceipts).mockResolvedValue([
+      outcome({ receipt: receipt("A가게") }),
+      outcome({ receipt: receipt("B가게") }),
+    ]);
+    render(<UploadWorkbench />);
+    pick(png("a.png"), png("b.png"));
+    await userEvent.click(screen.getByRole("button", { name: "인식 시작" }));
+    await screen.findAllByText("완료");
+    await userEvent.click(screen.getByRole("button", { name: "b.png" }));
+    await userEvent.type(merchantInput(), "수정");
+    await userEvent.click(screen.getByRole("button", { name: "a.png" }));
+    await userEvent.click(screen.getByRole("button", { name: "a.png 제거" }));
+    await userEvent.click(screen.getByRole("button", { name: "b.png" }));
+    expect(merchantInput()).toHaveValue("B가게수정");
+  });
+
+  it("1 file with auto-save uses batchReceipts", async () => {
+    vi.mocked(batchReceipts).mockResolvedValue([outcome({ receipt: receipt("A"), receipt_id: 5 })]);
+    render(<UploadWorkbench />);
+    pick(png("a.png"));
+    await userEvent.click(screen.getByLabelText("자동 저장"));
+    await userEvent.click(screen.getByRole("button", { name: "인식 시작" }));
+    expect(await screen.findByText("저장됨")).toBeInTheDocument();
+    expect(ocrReceipt).not.toHaveBeenCalled();
+    expect(vi.mocked(batchReceipts).mock.calls[0][1]).toBe(true);
+  });
+
+  it("rejects a bad extension with an error and does not queue it", () => {
+    render(<UploadWorkbench />);
+    pick(new File(["x"], "a.txt", { type: "text/plain" }));
+    expect(screen.getByRole("alert")).toHaveTextContent("a.txt: 지원하지 않는 형식입니다.");
+    expect(screen.queryByText("대기")).not.toBeInTheDocument();
+  });
+
+  it("revokes the object URL when the file is removed", async () => {
+    render(<UploadWorkbench />);
+    pick(png("a.png"));
+    await waitFor(() => expect(URL.createObjectURL).toHaveBeenCalledTimes(1));
+    expect(screen.getByAltText("a.png 미리보기")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "a.png 제거" }));
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:mock");
+    expect(within(document.body).queryByText("a.png")).not.toBeInTheDocument();
+  });
+});

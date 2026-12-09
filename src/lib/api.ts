@@ -1,0 +1,182 @@
+import type {
+  BatchFileOutcome,
+  ConfirmReceiptRequest,
+  ImageUrlOut,
+  ReceiptDetailOut,
+  ReceiptOut,
+  ReceiptSummaryOut,
+  SaveResultOut,
+} from "../types/receipt";
+import { supabase } from "./supabase";
+
+export const MAX_FILE_BYTES = 10 * 1024 * 1024;
+export const MAX_BATCH_FILES = 20;
+export const ALLOWED_EXTENSIONS = [".pdf", ".jpg", ".jpeg", ".png", ".webp"];
+
+const BASE_URL: string = import.meta.env.VITE_API_BASE_URL ?? "";
+const API = "/api/v1/receipts";
+const FORMAT_REJECTED = "Receipt format rejected:";
+
+export class ApiError extends Error {
+  status: number;
+  detail: string;
+  constructor(status: number, message: string, detail = "") {
+    super(message);
+    this.name = "ApiError";
+    this.status = status;
+    this.detail = detail;
+  }
+}
+
+export function fileError(file: File): string | null {
+  const name = file.name.toLowerCase();
+  if (!ALLOWED_EXTENSIONS.some((ext) => name.endsWith(ext))) {
+    return `지원하지 않는 파일 형식입니다. (${ALLOWED_EXTENSIONS.join(", ")} 만 가능)`;
+  }
+  if (file.size > MAX_FILE_BYTES) return "파일이 10MB를 초과합니다.";
+  return null;
+}
+
+const hasKorean = (s: string) => /[가-힣]/.test(s);
+
+// FastAPI: detail is a string (HTTPException) or a list of {msg, ...} (request validation).
+function detailText(body: unknown): string {
+  const d = (body as { detail?: unknown } | null)?.detail;
+  if (typeof d === "string") return d;
+  if (Array.isArray(d)) {
+    return d.map((e) => (typeof e === "string" ? e : ((e as { msg?: string })?.msg ?? ""))).filter(Boolean).join("; ");
+  }
+  return "";
+}
+
+function messageFor(status: number, detail: string): string {
+  switch (status) {
+    case 400:
+      return "파일을 처리할 수 없습니다. 파일이 손상되었거나 형식이 올바르지 않습니다.";
+    case 401:
+      return "세션이 만료되었습니다. 다시 로그인해 주세요.";
+    case 404:
+      return "요청한 영수증을 찾을 수 없습니다.";
+    case 409:
+      return hasKorean(detail) ? detail : "이미 저장된 영수증과 충돌합니다.";
+    case 413:
+      return "파일이 10MB를 초과합니다.";
+    case 422: {
+      const i = detail.indexOf(FORMAT_REJECTED);
+      if (i >= 0) {
+        const reasons = detail.slice(i + FORMAT_REJECTED.length).trim();
+        return `영수증 형식이 거부되었습니다${reasons ? `: ${reasons}` : "."}`;
+      }
+      return "요청 형식이 올바르지 않습니다.";
+    }
+    case 502:
+      return "데이터베이스 연결에 실패했습니다. 잠시 후 다시 시도해 주세요.";
+    case 503:
+      return "인증 서비스를 사용할 수 없습니다. 잠시 후 다시 시도해 주세요.";
+    default:
+      return `요청 처리 중 오류가 발생했습니다. (${status})`;
+  }
+}
+
+async function send(path: string, init: RequestInit): Promise<Response> {
+  const { data } = await supabase.auth.getSession();
+  const attempt = async (token: string | undefined) => {
+    const headers = new Headers(init.headers);
+    if (token) headers.set("Authorization", `Bearer ${token}`);
+    try {
+      return await fetch(`${BASE_URL}${path}`, { ...init, headers });
+    } catch {
+      throw new ApiError(0, "서버에 연결할 수 없습니다. 네트워크 상태를 확인해 주세요.");
+    }
+  };
+
+  let res = await attempt(data.session?.access_token);
+  if (res.status === 401) {
+    const { data: refreshed, error } = await supabase.auth.refreshSession();
+    // Transient failure (network / 5xx): keep the session, only a definitive rejection signs out
+    if (error && (!error.status || error.status >= 500)) {
+      throw new ApiError(503, "인증 서버에 일시적으로 연결할 수 없습니다. 잠시 후 다시 시도해 주세요.");
+    }
+    const token = refreshed?.session?.access_token;
+    if (!error && token) res = await attempt(token);
+    if (error || !token || res.status === 401) {
+      await supabase.auth.signOut();
+      throw new ApiError(401, messageFor(401, ""));
+    }
+  }
+  if (!res.ok) {
+    const detail = detailText(await res.json().catch(() => null));
+    throw new ApiError(res.status, messageFor(res.status, detail), detail);
+  }
+  return res;
+}
+
+async function json<T>(path: string, init: RequestInit = {}): Promise<T> {
+  return (await (await send(path, init)).json()) as T;
+}
+
+export function ocrReceipt(file: File): Promise<ReceiptOut> {
+  const form = new FormData();
+  form.append("file", file);
+  return json<ReceiptOut>(`${API}/ocr`, { method: "POST", body: form });
+}
+
+export function batchReceipts(files: File[], autoSave: boolean): Promise<BatchFileOutcome[]> {
+  const form = new FormData();
+  files.forEach((f) => form.append("files", f));
+  return json<BatchFileOutcome[]>(`${API}/batch?auto_save=${autoSave}`, { method: "POST", body: form });
+}
+
+export function confirmReceipt(req: ConfirmReceiptRequest, file?: File | null): Promise<SaveResultOut | null> {
+  const form = new FormData();
+  form.append("payload", JSON.stringify(req));
+  if (file) form.append("file", file);
+  return json<SaveResultOut | null>(`${API}/confirm`, { method: "POST", body: form });
+}
+
+export function listReceipts(limit: number, offset: number): Promise<ReceiptSummaryOut[]> {
+  return json(`${API}?limit=${limit}&offset=${offset}`);
+}
+
+export function getReceipt(id: number): Promise<ReceiptDetailOut> {
+  return json(`${API}/${id}`);
+}
+
+export async function deleteReceipt(id: number): Promise<void> {
+  await send(`${API}/${id}`, { method: "DELETE" }); // 204, no body
+}
+
+export function getImageUrl(id: number): Promise<ImageUrlOut> {
+  return json(`${API}/${id}/image-url`);
+}
+
+function filenameFrom(header: string | null): string {
+  if (!header) return "receipts.xlsx";
+  const star = /filename\*\s*=\s*UTF-8''([^;]+)/i.exec(header);
+  if (star) {
+    try {
+      return decodeURIComponent(star[1].trim());
+    } catch {
+      /* fall through to plain filename */
+    }
+  }
+  const plain = /filename\s*=\s*(?:"([^"]+)"|([^;]+))/i.exec(header);
+  return (plain?.[1] ?? plain?.[2])?.trim() || "receipts.xlsx";
+}
+
+export async function exportExcel(ids: number[]): Promise<void> {
+  const res = await send(`${API}/export-excel`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ receipt_ids: ids }),
+  });
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filenameFrom(res.headers.get("Content-Disposition"));
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
+}

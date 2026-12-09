@@ -1,0 +1,206 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { ConfirmReceiptRequest } from "../../types/receipt";
+import {
+  ApiError,
+  batchReceipts,
+  confirmReceipt,
+  deleteReceipt,
+  exportExcel,
+  fileError,
+  listReceipts,
+  ocrReceipt,
+} from "../api";
+import { supabase } from "../supabase";
+
+vi.mock("../supabase", () => ({
+  supabase: {
+    auth: { getSession: vi.fn(), refreshSession: vi.fn(), signOut: vi.fn() },
+  },
+}));
+
+const auth = vi.mocked(supabase.auth, true);
+const fetchMock = vi.fn();
+
+const jsonRes = (body: unknown, status = 200, headers: Record<string, string> = {}) =>
+  new Response(body === undefined ? null : JSON.stringify(body), { status, headers });
+
+const lastCall = () => fetchMock.mock.calls.at(-1) as [string, RequestInit];
+
+beforeEach(() => {
+  fetchMock.mockReset();
+  vi.stubGlobal("fetch", fetchMock);
+  auth.getSession.mockResolvedValue({ data: { session: { access_token: "tok1" } } } as never);
+  auth.refreshSession.mockResolvedValue({ data: { session: { access_token: "tok2" } }, error: null } as never);
+  auth.signOut.mockResolvedValue({ error: null } as never);
+});
+
+afterEach(() => vi.unstubAllGlobals());
+
+const pdf = new File(["x"], "a.pdf", { type: "application/pdf" });
+
+describe("requests", () => {
+  it("ocr posts FormData field `file` with Bearer token", async () => {
+    fetchMock.mockResolvedValue(jsonRes({ merchant_name: "m" }));
+    await expect(ocrReceipt(pdf)).resolves.toEqual({ merchant_name: "m" });
+    const [url, init] = lastCall();
+    expect(url).toBe("/api/v1/receipts/ocr");
+    expect(init.method).toBe("POST");
+    expect((init.body as FormData).get("file")).toBe(pdf);
+    expect(new Headers(init.headers).get("Authorization")).toBe("Bearer tok1");
+  });
+
+  it("batch repeats `files` and sets auto_save", async () => {
+    fetchMock.mockResolvedValue(jsonRes([]));
+    const b = new File(["y"], "b.png");
+    await batchReceipts([pdf, b], true);
+    const [url, init] = lastCall();
+    expect(url).toBe("/api/v1/receipts/batch?auto_save=true");
+    expect((init.body as FormData).getAll("files")).toEqual([pdf, b]);
+  });
+
+  it("confirm sends payload JSON untouched (raw fields, quantity 0) and optional file", async () => {
+    const req: ConfirmReceiptRequest = {
+      update_if_duplicate: false,
+      learn_catalog_only: false,
+      source_filename: "a.pdf",
+      receipt: {
+        merchant_name: "M", raw_merchant_name: "raw M", business_number: "", transaction_date: "",
+        subtotal: null, tax: null, total_amount: 0, discount_amount: null, representative: "",
+        approval_number: "", file_hash: "abc",
+        items: [{ name: "n", raw_name: "rn", raw_line: "rl", confidence: 0.4, barcode: "123", quantity: 0, unit_price: null, amount: 0 }],
+      },
+    };
+    fetchMock.mockImplementation(async () => jsonRes(null));
+    await expect(confirmReceipt(req, pdf)).resolves.toBeNull();
+    const form = lastCall()[1].body as FormData;
+    expect(JSON.parse(form.get("payload") as string)).toEqual(req);
+    expect(form.get("file")).toBe(pdf);
+
+    await confirmReceipt(req);
+    expect((lastCall()[1].body as FormData).has("file")).toBe(false);
+  });
+
+  it("list uses query params; delete accepts 204", async () => {
+    fetchMock.mockResolvedValue(jsonRes([]));
+    await listReceipts(20, 40);
+    expect(lastCall()[0]).toBe("/api/v1/receipts?limit=20&offset=40");
+    fetchMock.mockResolvedValue(new Response(null, { status: 204 }));
+    await expect(deleteReceipt(3)).resolves.toBeUndefined();
+    expect(lastCall()[1].method).toBe("DELETE");
+  });
+});
+
+describe("401 handling", () => {
+  it("refreshes once and retries with the new token", async () => {
+    fetchMock.mockResolvedValueOnce(jsonRes({ detail: "x" }, 401)).mockResolvedValueOnce(jsonRes([]));
+    await expect(listReceipts(1, 0)).resolves.toEqual([]);
+    expect(auth.refreshSession).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(new Headers(lastCall()[1].headers).get("Authorization")).toBe("Bearer tok2");
+    expect(auth.signOut).not.toHaveBeenCalled();
+  });
+
+  it("signs out and throws ApiError 401 when still 401", async () => {
+    fetchMock.mockResolvedValue(jsonRes({ detail: "x" }, 401));
+    await expect(listReceipts(1, 0)).rejects.toMatchObject({ name: "ApiError", status: 401 });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(auth.signOut).toHaveBeenCalledTimes(1);
+  });
+
+  it("signs out when refresh is rejected (400)", async () => {
+    fetchMock.mockResolvedValue(jsonRes({ detail: "x" }, 401));
+    auth.refreshSession.mockResolvedValue({ data: { session: null }, error: { status: 400 } } as never);
+    await expect(listReceipts(1, 0)).rejects.toMatchObject({ status: 401 });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(auth.signOut).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([0, undefined, 503])("keeps the session on transient refresh failure (status %s)", async (status) => {
+    fetchMock.mockResolvedValue(jsonRes({ detail: "x" }, 401));
+    auth.refreshSession.mockResolvedValue({ data: { session: null }, error: { status } } as never);
+    await expect(listReceipts(1, 0)).rejects.toMatchObject({ status: 503, message: expect.stringContaining("일시적으로") });
+    expect(auth.signOut).not.toHaveBeenCalled();
+  });
+});
+
+describe("error mapping", () => {
+  const fail = async (status: number, body: unknown) => {
+    fetchMock.mockResolvedValue(jsonRes(body, status));
+    return listReceipts(1, 0).then(
+      () => new ApiError(-1, "no error thrown"),
+      (e: ApiError) => e,
+    );
+  };
+
+  it("409 shows Korean backend detail, else a default", async () => {
+    expect((await fail(409, { detail: "이미 저장된 영수증입니다." })).message).toBe("이미 저장된 영수증입니다.");
+    const e = await fail(409, { detail: "conflict" });
+    expect(e.status).toBe(409);
+    expect(e.detail).toBe("conflict");
+    expect(e.message).toMatch(/충돌/);
+  });
+
+  it("422 shows format rejection reasons", async () => {
+    const e = await fail(422, { detail: "Receipt format rejected: 사업자번호 누락, 합계 없음" });
+    expect(e.status).toBe(422);
+    expect(e.message).toContain("사업자번호 누락, 합계 없음");
+    expect((await fail(422, { detail: [{ msg: "field required" }] })).message).toMatch(/형식/);
+  });
+
+  it("502 and network failure", async () => {
+    expect((await fail(502, { detail: "db" })).message).toMatch(/데이터베이스/);
+    fetchMock.mockRejectedValue(new TypeError("Failed to fetch"));
+    const e = await listReceipts(1, 0).then(
+      () => new ApiError(-1, "no error thrown"),
+      (x: ApiError) => x,
+    );
+    expect(e).toBeInstanceOf(ApiError);
+    expect(e.status).toBe(0);
+    expect(e.message).toMatch(/연결/);
+  });
+});
+
+describe("fileError", () => {
+  it("rejects bad extension and files over 10MB", () => {
+    expect(fileError(new File(["x"], "a.txt"))).toMatch(/지원하지 않는/);
+    const big = new File(["x"], "a.jpg");
+    Object.defineProperty(big, "size", { value: 10 * 1024 * 1024 + 1 });
+    expect(fileError(big)).toMatch(/10MB/);
+    expect(fileError(new File(["x"], "A.JPG"))).toBeNull();
+  });
+});
+
+describe("exportExcel", () => {
+  const run = async (disposition?: string) => {
+    fetchMock.mockResolvedValue(
+      new Response(new Blob(["xlsx"]), { status: 200, headers: disposition ? { "Content-Disposition": disposition } : {} }),
+    );
+    const create = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:x");
+    const revoke = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+    let name = "";
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
+      name = this.download;
+    });
+    await exportExcel([1, 2]);
+    return { name, create, revoke };
+  };
+
+  it("posts receipt_ids, downloads with plain filename, revokes URL", async () => {
+    const { name, create, revoke } = await run('attachment; filename="r_2026.xlsx"');
+    const [url, init] = lastCall();
+    expect(url).toBe("/api/v1/receipts/export-excel");
+    expect(JSON.parse(init.body as string)).toEqual({ receipt_ids: [1, 2] });
+    expect(name).toBe("r_2026.xlsx");
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(revoke).toHaveBeenCalledWith("blob:x");
+  });
+
+  it("parses RFC 5987 filename*", async () => {
+    const { name } = await run("attachment; filename=\"fallback.xlsx\"; filename*=UTF-8''%EC%98%81%EC%88%98%EC%A6%9D.xlsx");
+    expect(name).toBe("영수증.xlsx");
+  });
+
+  it("falls back to receipts.xlsx", async () => {
+    expect((await run()).name).toBe("receipts.xlsx");
+  });
+});
