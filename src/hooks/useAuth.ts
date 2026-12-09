@@ -41,7 +41,9 @@ export function useAuth() {
 
   const signOut = useCallback(async () => {
     userSignOut.current = true;
-    await supabase.auth.signOut();
+    // Offline / 5xx keeps the session on a global sign-out; clear this browser's session regardless
+    const { error } = await supabase.auth.signOut();
+    if (error) await supabase.auth.signOut({ scope: "local" });
     userSignOut.current = false;
   }, []);
 

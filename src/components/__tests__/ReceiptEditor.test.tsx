@@ -98,6 +98,16 @@ describe("ReceiptEditor", () => {
     expect(screen.getByRole("status")).toHaveTextContent("저장 완료 #7");
   });
 
+  it("accepts whole won only: a decimal point is ignored (the API fields are integers)", async () => {
+    const user = userEvent.setup();
+    render(<ReceiptEditor receipt={make()} file={null} onSaved={() => {}} />);
+    const amount = screen.getByLabelText("품목 1 금액");
+    await user.clear(amount);
+    await user.type(amount, "12.5");
+    expect(amount).toHaveValue("125");
+    expect(amount).toHaveAttribute("inputmode", "numeric");
+  });
+
   it("blocks saving while a number is half-typed, then allows it", async () => {
     const user = userEvent.setup();
     render(<ReceiptEditor receipt={make()} file={null} onSaved={() => {}} />);

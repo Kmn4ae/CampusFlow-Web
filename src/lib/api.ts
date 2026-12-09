@@ -93,14 +93,18 @@ async function send(path: string, init: RequestInit): Promise<Response> {
   let res = await attempt(data.session?.access_token);
   if (res.status === 401) {
     const { data: refreshed, error } = await supabase.auth.refreshSession();
-    // Transient failure (network / 5xx): keep the session, only a definitive rejection signs out
-    if (error && (!error.status || error.status >= 500)) {
+    // Transient failure (network / 429 / 5xx): keep the session, only a definitive rejection signs out
+    if (error && (!error.status || error.status === 429 || error.status >= 500)) {
       throw new ApiError(503, "인증 서버에 일시적으로 연결할 수 없습니다. 잠시 후 다시 시도해 주세요.");
     }
+    // Another account signed in meanwhile: never replay this request under its token, and leave its session alone
+    const startUser = data.session?.user?.id;
+    const nowUser = refreshed?.session?.user?.id;
+    if (startUser && nowUser && startUser !== nowUser) throw new ApiError(401, messageFor(401, ""));
     const token = refreshed?.session?.access_token;
     if (!error && token) res = await attempt(token);
     if (error || !token || res.status === 401) {
-      await supabase.auth.signOut();
+      await supabase.auth.signOut({ scope: "local" }); // the token is already rejected: no server call needed
       throw new ApiError(401, messageFor(401, ""));
     }
   }

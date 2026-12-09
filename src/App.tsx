@@ -26,7 +26,8 @@ export default function App() {
   if (!session) return <LoginView onSignIn={signIn} notice={notice} />;
 
   return (
-    <div className="min-h-screen">
+    // Keyed by user: another account signing in (e.g. in another tab) must not inherit this queue or editors
+    <div className="min-h-screen" key={session.user.id}>
       <header className="border-b border-slate-200 bg-white">
         <div className="mx-auto flex max-w-7xl items-center gap-6 px-4 py-3">
           <h1 className="text-lg font-semibold text-slate-900">CampusFlow 영수증</h1>

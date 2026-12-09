@@ -33,7 +33,8 @@ export default function ReceiptDetailModal({
   }, [receiptId]);
 
   const closeRef = useRef<HTMLButtonElement>(null);
-  // Move focus into the dialog; give it back on close. shortcut: no focus trap, add one if Tab escaping matters.
+  const dialogRef = useRef<HTMLDivElement>(null);
+  // Move focus into the dialog; give it back on close.
   useEffect(() => {
     const prev = document.activeElement as HTMLElement | null;
     closeRef.current?.focus();
@@ -41,7 +42,25 @@ export default function ReceiptDetailModal({
   }, []);
 
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") return onClose();
+      if (e.key !== "Tab" || !dialogRef.current) return;
+      // Wrap Tab / Shift+Tab inside the dialog.
+      const f = dialogRef.current.querySelectorAll<HTMLElement>(
+        'a[href], button:not([disabled]), input, iframe, [tabindex]:not([tabindex="-1"])',
+      );
+      if (f.length === 0) return e.preventDefault();
+      const first = f[0];
+      const last = f[f.length - 1];
+      const active = document.activeElement;
+      if (e.shiftKey && (active === first || !dialogRef.current.contains(active))) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && (active === last || !dialogRef.current.contains(active))) {
+        e.preventDefault();
+        first.focus();
+      }
+    };
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
   }, [onClose]);
@@ -80,6 +99,7 @@ export default function ReceiptDetailModal({
       onClick={onClose}
     >
       <div
+        ref={dialogRef}
         role="dialog"
         aria-modal="true"
         aria-label="영수증 상세"

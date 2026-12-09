@@ -115,6 +115,28 @@ describe("401 handling", () => {
     expect(auth.signOut).toHaveBeenCalledTimes(1);
   });
 
+  it("treats a rate-limited refresh (429) as transient: no sign-out", async () => {
+    fetchMock.mockResolvedValue(jsonRes({ detail: "x" }, 401));
+    auth.refreshSession.mockResolvedValue({ data: { session: null }, error: { status: 429 } } as never);
+    await expect(listReceipts(1, 0)).rejects.toMatchObject({ status: 503 });
+    expect(auth.signOut).not.toHaveBeenCalled();
+  });
+
+  it("does not replay the request when another account signed in meanwhile", async () => {
+    auth.getSession.mockResolvedValue({ data: { session: { access_token: "tok1", user: { id: "u1" } } } } as never);
+    auth.refreshSession.mockResolvedValue({ data: { session: { access_token: "tokB", user: { id: "u2" } } }, error: null } as never);
+    fetchMock.mockResolvedValue(jsonRes({ detail: "x" }, 401));
+    await expect(deleteReceipt(7)).rejects.toMatchObject({ status: 401 });
+    expect(fetchMock).toHaveBeenCalledTimes(1); // the DELETE was not resent with the other account's token
+    expect(auth.signOut).not.toHaveBeenCalled(); // and the other account stays signed in
+  });
+
+  it("forced sign-out after a rejected token clears only the local session", async () => {
+    fetchMock.mockResolvedValue(jsonRes({ detail: "x" }, 401));
+    await expect(listReceipts(1, 0)).rejects.toMatchObject({ status: 401 });
+    expect(auth.signOut).toHaveBeenCalledWith({ scope: "local" });
+  });
+
   it.each([0, undefined, 503])("keeps the session on transient refresh failure (status %s)", async (status) => {
     fetchMock.mockResolvedValue(jsonRes({ detail: "x" }, 401));
     auth.refreshSession.mockResolvedValue({ data: { session: null }, error: { status } } as never);

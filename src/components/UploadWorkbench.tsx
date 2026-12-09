@@ -45,7 +45,8 @@ function fromOutcome(o: BatchFileOutcome | undefined): Pick<QueueItem, "status" 
 function Preview({ file }: { file: File }) {
   const [url, setUrl] = useState<string | null>(null);
   useEffect(() => {
-    const u = URL.createObjectURL(file);
+    // PDFs get a fixed MIME type: whatever the file really holds, the frame renders it as PDF, never as HTML
+    const u = URL.createObjectURL(isPdf(file) ? new Blob([file], { type: "application/pdf" }) : file);
     setUrl(u);
     return () => URL.revokeObjectURL(u); // runs on file change, removal and unmount
   }, [file]);

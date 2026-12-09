@@ -36,7 +36,7 @@ function NumInput({
   nullable?: boolean;
 }) {
   const [text, setText] = useState(value === null ? "" : String(value));
-  const ok = text === "" || /\d/.test(text); // "-" or "." alone is a half-typed number
+  const ok = text === "" || /\d/.test(text); // "-" alone is a half-typed number
   useEffect(() => {
     report(id, ok);
     return () => report(id, true);
@@ -45,7 +45,7 @@ function NumInput({
     <input
       aria-label={label}
       aria-invalid={!ok}
-      inputMode="decimal"
+      inputMode="numeric"
       className={`${inputCls} text-right`}
       value={text}
       onChange={(e) => {
@@ -53,7 +53,7 @@ function NumInput({
         if (t === "") {
           setText("");
           onChange(nullable ? null : 0);
-        } else if (/^-?\d*\.?\d*$/.test(t)) {
+        } else if (/^-?\d*$/.test(t)) { // won (KRW) and quantities are integers on the API
           setText(t);
           if (Number.isFinite(Number(t)) && /\d/.test(t)) onChange(Number(t));
         }

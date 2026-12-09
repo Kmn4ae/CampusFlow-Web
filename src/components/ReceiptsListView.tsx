@@ -192,7 +192,7 @@ export default function ReceiptsListView() {
         </button>
       </div>
       {openId !== null && (
-        <ReceiptDetailModal receiptId={openId} onClose={() => setOpenId(null)} onDeleted={() => onDeleted(openId)} />
+        <ReceiptDetailModal key={openId} receiptId={openId} onClose={() => setOpenId(null)} onDeleted={() => onDeleted(openId)} />
       )}
     </section>
   );

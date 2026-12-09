@@ -140,4 +140,18 @@ describe("ReceiptsListView", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(opener).toHaveFocus();
   });
+
+  it("keeps Tab focus inside the dialog", async () => {
+    const user = userEvent.setup();
+    vi.mocked(api.getReceipt).mockResolvedValue(detail(1, ""));
+    render(<ReceiptsListView />);
+    await user.click(await screen.findByRole("button", { name: "상점1" }));
+    const del = await screen.findByRole("button", { name: "삭제" });
+    const close = screen.getByRole("button", { name: "닫기" });
+    del.focus();
+    await user.tab();
+    expect(close).toHaveFocus();
+    await user.tab({ shift: true });
+    expect(del).toHaveFocus();
+  });
 });
