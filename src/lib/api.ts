@@ -78,6 +78,11 @@ function messageFor(status: number, detail: string): string {
   }
 }
 
+/** The signed-in user stored in this browser right now (another tab can switch it mid-request). */
+async function currentUserId(): Promise<string | undefined> {
+  return (await supabase.auth.getSession()).data.session?.user?.id;
+}
+
 async function send(path: string, init: RequestInit): Promise<Response> {
   const { data } = await supabase.auth.getSession();
   const attempt = async (token: string | undefined) => {
@@ -104,7 +109,11 @@ async function send(path: string, init: RequestInit): Promise<Response> {
     const token = refreshed?.session?.access_token;
     if (!error && token) res = await attempt(token);
     if (error || !token || res.status === 401) {
-      await supabase.auth.signOut({ scope: "local" }); // the token is already rejected: no server call needed
+      // Clear the rejected session only if it is still the one this request started with.
+      // shortcut: the check and the sign-out are two SDK calls (no conditional sign-out exists), so an account
+      // switch landing between them can still be signed out; it only costs that user a fresh sign-in.
+      const nowStored = await currentUserId();
+      if (!nowStored || nowStored === startUser) await supabase.auth.signOut({ scope: "local" });
       throw new ApiError(401, messageFor(401, ""));
     }
   }
@@ -169,12 +178,17 @@ function filenameFrom(header: string | null): string {
 }
 
 export async function exportExcel(ids: number[]): Promise<void> {
+  const startUser = await currentUserId();
   const res = await send(`${API}/export-excel`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ receipt_ids: ids }),
   });
   const blob = await res.blob();
+  // Signed out or switched accounts while the file was generated: never save that data on this shared browser
+  if ((await currentUserId()) !== startUser) {
+    throw new ApiError(401, "계정이 바뀌어 엑셀 다운로드를 취소했습니다.");
+  }
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;

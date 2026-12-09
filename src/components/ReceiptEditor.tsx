@@ -36,7 +36,8 @@ function NumInput({
   nullable?: boolean;
 }) {
   const [text, setText] = useState(value === null ? "" : String(value));
-  const ok = text === "" || /\d/.test(text); // "-" alone is a half-typed number
+  // Won (KRW) and quantities are integers on the API: "-", "12." or "12.5" stay visible but block saving
+  const ok = text === "" || /^-?\d+$/.test(text);
   useEffect(() => {
     report(id, ok);
     return () => report(id, true);
@@ -53,9 +54,9 @@ function NumInput({
         if (t === "") {
           setText("");
           onChange(nullable ? null : 0);
-        } else if (/^-?\d*$/.test(t)) { // won (KRW) and quantities are integers on the API
+        } else if (/^-?\d*\.?\d*$/.test(t)) {
           setText(t);
-          if (Number.isFinite(Number(t)) && /\d/.test(t)) onChange(Number(t));
+          if (/^-?\d+$/.test(t)) onChange(Number(t)); // only whole numbers reach the receipt
         }
       }}
     />
@@ -278,7 +279,7 @@ export default function ReceiptEditor({ receipt, file, onSaved }: Props) {
               (result.image_backfilled ? " · 이미지 보완됨" : "")}
         </p>
       )}
-      {invalid.size > 0 && <p className="text-sm text-amber-700">숫자를 끝까지 입력해야 저장할 수 있습니다.</p>}
+      {invalid.size > 0 && <p className="text-sm text-amber-700">금액·수량은 원 단위 정수로 입력해야 저장할 수 있습니다.</p>}
       <button
         type="button"
         disabled={saving || invalid.size > 0}

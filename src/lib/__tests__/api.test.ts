@@ -131,6 +131,17 @@ describe("401 handling", () => {
     expect(auth.signOut).not.toHaveBeenCalled(); // and the other account stays signed in
   });
 
+  it("does not sign out an account that signed in while the retry was pending", async () => {
+    auth.getSession
+      .mockResolvedValueOnce({ data: { session: { access_token: "tokA", user: { id: "u1" } } } } as never) // request start
+      .mockResolvedValue({ data: { session: { access_token: "tokB", user: { id: "u2" } } } } as never); // stored session when the retry fails
+    auth.refreshSession.mockResolvedValue({ data: { session: { access_token: "tokA2", user: { id: "u1" } } }, error: null } as never);
+    fetchMock.mockResolvedValue(jsonRes({ detail: "x" }, 401));
+    await expect(listReceipts(1, 0)).rejects.toMatchObject({ status: 401 });
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(auth.signOut).not.toHaveBeenCalled();
+  });
+
   it("forced sign-out after a rejected token clears only the local session", async () => {
     fetchMock.mockResolvedValue(jsonRes({ detail: "x" }, 401));
     await expect(listReceipts(1, 0)).rejects.toMatchObject({ status: 401 });
@@ -224,5 +235,15 @@ describe("exportExcel", () => {
 
   it("falls back to receipts.xlsx", async () => {
     expect((await run()).name).toBe("receipts.xlsx");
+  });
+
+  it("drops the file when the account changed while it was generated", async () => {
+    auth.getSession
+      .mockResolvedValueOnce({ data: { session: { access_token: "tokA", user: { id: "u1" } } } } as never) // export start
+      .mockResolvedValueOnce({ data: { session: { access_token: "tokA", user: { id: "u1" } } } } as never) // send()
+      .mockResolvedValue({ data: { session: null } } as never); // signed out before the blob arrived
+    await expect(run()).rejects.toMatchObject({ status: 401 });
+    expect(URL.createObjectURL).not.toHaveBeenCalled();
+    expect(HTMLAnchorElement.prototype.click).not.toHaveBeenCalled();
   });
 });
