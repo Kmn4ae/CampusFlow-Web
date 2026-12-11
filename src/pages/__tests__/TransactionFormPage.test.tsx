@@ -5,9 +5,11 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { listCategories, listEvents, loadTransactionDetail, saveDraft, submitTransaction } from "../../lib/db/ledger";
 import { makeCtx, role, year } from "../../test/orgFixtures";
 import type { Category, LedgerEvent, Transaction } from "../../types/ledger";
+import { notify } from "../../components/Toast";
 import TransactionFormPage from "../TransactionFormPage";
 
 vi.mock("../../lib/db/ledger");
+vi.mock("../../components/Toast");
 
 const cats: Category[] = [
   { id: 2, org_id: 1, kind: "expense", name: "행사비", sort_order: 1, hidden: false, created_at: "" },
@@ -103,10 +105,36 @@ describe("TransactionFormPage", () => {
     const user = userEvent.setup();
     renderPage();
     await fill(user, "1000");
+    expect(screen.queryByLabelText("행사")).not.toBeInTheDocument(); // folded until asked for
+    await user.click(screen.getByRole("button", { name: "+ 행사 연결" }));
     expect(screen.queryByRole("option", { name: "옛 행사" })).not.toBeInTheDocument();
     await user.selectOptions(screen.getByLabelText("행사"), "5");
     await user.click(screen.getByRole("button", { name: "임시저장" }));
     expect(saveDraft).toHaveBeenCalledWith(expect.objectContaining({ event_id: 5 }));
+  });
+
+  it("고를 행사가 없으면(숨긴 것뿐이면) 행사 칸도 연결 버튼도 없다", async () => {
+    vi.mocked(listEvents).mockResolvedValue([ev(6, "옛 행사", true)]);
+    renderPage();
+    await screen.findByLabelText("금액");
+    expect(screen.queryByRole("button", { name: "+ 행사 연결" })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("행사")).not.toBeInTheDocument();
+  });
+
+  it("상대방 칸 이름은 지출이면 지급처, 수입이면 입금자·기관명이다", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    expect(await screen.findByLabelText("지급처")).toBeInTheDocument();
+    await user.selectOptions(screen.getByLabelText("종류"), "income");
+    expect(screen.getByLabelText("입금자·기관명")).toBeInTheDocument();
+  });
+
+  it("임시저장·제출이 끝나면 완료 알림을 띄운다", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await fill(user, "1000");
+    await user.click(screen.getByRole("button", { name: "임시저장" }));
+    expect(notify).toHaveBeenLastCalledWith("임시저장했습니다.");
   });
 
   it("행사를 고르지 않으면 event_id는 null이다", async () => {
@@ -152,6 +180,7 @@ describe("TransactionFormPage", () => {
     await user.click(screen.getByRole("button", { name: "저장 후 제출" }));
     expect(await screen.findByText("상세 화면")).toBeInTheDocument();
     expect(submitTransaction).toHaveBeenCalledWith(11);
+    expect(notify).toHaveBeenLastCalledWith("제출했습니다.");
   });
 
   it("이월금은 총무에게만 보이고 0원을 허용한다", async () => {

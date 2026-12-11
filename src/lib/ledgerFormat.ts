@@ -91,6 +91,11 @@ export function priorYearForCorrection(years: FiscalYear[], year: FiscalYear): F
   return years.find((y) => y.year === year.year - 1 && y.status === "closed") ?? null;
 }
 
+/** What the 상대방 field means for each kind: a refund or a bank fee is paid to someone who is not a shop. */
+export function counterpartyLabel(kind: TransactionKind): string {
+  return kind === "expense" ? "지급처" : kind === "income" ? "입금자·기관명" : "상대방";
+}
+
 const FIELD_LABELS: Record<string, string> = {
   kind: "종류",
   category_id: "항목",
@@ -135,7 +140,10 @@ export function auditChanges(
   for (const [field, label] of Object.entries(FIELD_LABELS)) {
     const before = show(field, entry.old_row?.[field], categoryNames, eventNames);
     const after = show(field, entry.new_row?.[field], categoryNames, eventNames);
-    if (before !== after && (entry.op === "UPDATE" || after !== "")) changes.push({ field, label, before, after });
+    if (before !== after && (entry.op === "UPDATE" || after !== "")) {
+      const kind = (entry.new_row ?? entry.old_row)?.kind as TransactionKind;
+      changes.push({ field, label: field === "counterparty" ? counterpartyLabel(kind) : label, before, after });
+    }
   }
   return changes;
 }

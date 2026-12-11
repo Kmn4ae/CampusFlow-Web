@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   LEDGER_CHANGED,
+  reorderCategories,
   ledgerErrorMessage,
   listRequests,
   requestActions,
@@ -96,6 +97,9 @@ describe("writes", () => {
     rpcResults.request_change = { data: 12, error: null };
     await expect(requestChange(2, "overdue_days", { days: 5 })).resolves.toBe(12);
     expect(supabase.rpc).toHaveBeenCalledWith("request_change", { p_fiscal_year_id: 2, p_kind: "overdue_days", p_payload: { days: 5 } });
+    rpcResults.reorder_categories = { data: null, error: null };
+    await reorderCategories(2, "expense", [9, 3, 4]);
+    expect(supabase.rpc).toHaveBeenCalledWith("reorder_categories", { p_fiscal_year_id: 2, p_kind: "expense", p_ids: [9, 3, 4] });
     const raw = "2026-12-12T01:02:03.456789+00:00";
     rpcResults.sign_request = { data: "approved", error: null };
     await expect(signRequest({ id: 12, updated_at: raw })).resolves.toBe("approved");

@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router";
 import { ledgerErrorMessage, listCategories, listEvents, loadTransactionDetail, saveDraft, submitTransaction } from "../lib/db/ledger";
-import { KIND_LABELS, canWriteCarryover, parseAmount, priorYearForCorrection } from "../lib/ledgerFormat";
+import { KIND_LABELS, canWriteCarryover, counterpartyLabel, parseAmount, priorYearForCorrection } from "../lib/ledgerFormat";
+import { notify } from "../components/Toast";
 import type { Category, DraftInput, LedgerEvent, TransactionDetail, TransactionKind } from "../types/ledger";
 import type { FiscalYear, OrgContextValue } from "../types/org";
 
@@ -59,6 +60,7 @@ function TransactionForm({ ctx, year, data, editing }: { ctx: OrgContextValue; y
   const [kind, setKind] = useState<TransactionKind>(tx?.kind ?? "expense");
   const [categoryId, setCategoryId] = useState(tx?.category_id == null ? "" : String(tx.category_id));
   const [eventId, setEventId] = useState(tx?.event_id == null ? "" : String(tx.event_id)); // a correction keeps the original's event
+  const [eventOpen, setEventOpen] = useState(tx?.event_id != null); // most rows have no event: the select stays folded
   const [correction, setCorrection] = useState(tx?.prior_year_correction ?? false);
   const [date, setDate] = useState(tx?.occurred_on ?? today());
   const [amount, setAmount] = useState(tx ? String(tx.amount) : "");
@@ -108,6 +110,7 @@ function TransactionForm({ ctx, year, data, editing }: { ctx: OrgContextValue; y
       const newId = await saveDraft(input);
       setSavedId(newId);
       if (thenSubmit) await submitTransaction(newId);
+      notify(thenSubmit ? "제출했습니다." : "임시저장했습니다.");
       if (active.current) navigate(`/ledger/${newId}`);
     } catch (e) {
       setError(ledgerErrorMessage(e as Error));
@@ -153,7 +156,7 @@ function TransactionForm({ ctx, year, data, editing }: { ctx: OrgContextValue; y
           </select>
         </label>
       )}
-      {!carryover && (
+      {!carryover && events.length > 0 && (eventOpen ? (
         <label className="block text-sm">
           행사
           <select className={field} value={eventId} onChange={(e) => setEventId(e.target.value)}>
@@ -163,7 +166,11 @@ function TransactionForm({ ctx, year, data, editing }: { ctx: OrgContextValue; y
             ))}
           </select>
         </label>
-      )}
+      ) : (
+        <button type="button" onClick={() => setEventOpen(true)} className="text-sm text-slate-600 underline">
+          + 행사 연결
+        </button>
+      ))}
       {!carryover && prior && (
         <label className="flex items-center gap-2 text-sm">
           <input
@@ -188,7 +195,7 @@ function TransactionForm({ ctx, year, data, editing }: { ctx: OrgContextValue; y
         <input className={field} value={summary} onChange={(e) => setSummary(e.target.value)} />
       </label>
       <label className="block text-sm">
-        상대방
+        {counterpartyLabel(kind)}
         <input className={field} value={counterparty} onChange={(e) => setCounterparty(e.target.value)} />
       </label>
       <label className="block text-sm">

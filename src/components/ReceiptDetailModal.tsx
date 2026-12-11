@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Loader2, X } from "lucide-react";
 import { deleteReceipt, getImageUrl, getReceipt } from "../lib/api";
 import type { ReceiptDetailOut } from "../types/receipt";
+import { notify } from "./Toast";
 
 const won = (n: number | null) => (n == null ? "-" : `${n.toLocaleString("ko-KR")}원`);
 const msg = (e: unknown, fallback: string) => (e instanceof Error ? e.message : fallback);
@@ -83,6 +84,7 @@ export default function ReceiptDetailModal({
     setError(null);
     try {
       await deleteReceipt(receiptId);
+      notify("영수증이 삭제되었습니다.");
       onDeleted();
     } catch (e) {
       setError(msg(e, "삭제하지 못했습니다."));

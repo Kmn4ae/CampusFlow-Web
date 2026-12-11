@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   auditChanges,
+  counterpartyLabel,
   describeRequest,
   canWriteCarryover,
   isBlankReason,
@@ -83,6 +84,14 @@ describe("auditChanges", () => {
       { field: "category_id", label: "항목", before: "식비", after: "비품·소모품" },
       { field: "amount", label: "금액", before: "7,000원", after: "7,700원" },
     ]);
+  });
+
+  it("names the 상대방 field by the row's kind", () => {
+    expect(counterpartyLabel("expense")).toBe("지급처");
+    expect(counterpartyLabel("income")).toBe("입금자·기관명");
+    expect(counterpartyLabel("carryover")).toBe("상대방");
+    const changes = auditChanges(entry({ old_row: { kind: "income", counterparty: "" }, new_row: { kind: "income", counterparty: "학과" } }), cats);
+    expect(changes).toEqual([{ field: "counterparty", label: "입금자·기관명", before: "", after: "학과" }]);
   });
 
   it("shows the event by name", () => {

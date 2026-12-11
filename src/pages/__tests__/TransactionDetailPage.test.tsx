@@ -7,9 +7,11 @@ import {
 } from "../../lib/db/ledger";
 import { makeCtx, year } from "../../test/orgFixtures";
 import type { Transaction, TransactionAction, TransactionDetail } from "../../types/ledger";
+import { notify } from "../../components/Toast";
 import TransactionDetailPage from "../TransactionDetailPage";
 
 vi.mock("../../lib/db/ledger");
+vi.mock("../../components/Toast");
 
 const tx: Transaction = {
   id: 7, org_id: 1, fiscal_year_id: 2, kind: "expense", category_id: 2, occurred_on: "2026-04-01", amount: 3000,
@@ -50,6 +52,7 @@ describe("TransactionDetailPage", () => {
     expect(await screen.findByText("행사")).toBeInTheDocument();
     expect(screen.getByText("MT")).toBeInTheDocument();
     expect(listEvents).toHaveBeenCalledWith(2);
+    expect(screen.getByText("지급처")).toBeInTheDocument();
   });
 
   it("actions에 있는 버튼만 보여준다", async () => {
@@ -73,6 +76,7 @@ describe("TransactionDetailPage", () => {
     await user.type(screen.getByLabelText("사유"), "오류");
     await user.click(reject);
     expect(rejectTransaction).toHaveBeenCalledWith(tx, "   오류");
+    expect(notify).toHaveBeenCalledWith("반려했습니다.");
     expect(loadTransactionDetail).toHaveBeenCalledTimes(2);
     await user.type(screen.getByLabelText("사유"), "중복");
     await user.click(screen.getByRole("button", { name: "취소 요청" }));
@@ -85,6 +89,7 @@ describe("TransactionDetailPage", () => {
     renderPage();
     await user.click(await screen.findByRole("button", { name: "승인" }));
     expect(vi.mocked(signTransaction).mock.calls[0][0].updated_at).toBe("2026-04-02T03:04:05.123456+00:00");
+    expect(notify).toHaveBeenCalledWith("승인했습니다.");
   });
 
   it("작성 취소는 confirm을 묻고 거절하면 호출하지 않는다", async () => {
