@@ -1,0 +1,190 @@
+import { useEffect, useState } from "react";
+import { Link, useNavigate, useParams } from "react-router";
+import {
+  cancelTransaction,
+  ledgerErrorMessage,
+  listCategories,
+  loadTransactionDetail,
+  rejectTransaction,
+  requestVoid,
+  signTransaction,
+  submitTransaction,
+} from "../lib/db/ledger";
+import {
+  ACTION_LABELS,
+  KIND_LABELS,
+  SIGNOFF_LABELS,
+  STATUS_LABELS,
+  auditChanges,
+  formatWon,
+  isBlankReason,
+} from "../lib/ledgerFormat";
+import type { Category, TransactionAction, TransactionDetail } from "../types/ledger";
+import type { OrgContextValue } from "../types/org";
+
+const day = (s: string) => s.slice(0, 10);
+
+export default function TransactionDetailPage({ ctx }: { ctx: OrgContextValue }) {
+  const orgId = ctx.organization?.id;
+  const { id } = useParams();
+  const navigate = useNavigate();
+  const [detail, setDetail] = useState<TransactionDetail | null | undefined>(undefined); // undefined = loading, null = missing
+  const [categories, setCategories] = useState<Category[]>([]);
+  const [error, setError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [tick, setTick] = useState(0);
+
+  useEffect(() => {
+    if (orgId == null) return;
+    let stale = false;
+    setError(null);
+    Promise.all([loadTransactionDetail(Number(id)), listCategories(orgId)]).then(
+      ([d, cats]) => {
+        if (stale) return;
+        setDetail(d);
+        setCategories(cats);
+      },
+      () => !stale && setError("거래를 불러오지 못했습니다."),
+    );
+    return () => {
+      stale = true;
+    };
+  }, [id, orgId, tick]);
+
+  // The page's id changed: drop the previous row so its buttons cannot act on the new one.
+  useEffect(() => {
+    setDetail(undefined);
+    setReason("");
+    setActionError(null);
+  }, [id]);
+
+  if (error) return <p role="alert" className="text-red-600">{error}</p>;
+  if (detail === undefined) return <p className="text-slate-500">불러오는 중…</p>;
+  if (detail === null) return <p role="alert" className="text-red-600">거래를 찾을 수 없습니다.</p>;
+
+  const { tx, actions, signoffs, history, revisions, names } = detail;
+  const catNames = new Map(categories.map((c) => [c.id, c.name]));
+  const who = (uid: string | null) => (uid == null ? "운영자" : (names.get(uid) ?? "이름 미등록"));
+
+  async function run(action: TransactionAction) {
+    if (action === "edit" || action === "revise") {
+      navigate(action === "edit" ? `/ledger/${tx.id}/edit` : `/ledger/new?replaces=${tx.id}`);
+      return;
+    }
+    if (action === "cancel" && !window.confirm("이 거래 작성을 취소할까요?")) return;
+    setBusy(true);
+    setActionError(null);
+    try {
+      if (action === "submit") await submitTransaction(tx.id);
+      else if (action === "cancel") await cancelTransaction(tx.id);
+      else if (action === "reject") await rejectTransaction(tx, reason);
+      else if (action === "void") await requestVoid(tx.id, reason);
+      else await signTransaction(tx);
+      setReason("");
+      setTick((t) => t + 1);
+    } catch (e) {
+      setActionError(ledgerErrorMessage(e as Error));
+    }
+    setBusy(false);
+  }
+
+  const needsReason = actions.includes("reject") || actions.includes("void");
+  const rows: [string, string][] = [
+    ["종류", KIND_LABELS[tx.kind]],
+    ["항목", tx.category_id == null ? "" : (catNames.get(tx.category_id) ?? "")],
+    ["발생일", tx.occurred_on],
+    ["금액", formatWon(tx.amount)],
+    ["적요", tx.summary],
+    ["상대방", tx.counterparty],
+    ["메모", tx.memo],
+    ["작성자", who(tx.author_id)],
+    ["상태", STATUS_LABELS[tx.status]],
+  ];
+  if (tx.prior_year_correction) {
+    rows.push(["기록일", day(tx.created_at)]);
+    if (tx.decided_at) rows.push(["승인일", day(tx.decided_at)]);
+  }
+
+  return (
+    <div className="space-y-5">
+      <h2 className="text-xl font-semibold text-slate-900">
+        거래 상세
+        {tx.action === "void" && <span className="ml-2 text-sm text-slate-500">(취소 요청)</span>}
+        {tx.prior_year_correction && (
+          <span className="ml-2 rounded bg-amber-100 px-1.5 text-xs text-amber-800">전년도 정정</span>
+        )}
+      </h2>
+      <dl className="grid max-w-lg grid-cols-[6rem_1fr] gap-y-1 text-sm">
+        {rows.map(([k, v]) => (
+          <div key={k} className="contents">
+            <dt className="text-slate-500">{k}</dt>
+            <dd>{v}</dd>
+          </div>
+        ))}
+      </dl>
+      {tx.rejected_reason && <p className="text-sm text-red-600">반려 사유: {tx.rejected_reason}</p>}
+      {(tx.replaces_id != null || revisions.length > 0) && (
+        <p className="space-x-3 text-sm">
+          {tx.replaces_id != null && (
+            <Link className="text-blue-600 underline" to={`/ledger/${tx.replaces_id}`}>원본 보기</Link>
+          )}
+          {revisions.map((r) => (
+            <Link key={r.id} className="text-blue-600 underline" to={`/ledger/${r.id}`}>
+              수정본 #{r.id} ({STATUS_LABELS[r.status]})
+            </Link>
+          ))}
+        </p>
+      )}
+      {needsReason && (
+        <label className="block max-w-lg text-sm">
+          사유
+          <textarea className="w-full rounded border border-slate-300 px-2 py-1" value={reason} onChange={(e) => setReason(e.target.value)} />
+        </label>
+      )}
+      {actionError && <p role="alert" className="text-sm text-red-600">{actionError}</p>}
+      <div className="flex flex-wrap gap-2">
+        {actions.map((a) => (
+          <button
+            key={a}
+            type="button"
+            disabled={busy || ((a === "reject" || a === "void") && isBlankReason(reason))}
+            onClick={() => void run(a)}
+            className="rounded border border-slate-300 px-3 py-1.5 text-sm disabled:opacity-50"
+          >
+            {ACTION_LABELS[a]}
+          </button>
+        ))}
+      </div>
+      <section>
+        <h3 className="mb-1 font-medium text-slate-900">서명 이력</h3>
+        <ul className="space-y-1 text-sm">
+          {signoffs.map((s) => (
+            <li key={s.id}>
+              {day(s.created_at)} {SIGNOFF_LABELS[s.step]} · {who(s.user_id)}
+              {s.reason && ` · ${s.reason}`}
+            </li>
+          ))}
+        </ul>
+      </section>
+      <section>
+        <h3 className="mb-1 font-medium text-slate-900">변경 이력</h3>
+        <ul className="space-y-2 text-sm">
+          {history.map((h) => (
+            <li key={h.id}>
+              {h.created_at.slice(0, 16).replace("T", " ")} · {who(h.actor)}
+              <ul className="ml-4 list-disc">
+                {auditChanges(h, catNames).map((c) => (
+                  <li key={c.field}>
+                    {c.label}: {c.before || "없음"} → {c.after || "없음"}
+                  </li>
+                ))}
+              </ul>
+            </li>
+          ))}
+        </ul>
+      </section>
+    </div>
+  );
+}

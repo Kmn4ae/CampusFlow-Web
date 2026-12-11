@@ -1,0 +1,98 @@
+import { describe, expect, it } from "vitest";
+import {
+  auditChanges,
+  canWriteCarryover,
+  isBlankReason,
+  ledgerTotals,
+  parseAmount,
+  priorYearForCorrection,
+} from "../ledgerFormat";
+import { role, year } from "../../test/orgFixtures";
+import type { AuditLogEntry } from "../../types/ledger";
+
+describe("ledgerTotals", () => {
+  it("balance = carryover + income - expense", () => {
+    expect(
+      ledgerTotals([
+        { kind: "carryover", amount: 100_000 },
+        { kind: "income", amount: 50_000 },
+        { kind: "expense", amount: 30_000 },
+        { kind: "expense", amount: 5_000 },
+      ]),
+    ).toEqual({ carryover: 100_000, income: 50_000, expense: 35_000, balance: 115_000 });
+  });
+});
+
+describe("parseAmount", () => {
+  it("accepts whole won with commas within the range", () => {
+    expect(parseAmount("1,250,000", "expense")).toEqual({ value: 1_250_000, error: null });
+    expect(parseAmount("0", "carryover")).toEqual({ value: 0, error: null });
+    expect(parseAmount("100000000", "income").value).toBe(100_000_000);
+  });
+
+  it("reports decimals, junk and out-of-range values instead of rounding", () => {
+    expect(parseAmount("1000.5", "expense").error).toContain("정수");
+    expect(parseAmount("1e3", "expense").error).toContain("정수");
+    expect(parseAmount("-5", "expense").error).toContain("정수");
+    expect(parseAmount("", "expense").error).toContain("입력");
+    expect(parseAmount("0", "expense").error).toContain("1원부터");
+    expect(parseAmount("100000001", "carryover").error).toContain("100,000,000원까지");
+  });
+});
+
+describe("rules", () => {
+  it("blank reasons include tabs and line breaks", () => {
+    expect(isBlankReason(" \t\r\n")).toBe(true);
+    expect(isBlankReason(" 금액 다름 ")).toBe(false);
+  });
+
+  it("carryover only for the 총무 with no closed earlier year", () => {
+    const y26 = year(2, 2026);
+    const treasurer = [role(1, "총무", { can_confirm: true })];
+    expect(canWriteCarryover(treasurer, [y26], y26)).toBe(true);
+    expect(canWriteCarryover([role(2, "학회장", { can_approve: true })], [y26], y26)).toBe(false);
+    expect(canWriteCarryover(treasurer, [y26, year(1, 2025, { status: "closed" })], y26)).toBe(false);
+  });
+
+  it("전년도 정정 needs the year right before to be closed", () => {
+    const y26 = year(2, 2026);
+    const closed25 = year(1, 2025, { status: "closed" });
+    expect(priorYearForCorrection([y26, closed25], y26)).toBe(closed25);
+    expect(priorYearForCorrection([y26, year(1, 2025)], y26)).toBeNull();
+    expect(priorYearForCorrection([y26, year(1, 2024, { status: "closed" })], y26)).toBeNull();
+  });
+});
+
+describe("auditChanges", () => {
+  const cats = new Map([[3, "식비"], [4, "비품·소모품"]]);
+  const entry = (over: Partial<AuditLogEntry>): AuditLogEntry => ({
+    id: 1, table_name: "transactions", row_id: 7, op: "UPDATE", old_row: null, new_row: null, actor: null, created_at: "",
+    ...over,
+  });
+
+  it("lists changed fields only, formatted", () => {
+    const changes = auditChanges(
+      entry({
+        old_row: { amount: 7000, category_id: 3, status: "rejected", summary: "회식", updated_at: "a" },
+        new_row: { amount: 7700, category_id: 4, status: "rejected", summary: "회식", updated_at: "b" },
+      }),
+      cats,
+    );
+    expect(changes).toEqual([
+      { field: "category_id", label: "항목", before: "식비", after: "비품·소모품" },
+      { field: "amount", label: "금액", before: "7,000원", after: "7,700원" },
+    ]);
+  });
+
+  it("INSERT lists the filled fields", () => {
+    const changes = auditChanges(
+      entry({ op: "INSERT", new_row: { kind: "expense", amount: 1000, memo: "", prior_year_correction: false } }),
+      cats,
+    );
+    expect(changes.map((c) => [c.label, c.after])).toEqual([
+      ["종류", "지출"],
+      ["금액", "1,000원"],
+      ["전년도 정정", "아니오"],
+    ]);
+  });
+});

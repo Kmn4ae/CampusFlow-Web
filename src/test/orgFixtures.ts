@@ -1,7 +1,7 @@
 import { vi } from "vitest";
 import type { FiscalYear, Officer, OrgContextValue, OrgRole, Organization } from "../types/org";
 
-export const org: Organization = { id: 1, slug: "cs", name: "컴퓨터학과", fiscal_start_month: 3, created_at: "" };
+export const org: Organization = { id: 1, slug: "cs", name: "컴퓨터학과", fiscal_start_month: 3, created_at: "", overdue_days: 3 };
 export const role = (id: number, name: string, over: Partial<OrgRole> = {}): OrgRole => ({
   id, org_id: 1, name, sort_order: id, can_confirm: false, can_approve: false, can_proxy_approve: false, created_at: "", ...over,
 });

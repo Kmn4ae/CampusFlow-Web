@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { loadWarningCounts } from "../lib/db/ledger";
 import { listYearOfficers } from "../lib/db/org";
 import type { OrgContextValue, Officer } from "../types/org";
 
@@ -7,14 +8,25 @@ export default function OfficersPage({ ctx }: { ctx: OrgContextValue }) {
   const yearId = year?.id;
   const [officers, setOfficers] = useState<Officer[] | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [warnings, setWarnings] = useState<Map<number, number> | null>(null);
+  const [warnError, setWarnError] = useState(false);
 
   useEffect(() => {
     if (yearId == null) return;
     let stale = false;
     setOfficers(null);
     setError(null);
+    setWarnings(null);
+    setWarnError(false);
     listYearOfficers(yearId, roles).then(
-      (rows) => !stale && setOfficers(rows),
+      (rows) => {
+        if (stale) return;
+        setOfficers(rows);
+        loadWarningCounts(rows.filter((o) => o.membership.status === "active").map((o) => o.membership.id)).then(
+          (counts) => !stale && setWarnings(counts),
+          () => !stale && setWarnError(true),
+        );
+      },
       () => !stale && setError("임원 목록을 불러오지 못했습니다."),
     );
     return () => {
@@ -34,12 +46,14 @@ export default function OfficersPage({ ctx }: { ctx: OrgContextValue }) {
     <div className="space-y-6">
       <section>
         <h2 className="mb-2 text-xl font-semibold text-slate-900">임원</h2>
+        {warnError && <p role="alert" className="mb-2 text-sm text-red-600">지연 경고를 불러오지 못했습니다.</p>}
         <table className="w-full text-left text-sm">
           <thead className="text-slate-500">
             <tr>
               <th className="py-1">역할</th>
               <th className="py-1">이름</th>
               <th className="py-1">임명 경로</th>
+              <th className="py-1">지연 경고</th>
             </tr>
           </thead>
           <tbody>
@@ -48,6 +62,7 @@ export default function OfficersPage({ ctx }: { ctx: OrgContextValue }) {
                 <td className="py-1">{o.role.name}</td>
                 <td className="py-1">{name(o)}</td>
                 <td className="py-1">{o.membership.appointed_via === "operator" ? "운영자" : "동의"}</td>
+                <td className="py-1">{warnings ? (warnings.get(o.membership.id) ?? 0) : "-"}</td>
               </tr>
             ))}
           </tbody>

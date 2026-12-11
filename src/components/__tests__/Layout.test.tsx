@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { MemoryRouter, Route, Routes } from "react-router";
@@ -23,6 +23,7 @@ function renderLayout(ctx: OrgContextValue, path = "/") {
       <Routes>
         <Route element={<Layout ctx={ctx} email="me@x.kr" onSignOut={onSignOut} />}>
           <Route index element={<p>대시보드 본문</p>} />
+          <Route path="ledger/:id" element={<p>장부 본문</p>} />
           <Route path="officers" element={<p>임원 본문</p>} />
           <Route path="receipts" element={null} />
         </Route>
@@ -41,6 +42,15 @@ describe("Layout", () => {
     expect(screen.getByText("me@x.kr")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: /로그아웃/ }));
     expect(onSignOut).toHaveBeenCalledOnce();
+  });
+
+  it("메뉴 여섯 개를 순서대로 보여주고 /ledger/* 에서 장부가 활성이다", () => {
+    renderLayout(makeCtx(), "/ledger/5");
+    const links = within(screen.getByRole("navigation")).getAllByRole("link");
+    expect(links.map((a) => a.textContent)).toEqual(["대시보드", "장부", "승인함", "임원", "설정", "영수증(임시)"]);
+    expect(links.map((a) => a.getAttribute("href"))).toEqual(["/", "/ledger", "/inbox", "/officers", "/settings", "/receipts"]);
+    expect(screen.getByRole("link", { name: "장부" })).toHaveAttribute("aria-current", "page");
+    expect(screen.getByRole("link", { name: "대시보드" })).not.toHaveAttribute("aria-current");
   });
 
   it("회계연도 select는 ctx.years 순서·라벨을 따르고 변경을 알린다", async () => {

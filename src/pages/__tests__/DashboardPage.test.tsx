@@ -1,12 +1,48 @@
 import { render, screen } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { MemoryRouter } from "react-router";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { listLedgerEntries, myInbox } from "../../lib/db/ledger";
+import type { Transaction } from "../../types/ledger";
 import { makeCtx } from "../../test/orgFixtures";
 import DashboardPage from "../DashboardPage";
 import SettingsPage from "../SettingsPage";
 
+vi.mock("../../lib/db/ledger");
+
+const tx = (id: number, kind: Transaction["kind"], amount: number) => ({ id, kind, amount }) as Transaction;
+const renderDash = (ctx = makeCtx()) =>
+  render(
+    <MemoryRouter>
+      <DashboardPage ctx={ctx} />
+    </MemoryRouter>,
+  );
+
+beforeEach(() => {
+  vi.mocked(listLedgerEntries).mockReset().mockResolvedValue([]);
+  vi.mocked(myInbox).mockReset().mockResolvedValue([]);
+});
+
 describe("DashboardPage", () => {
+  it("잔액 카드와 승인함 대기 건수 링크를 보여준다", async () => {
+    vi.mocked(listLedgerEntries).mockResolvedValue([tx(1, "carryover", 1000), tx(2, "income", 500), tx(3, "expense", 200)]);
+    vi.mocked(myInbox).mockResolvedValue([tx(4, "expense", 1), tx(5, "expense", 1)]);
+    renderDash();
+    expect(await screen.findByText("1,300원")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "승인함 대기 2건" })).toHaveAttribute("href", "/inbox");
+    expect(listLedgerEntries).toHaveBeenCalledWith(2);
+    expect(myInbox).toHaveBeenCalledWith(2);
+  });
+
+  it("장부 조회가 실패해도 기존 내용은 유지하고 안내만 보여준다", async () => {
+    vi.mocked(listLedgerEntries).mockImplementation(() => Promise.reject(new Error("boom")));
+    renderDash();
+    expect(await screen.findByRole("alert")).toHaveTextContent("장부 정보를 불러오지 못했습니다.");
+    expect(screen.getByText("컴퓨터학과")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /승인함/ })).toBeNull();
+  });
+
   it("조직·연도·기간·상태·내 역할을 보여준다", () => {
-    render(<DashboardPage ctx={makeCtx()} />);
+    renderDash();
     expect(screen.getByText("컴퓨터학과")).toBeInTheDocument();
     expect(screen.getByText("2026년도 · 도약")).toBeInTheDocument();
     expect(screen.getByText("2026-03-01 ~ 2027-02-28")).toBeInTheDocument();
@@ -15,7 +51,7 @@ describe("DashboardPage", () => {
   });
 
   it("역할이 없으면 안내하고 읽기 전용 사유를 배지로 보여준다", () => {
-    render(<DashboardPage ctx={makeCtx({ myRoles: [], readOnlyReason: "closed" })} />);
+    renderDash(makeCtx({ myRoles: [], readOnlyReason: "closed" }));
     expect(screen.getByText(/이 연도에 맡은 역할이 없습니다/)).toBeInTheDocument();
     expect(screen.getByText("마감됨")).toBeInTheDocument();
   });

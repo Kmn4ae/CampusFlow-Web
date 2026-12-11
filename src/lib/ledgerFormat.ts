@@ -1,0 +1,131 @@
+import type { FiscalYear, OrgRole } from "../types/org";
+import type {
+  AuditLogEntry,
+  FieldChange,
+  LedgerTotals,
+  Transaction,
+  TransactionAction,
+  TransactionKind,
+  TransactionStatus,
+} from "../types/ledger";
+
+export const MAX_AMOUNT = 100_000_000;
+
+export const KIND_LABELS: Record<TransactionKind, string> = { income: "수입", expense: "지출", carryover: "이월금" };
+
+export const STATUS_LABELS: Record<TransactionStatus, string> = {
+  draft: "임시저장",
+  confirming: "확인 대기",
+  approving: "승인 대기",
+  approved: "승인",
+  rejected: "반려",
+  cancelled: "취소",
+  replaced: "수정됨",
+  voided: "취소 승인됨",
+};
+
+export const ACTION_LABELS: Record<TransactionAction, string> = {
+  edit: "수정",
+  submit: "제출",
+  cancel: "작성 취소",
+  confirm: "확인",
+  approve: "승인",
+  audit: "감사 확인",
+  reject: "반려",
+  revise: "수정 요청",
+  void: "취소 요청",
+};
+
+export const SIGNOFF_LABELS: Record<"confirm" | "approve" | "audit" | "reject", string> = {
+  confirm: "확인",
+  approve: "승인",
+  audit: "감사 확인",
+  reject: "반려",
+};
+
+/** "1,234,000원" */
+export function formatWon(n: number): string {
+  return `${n.toLocaleString("ko-KR")}원`;
+}
+
+/** Totals of ledger_entries rows; anything else passed in is the caller's bug, so only kinds are read. */
+export function ledgerTotals(entries: Pick<Transaction, "kind" | "amount">[]): LedgerTotals {
+  const sum = (kind: TransactionKind) => entries.reduce((s, e) => (e.kind === kind ? s + e.amount : s), 0);
+  const carryover = sum("carryover");
+  const income = sum("income");
+  const expense = sum("expense");
+  return { carryover, income, expense, balance: carryover + income - expense };
+}
+
+/**
+ * Amount typed by the user → whole won within the DB range, or a Korean error.
+ * Decimals and other junk are reported, never silently rounded.
+ */
+export function parseAmount(text: string, kind: TransactionKind): { value: number | null; error: string | null } {
+  const raw = text.replace(/,/g, "").trim();
+  if (raw === "") return { value: null, error: "금액을 입력해 주세요." };
+  if (!/^\d+$/.test(raw)) return { value: null, error: "금액은 원 단위 정수로 입력해 주세요." };
+  const value = Number(raw);
+  const min = kind === "carryover" ? 0 : 1;
+  if (!Number.isSafeInteger(value) || value < min || value > MAX_AMOUNT) {
+    return { value: null, error: `금액은 ${formatWon(min)}부터 ${formatWon(MAX_AMOUNT)}까지 입력할 수 있습니다.` };
+  }
+  return { value, error: null };
+}
+
+/** True when a reason is empty or only whitespace (the DB refuses spaces, tabs and line breaks too). */
+export function isBlankReason(reason: string): boolean {
+  return reason.trim() === "";
+}
+
+/** Carryover may be written by the year's 총무 while no earlier year of the org is closed (first year). */
+export function canWriteCarryover(myRoles: OrgRole[], years: FiscalYear[], year: FiscalYear): boolean {
+  return myRoles.some((r) => r.can_confirm) && !years.some((y) => y.year < year.year && y.status === "closed");
+}
+
+/** 전년도 정정 is possible only when the year right before is closed; returns that year for date limits. */
+export function priorYearForCorrection(years: FiscalYear[], year: FiscalYear): FiscalYear | null {
+  return years.find((y) => y.year === year.year - 1 && y.status === "closed") ?? null;
+}
+
+const FIELD_LABELS: Record<string, string> = {
+  kind: "종류",
+  category_id: "항목",
+  occurred_on: "날짜",
+  amount: "금액",
+  summary: "적요",
+  counterparty: "상대방",
+  memo: "메모",
+  prior_year_correction: "전년도 정정",
+  status: "상태",
+  rejected_reason: "반려 사유",
+};
+
+function show(field: string, value: unknown, categoryNames: Map<number, string>): string {
+  if (value === null || value === undefined || value === "") return "";
+  switch (field) {
+    case "kind":
+      return KIND_LABELS[value as TransactionKind] ?? String(value);
+    case "status":
+      return STATUS_LABELS[value as TransactionStatus] ?? String(value);
+    case "amount":
+      return formatWon(Number(value));
+    case "category_id":
+      return categoryNames.get(Number(value)) ?? `#${value}`;
+    case "prior_year_correction":
+      return value ? "예" : "아니오";
+    default:
+      return String(value);
+  }
+}
+
+/** Field-by-field "before → after" for one audit_log entry; INSERT lists the filled fields with before ''. */
+export function auditChanges(entry: AuditLogEntry, categoryNames: Map<number, string>): FieldChange[] {
+  const changes: FieldChange[] = [];
+  for (const [field, label] of Object.entries(FIELD_LABELS)) {
+    const before = show(field, entry.old_row?.[field], categoryNames);
+    const after = show(field, entry.new_row?.[field], categoryNames);
+    if (before !== after && (entry.op === "UPDATE" || after !== "")) changes.push({ field, label, before, after });
+  }
+  return changes;
+}
