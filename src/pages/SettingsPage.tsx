@@ -1,5 +1,6 @@
 import { GripVertical } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
+import { useLocation } from "react-router";
 import { notify } from "../components/Toast";
 import {
   cancelRequest,
@@ -175,8 +176,24 @@ function RequestRow(props: {
   );
 }
 
+const TABS = [
+  ["basic", "기본 설정"],
+  ["income", "수입 항목"],
+  ["expense", "지출 항목"],
+  ["events", "행사"],
+  ["requests", "변경 요청"],
+  ["roles", "역할"],
+] as const;
+type Tab = (typeof TABS)[number][0];
+
 export default function SettingsPage({ ctx }: { ctx: OrgContextValue }) {
   const { organization, roles, year } = ctx;
+  const location = useLocation();
+  const [tab, setTab] = useState<Tab>(location.hash === "#requests" ? "requests" : "basic");
+  // Links to /settings#requests (승인함, 알림 서랍) open that tab, also when this page is already showing
+  useEffect(() => {
+    if (location.hash === "#requests") setTab("requests");
+  }, [location.hash, location.key]);
   const orgId = organization?.id;
   const yearId = year?.id;
   const [data, setData] = useState<Loaded | null>(null);
@@ -278,95 +295,131 @@ export default function SettingsPage({ ctx }: { ctx: OrgContextValue }) {
     />
   );
 
+  const waiting = (data?.requests ?? []).filter((r) => r.status === "confirming" || r.status === "approving").length;
+  const needsData = tab !== "basic" && tab !== "roles";
+
   return (
-    <div className="space-y-6">
-      <section>
-        <h2 className="mb-2 text-xl font-semibold text-slate-900">설정</h2>
-        <dl className="grid grid-cols-[8rem_1fr] gap-y-2 text-sm">
-          <SettingRow key={`n${organization.id}:${yearId}:${organization.name}`} label="조직명" current={organization.name} {...row}
-            onRequest={(name) => ask("org_name", { name: name.trim() })} />
-          <dt className="text-slate-500">슬러그</dt>
-          <dd>{organization.slug}</dd>
-          <dt className="text-slate-500">회계연도 시작월</dt>
-          <dd>{organization.fiscal_start_month}월</dd>
-          <SettingRow key={`d${organization.id}:${yearId}:${organization.overdue_days}`} label="지연 기준 일수" number current={String(organization.overdue_days)} {...row}
-            onRequest={(days) => ask("overdue_days", { days: Number(days) })} />
-          {year && (
-            <SettingRow key={`c${year.id}${year.cabinet_name}`} label="집행부 이름" current={year.cabinet_name} {...row}
-              onRequest={(name) => ask("cabinet_name", { name: name.trim() })} />
-          )}
-        </dl>
-      </section>
+    <div className="space-y-4">
+      <h2 className="text-xl font-semibold text-slate-900">설정</h2>
+      {/* Tab pattern: one tab in the Tab order; ←/→ (wrapping), Home and End move and select */}
+      <div
+        role="tablist"
+        aria-label="설정"
+        className="flex gap-1 overflow-x-auto border-b border-slate-200"
+        onKeyDown={(e) => {
+          const i = TABS.findIndex(([id]) => id === tab);
+          const next = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: TABS.length - 1 }[e.key];
+          if (next == null) return;
+          e.preventDefault();
+          const id = TABS[(next + TABS.length) % TABS.length][0];
+          setTab(id);
+          document.getElementById(`tab-${id}`)?.focus();
+        }}
+      >
+        {TABS.map(([id, label]) => (
+          <button
+            key={id}
+            type="button"
+            role="tab"
+            id={`tab-${id}`}
+            aria-selected={tab === id}
+            tabIndex={tab === id ? 0 : -1}
+            aria-controls="settings-panel"
+            onClick={() => setTab(id)}
+            className={`-mb-px shrink-0 whitespace-nowrap border-b-2 px-3 py-2 text-sm font-medium ${
+              tab === id ? "border-slate-900 text-slate-900" : "border-transparent text-slate-500 hover:text-slate-900"
+            }`}
+          >
+            {label}
+            {id === "requests" && waiting > 0 && (
+              <span className="ml-1.5 rounded-full bg-red-600 px-1.5 text-xs text-white">{waiting}</span>
+            )}
+          </button>
+        ))}
+      </div>
       {actionError && <p role="alert" className="text-sm text-red-600">{actionError}</p>}
-      {error ? (
-        <p role="alert" className="text-red-600">{error}</p>
-      ) : !data ? (
-        year && <p className="text-slate-500">불러오는 중…</p>
-      ) : (
-        <>
-          <section className="space-y-3">
-            <h3 className="font-medium text-slate-900">항목</h3>
-            {catList("income", "수입 항목")}
-            {catList("expense", "지출 항목")}
-          </section>
-          <section className="space-y-3">
-            <h3 className="font-medium text-slate-900">행사 ({year?.year}년)</h3>
-            <ItemList
-              title="행사"
-              items={data.events}
-              {...row}
-              onAdd={(name) => ask("event_add", { name })}
-              onToggle={(id, hidden) => void ask(hidden ? "event_show" : "event_hide", { id })}
-            />
-          </section>
-          <section id="requests">
-            <h3 className="mb-2 font-medium text-slate-900">변경 요청</h3>
-            <table className="w-full text-left text-sm">
-              <thead className="text-slate-500">
-                <tr>
-                  <th className="py-1">날짜</th>
-                  <th className="py-1">내용</th>
-                  <th className="py-1">작성자</th>
-                  <th className="py-1">상태</th>
-                  <th className="py-1" />
-                </tr>
-              </thead>
-              <tbody>
-                {data.requests.map((r) => (
-                  <RequestRow
-                    key={r.id}
-                    r={r}
-                    text={describeRequest(r, catNames, eventNames)}
-                    author={data.names.get(r.author_id) ?? "이름 미등록"}
-                    actions={writable ? (data.actions.get(r.id) ?? []) : []}
-                    busy={busy}
-                    run={(a, reason) => run(r, a, reason)}
-                  />
-                ))}
-              </tbody>
-            </table>
-          </section>
-        </>
-      )}
-      <section>
-        <h3 className="mb-2 font-medium text-slate-900">역할</h3>
-        <table className="w-full text-left text-sm">
-          <thead className="text-slate-500">
-            <tr>
-              <th className="py-1">역할</th>
-              <th className="py-1">권한</th>
-            </tr>
-          </thead>
-          <tbody>
-            {roles.map((r) => (
-              <tr key={r.id} className="border-t border-slate-100">
-                <td className="py-1">{r.name}</td>
-                <td className="py-1">{permissionLabel(r)}</td>
+      <div role="tabpanel" id="settings-panel" aria-labelledby={`tab-${tab}`} className="space-y-3">
+        {tab === "basic" && (
+          <dl className="grid grid-cols-[8rem_1fr] gap-y-2 text-sm">
+            <SettingRow key={`n${organization.id}:${yearId}:${organization.name}`} label="조직명" current={organization.name} {...row}
+              onRequest={(name) => ask("org_name", { name: name.trim() })} />
+            <dt className="text-slate-500">슬러그</dt>
+            <dd>{organization.slug}</dd>
+            <dt className="text-slate-500">회계연도 시작월</dt>
+            <dd>{organization.fiscal_start_month}월</dd>
+            <SettingRow key={`d${organization.id}:${yearId}:${organization.overdue_days}`} label="지연 기준 일수" number current={String(organization.overdue_days)} {...row}
+              onRequest={(days) => ask("overdue_days", { days: Number(days) })} />
+            {year && (
+              <SettingRow key={`c${year.id}${year.cabinet_name}`} label="집행부 이름" current={year.cabinet_name} {...row}
+                onRequest={(name) => ask("cabinet_name", { name: name.trim() })} />
+            )}
+          </dl>
+        )}
+        {tab === "roles" && (
+          <table className="w-full text-left text-sm">
+            <thead className="text-slate-500">
+              <tr>
+                <th className="py-1">역할</th>
+                <th className="py-1">권한</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
-      </section>
+            </thead>
+            <tbody>
+              {roles.map((r) => (
+                <tr key={r.id} className="border-t border-slate-100">
+                  <td className="py-1">{r.name}</td>
+                  <td className="py-1">{permissionLabel(r)}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+        {needsData &&
+          (error ? (
+            <p role="alert" className="text-red-600">{error}</p>
+          ) : !data ? (
+            year && <p className="text-slate-500">불러오는 중…</p>
+          ) : (
+            <>
+              {tab === "income" && catList("income", "수입 항목")}
+              {tab === "expense" && catList("expense", "지출 항목")}
+              {tab === "events" && (
+                <ItemList
+                  title={`${year?.year}년 행사`}
+                  items={data.events}
+                  {...row}
+                  onAdd={(name) => ask("event_add", { name })}
+                  onToggle={(id, hidden) => void ask(hidden ? "event_show" : "event_hide", { id })}
+                />
+              )}
+              {tab === "requests" && (
+                <table className="w-full text-left text-sm">
+                  <thead className="text-slate-500">
+                    <tr>
+                      <th className="py-1">날짜</th>
+                      <th className="py-1">내용</th>
+                      <th className="py-1">작성자</th>
+                      <th className="py-1">상태</th>
+                      <th className="py-1" />
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {data.requests.map((r) => (
+                      <RequestRow
+                        key={r.id}
+                        r={r}
+                        text={describeRequest(r, catNames, eventNames)}
+                        author={data.names.get(r.author_id) ?? "이름 미등록"}
+                        actions={writable ? (data.actions.get(r.id) ?? []) : []}
+                        busy={busy}
+                        run={(a, reason) => run(r, a, reason)}
+                      />
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </>
+          ))}
+      </div>
     </div>
   );
 }

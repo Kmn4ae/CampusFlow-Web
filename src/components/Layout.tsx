@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { NavLink, Outlet, useLocation, useMatch } from "react-router";
-import { Bell, Menu, LogOut } from "lucide-react";
+import { Link, NavLink, Outlet, useLocation, useMatch } from "react-router";
+import { Bell, Menu, LogOut, User } from "lucide-react";
 import { LEDGER_CHANGED, myInbox, myRequestInbox } from "../lib/db/ledger";
 import { permissionLabel } from "../lib/ledgerFormat";
 import InboxPage from "../pages/InboxPage";
@@ -48,24 +48,34 @@ export default function Layout({
       stale = true;
     };
   }, [yearId, pathname, writes]);
-  // Notification drawer: the bell toggles it; a click elsewhere, Esc or moving to another screen closes it
-  const [drawerOpen, setDrawerOpen] = useState(false);
+  // One top-bar panel at a time: the notification drawer or my profile. Its button toggles it; a click elsewhere,
+  // Esc, or moving to another screen or year closes it.
+  const [panel, setPanel] = useState<"notifications" | "profile" | null>(null);
+  const toggle = (p: "notifications" | "profile") => setPanel((cur) => (cur === p ? null : p));
   const drawer = useRef<HTMLElement>(null);
   const bell = useRef<HTMLButtonElement>(null);
-  useEffect(() => setDrawerOpen(false), [pathname, yearId]);
+  const profile = useRef<HTMLDivElement>(null); // the profile button and its popover
+  useEffect(() => setPanel(null), [pathname, yearId]);
   useEffect(() => {
-    if (!drawerOpen) return;
+    if (!panel) return;
     const away = (e: PointerEvent) => {
       const t = e.target as Node;
-      if (!drawer.current?.contains(t) && !bell.current?.contains(t)) setDrawerOpen(false);
+      if (![drawer, bell, profile].some((r) => r.current?.contains(t))) setPanel(null);
     };
-    const esc = (e: KeyboardEvent) => e.key === "Escape" && setDrawerOpen(false);
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && setPanel(null);
     document.addEventListener("pointerdown", away);
     document.addEventListener("keydown", esc);
     return () => {
       document.removeEventListener("pointerdown", away);
       document.removeEventListener("keydown", esc);
     };
+  }, [panel]);
+  const drawerOpen = panel === "notifications";
+  // The drawer stays mounted so it can slide out with its content; the list mounts on the first open and reloads on
+  // each later open (and after a ledger write)
+  const [opens, setOpens] = useState(0);
+  useEffect(() => {
+    if (drawerOpen) setOpens((n) => n + 1);
   }, [drawerOpen]);
   const selectCls = "mt-1 w-full rounded border border-slate-300 px-2 py-1 text-sm";
 
@@ -81,17 +91,24 @@ export default function Layout({
           >
             <Menu className="h-4 w-4" aria-hidden /> 메뉴
           </button>
-          <h1 className="text-lg font-semibold text-slate-900">CampusFlow</h1>
+          <h1 className="text-lg font-semibold text-slate-900">
+            <Link
+              to="/"
+              onClick={() => {
+                setMenuOpen(false);
+                setPanel(null);
+              }}
+              className="rounded-md px-1 transition-colors hover:text-slate-600"
+            >
+              CampusFlow
+            </Link>
+          </h1>
         </div>
         <div className="flex min-w-0 items-center gap-2">
-          {/* What I may do in the selected year: my roles (concurrent office shows each), and why it is read-only */}
-          <ul aria-label="내 역할" className="flex min-w-0 flex-wrap justify-end gap-1">
-            {myRoles.map((r) => (
-              <li key={r.id} className="rounded bg-slate-100 px-2 py-0.5 text-xs text-slate-700">
-                <span className="font-medium text-slate-900">{r.name}</span> {permissionLabel(r)}
-              </li>
-            ))}
-          </ul>
+          {/* My offices in the selected year (each, if concurrent); none: only the read-only badge says what I may do */}
+          {myRoles.length > 0 && (
+            <span className="truncate text-sm text-slate-600">나의 역할 : {myRoles.map((r) => r.name).join(" · ")}</span>
+          )}
           {readOnlyReason && (
             <span className="shrink-0 rounded bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-800">
               읽기 전용 · {READ_ONLY_LABELS[readOnlyReason]}
@@ -104,7 +121,7 @@ export default function Layout({
             aria-label={pending > 0 ? `알림 ${pending}건` : "알림"}
             aria-expanded={drawerOpen}
             aria-controls="notifications"
-            onClick={() => setDrawerOpen((v) => !v)}
+            onClick={() => toggle("notifications")}
             className={`relative shrink-0 rounded-md p-2 text-slate-600 hover:bg-slate-100 ${drawerOpen ? "bg-slate-100" : ""}`}
           >
             <Bell className="h-5 w-5" aria-hidden />
@@ -112,6 +129,56 @@ export default function Layout({
               <span className="absolute -right-0.5 -top-0.5 rounded-full bg-red-600 px-1.5 text-xs text-white">{pending}</span>
             )}
           </button>
+          <div ref={profile} className="relative shrink-0">
+            <button
+              type="button"
+              aria-label="내 정보"
+              aria-expanded={panel === "profile"}
+              aria-controls="profile"
+              onClick={() => toggle("profile")}
+              className={`rounded-md p-2 text-slate-600 hover:bg-slate-100 ${panel === "profile" ? "bg-slate-100" : ""}`}
+            >
+              <User className="h-5 w-5" aria-hidden />
+            </button>
+            {/* My account and what I may do; organization and year settings stay on /settings */}
+            {panel === "profile" && (
+              <div
+                id="profile"
+                role="dialog"
+                aria-label="내 정보"
+                className="absolute right-0 top-full z-40 mt-2 w-72 space-y-3 rounded-lg border border-slate-200 bg-white p-4 text-sm shadow-lg"
+              >
+                <p className="break-all font-medium text-slate-900">{email}</p>
+                <dl className="grid grid-cols-[4.5rem_1fr] gap-y-1">
+                  <dt className="text-slate-500">학과</dt>
+                  <dd>{organization?.name}</dd>
+                  <dt className="text-slate-500">회계연도</dt>
+                  <dd>{year && `${year.year}년도${year.cabinet_name && ` · ${year.cabinet_name}`}`}</dd>
+                  <dt className="text-slate-500">내 역할</dt>
+                  <dd>
+                    {myRoles.length === 0 ? (
+                      "열람 전용"
+                    ) : (
+                      <ul>
+                        {myRoles.map((r) => (
+                          <li key={r.id}>
+                            {r.name} <span className="text-slate-500">({permissionLabel(r)})</span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </dd>
+                </dl>
+                <button
+                  type="button"
+                  onClick={onSignOut}
+                  className="flex w-full items-center justify-center gap-1 rounded-md border border-slate-200 px-2 py-1.5 text-slate-600 transition hover:bg-rose-50 hover:text-rose-600 hover:shadow-[0_0_12px_rgba(244,63,94,0.25)]"
+                >
+                  <LogOut className="h-4 w-4" aria-hidden /> 로그아웃
+                </button>
+              </div>
+            )}
+          </div>
         </div>
       </header>
       <div className="md:flex">
@@ -171,12 +238,6 @@ export default function Layout({
               </NavLink>
             ))}
           </nav>
-          <div className="space-y-1 border-t border-slate-100 pt-3 text-sm text-slate-600">
-            <p className="break-all">{email}</p>
-            <button onClick={onSignOut} className="flex items-center gap-1 rounded-md px-2 py-1 hover:bg-slate-100">
-              <LogOut className="h-4 w-4" aria-hidden /> 로그아웃
-            </button>
-          </div>
         </aside>
         <main className="min-w-0 flex-1 px-4 py-6">
           <Outlet />
@@ -186,18 +247,19 @@ export default function Layout({
           </div>
         </main>
       </div>
-      {drawerOpen && (
-        <aside
-          ref={drawer}
-          id="notifications"
-          aria-label="알림"
-          onClick={(e) => (e.target as Element).closest("a") && setDrawerOpen(false)} // also when the link is this very page
-          className="fixed bottom-0 right-0 top-14 z-20 w-96 max-w-full overflow-y-auto border-l border-slate-200 bg-white p-4 shadow-lg"
-        >
-          {/* Mounted on open, so it loads fresh each time; a ledger write while open reloads it too */}
-          <InboxPage key={writes} ctx={ctx} />
-        </aside>
-      )}
+      <aside
+        ref={drawer}
+        id="notifications"
+        aria-label="알림"
+        aria-hidden={!drawerOpen}
+        inert={!drawerOpen}
+        onClick={(e) => (e.target as Element).closest("a") && setPanel(null)} // also when the link is this very page
+        className={`fixed bottom-0 right-0 top-14 z-20 w-96 max-w-full overflow-y-auto border-l border-slate-200 bg-white p-4 transition-transform duration-200 ease-out ${
+          drawerOpen ? "translate-x-0 shadow-lg" : "pointer-events-none translate-x-full"
+        }`}
+      >
+        {opens > 0 && <InboxPage key={`${opens}:${writes}`} ctx={ctx} />}
+      </aside>
       <Toast />
     </div>
   );

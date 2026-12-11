@@ -48,11 +48,14 @@ function renderLayout(ctx: OrgContextValue, path = "/") {
 }
 
 describe("Layout", () => {
-  it("메뉴로 라우트를 이동하고 이메일·로그아웃을 제공한다", async () => {
+  it("메뉴로 라우트를 이동하고, 이메일·로그아웃은 프로필을 열어야 보인다", async () => {
     const onSignOut = renderLayout(makeCtx());
     expect(screen.getByText("대시보드 본문")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("link", { name: "임원" }));
     expect(screen.getByText("임원 본문")).toBeInTheDocument();
+    expect(screen.queryByText("me@x.kr")).toBeNull();
+    expect(screen.queryByRole("button", { name: /로그아웃/ })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "내 정보" }));
     expect(screen.getByText("me@x.kr")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: /로그아웃/ }));
     expect(onSignOut).toHaveBeenCalledOnce();
@@ -167,12 +170,77 @@ describe("Layout", () => {
     expect(screen.getByLabelText("큐", { selector: "input" }).closest("[hidden]")).toBeNull();
   });
 
-  it("톱 바에 로고 하나와 내 역할(겸직이면 모두)을 보여준다", () => {
-    renderLayout(makeCtx({ myRoles: [role(1, "총무", { can_confirm: true }), role(3, "부학회장", { can_proxy_approve: true })] }));
+  it("톱 바에 로고 하나와 '나의 역할'(겸직이면 모두)을 보여준다", () => {
+    renderLayout(makeCtx({ myRoles: [role(2, "학회장", { can_approve: true }), role(1, "총무", { can_confirm: true })] }));
     expect(screen.getAllByText("CampusFlow")).toHaveLength(1);
-    const roles = within(screen.getByRole("list", { name: "내 역할" }));
-    expect(roles.getByText("총무").parentElement).toHaveTextContent("총무 확인");
-    expect(roles.getByText("부학회장").parentElement).toHaveTextContent("부학회장 대행");
+    expect(screen.getByText("나의 역할 : 학회장 · 총무")).toBeInTheDocument();
+  });
+
+  it("역할이 없으면 역할 문구 없이 읽기 전용 배지만 보인다", () => {
+    renderLayout(makeCtx({ myRoles: [], readOnlyReason: "not_member" }));
+    expect(screen.queryByText(/나의 역할/)).toBeNull();
+    expect(screen.getByText("읽기 전용 · 이전 연도 열람")).toBeInTheDocument();
+  });
+
+  it("로고를 누르면 대시보드로 가고 열린 메뉴·패널을 닫는다", async () => {
+    renderLayout(makeCtx(), "/officers");
+    await userEvent.click(screen.getByRole("button", { name: /메뉴/ }));
+    await userEvent.click(screen.getByRole("button", { name: "내 정보" }));
+    await userEvent.click(screen.getByRole("link", { name: "CampusFlow" }));
+    expect(screen.getByText("대시보드 본문")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /메뉴/ })).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("dialog", { name: "내 정보" })).toBeNull();
+  });
+
+  it("프로필은 이메일·학과·연도·역할과 권한을 보여준다", async () => {
+    renderLayout(makeCtx());
+    await userEvent.click(screen.getByRole("button", { name: "내 정보" }));
+    const pop = within(screen.getByRole("dialog", { name: "내 정보" }));
+    expect(pop.getByText("me@x.kr")).toBeInTheDocument();
+    expect(pop.getByText("컴퓨터학과")).toBeInTheDocument();
+    expect(pop.getByText("2026년도 · 도약")).toBeInTheDocument();
+    expect(pop.getByText("총무").closest("li")).toHaveTextContent("총무 (확인)");
+  });
+
+  it("역할이 없으면 프로필에 열람 전용으로 보여준다", async () => {
+    renderLayout(makeCtx({ myRoles: [], readOnlyReason: "not_member" }));
+    await userEvent.click(screen.getByRole("button", { name: "내 정보" }));
+    expect(within(screen.getByRole("dialog", { name: "내 정보" })).getByText("열람 전용")).toBeInTheDocument();
+  });
+
+  it("프로필과 알림 서랍은 하나만 열리고, 프로필은 바깥 클릭·Esc로 닫힌다", async () => {
+    renderLayout(makeCtx());
+    const me = screen.getByRole("button", { name: "내 정보" });
+    await userEvent.click(me);
+    await userEvent.click(screen.getByRole("button", { name: "알림" }));
+    expect(screen.queryByRole("dialog", { name: "내 정보" })).toBeNull();
+    expect(screen.getByRole("complementary", { name: "알림" })).toBeInTheDocument();
+    await userEvent.click(me);
+    expect(screen.queryByRole("complementary", { name: "알림" })).toBeNull();
+    await userEvent.click(within(screen.getByRole("dialog", { name: "내 정보" })).getByText("me@x.kr"));
+    expect(screen.getByRole("dialog", { name: "내 정보" })).toBeInTheDocument(); // a click inside keeps it
+    await userEvent.click(screen.getByText("대시보드 본문"));
+    expect(screen.queryByRole("dialog", { name: "내 정보" })).toBeNull();
+    await userEvent.click(me);
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog", { name: "내 정보" })).toBeNull();
+  });
+
+  it("서랍은 처음 열기 전엔 목록을 읽지 않고, 닫힌 뒤에도 내용을 둔 채 숨긴다", async () => {
+    vi.mocked(myInbox).mockResolvedValue([waiting(1)]);
+    renderLayout(makeCtx());
+    const bell = await screen.findByRole("button", { name: "알림 1건" });
+    const drawer = document.getElementById("notifications")!;
+    expect(drawer).toHaveAttribute("aria-hidden", "true");
+    expect(listCategories).not.toHaveBeenCalled(); // the inbox list has not loaded
+    await userEvent.click(bell);
+    expect(drawer).toHaveAttribute("aria-hidden", "false");
+    expect(drawer).not.toHaveAttribute("inert");
+    expect(await within(drawer).findByText(/회의 간식 1/)).toBeInTheDocument();
+    await userEvent.click(bell);
+    expect(drawer).toHaveAttribute("aria-hidden", "true");
+    expect(drawer).toHaveAttribute("inert");
+    expect(drawer).toHaveTextContent("회의 간식 1"); // still there while it slides out
   });
 
   it("종은 대기 건수를 숫자로 보이고, 누르면 오른쪽 서랍에 승인할 일을 펼치고 다시 누르면 닫는다", async () => {
