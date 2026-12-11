@@ -1,0 +1,52 @@
+import { render, screen, within } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { listYearOfficers } from "../../lib/db/org";
+import { makeCtx, officer, role, year } from "../../test/orgFixtures";
+import OfficersPage from "../OfficersPage";
+
+vi.mock("../../lib/db/org");
+
+const r = role(1, "총무");
+beforeEach(() => {
+  vi.mocked(listYearOfficers).mockReset();
+});
+
+describe("OfficersPage", () => {
+  it("활성 임원과 회수 이력을 나누어 보여주고 이름이 없으면 폴백한다", async () => {
+    vi.mocked(listYearOfficers).mockResolvedValue([
+      officer(1, r, "김총무"),
+      officer(2, role(2, "학회장"), null, { appointed_via: "consent" }),
+      officer(3, r, null, { status: "revoked", revoked_at: "2026-05-02T00:00:00Z", revoked_reason: "사임" }),
+    ]);
+    render(<OfficersPage ctx={makeCtx()} />);
+    expect(await screen.findByText("김총무")).toBeInTheDocument();
+    expect(screen.getByText("운영자")).toBeInTheDocument();
+    expect(screen.getByText("동의")).toBeInTheDocument();
+    const history = within(screen.getByRole("table", { name: "회수 이력" }));
+    expect(history.getByText("2026-05-02")).toBeInTheDocument();
+    expect(history.getByText("사임")).toBeInTheDocument();
+    expect(history.getByText("이름 미등록")).toBeInTheDocument();
+    expect(screen.getAllByText("이름 미등록")).toHaveLength(2);
+  });
+
+  it("조회 실패 시 한국어 오류를 보여준다", async () => {
+    vi.mocked(listYearOfficers).mockImplementation(() => Promise.reject(new Error("boom")));
+    render(<OfficersPage ctx={makeCtx()} />);
+    expect(await screen.findByRole("alert")).toHaveTextContent("임원 목록을 불러오지 못했습니다.");
+  });
+
+  it("연도가 바뀌면 다시 조회하고 늦은 응답은 무시한다", async () => {
+    let late!: (v: ReturnType<typeof officer>[]) => void;
+    vi.mocked(listYearOfficers)
+      .mockImplementationOnce(() => new Promise((res) => (late = res)))
+      .mockResolvedValueOnce([officer(2, r, "새임원")]);
+    const ctx = makeCtx();
+    const { rerender } = render(<OfficersPage ctx={ctx} />);
+    rerender(<OfficersPage ctx={{ ...ctx, year: year(1, 2025) }} />);
+    expect(await screen.findByText("새임원")).toBeInTheDocument();
+    late([officer(1, r, "옛임원")]);
+    await Promise.resolve();
+    expect(screen.queryByText("옛임원")).toBeNull();
+    expect(listYearOfficers).toHaveBeenLastCalledWith(1, ctx.roles);
+  });
+});

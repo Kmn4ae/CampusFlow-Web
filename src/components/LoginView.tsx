@@ -3,9 +3,11 @@ import { Loader2 } from "lucide-react";
 
 export default function LoginView({
   onSignIn,
+  onGoogleSignIn,
   notice,
 }: {
   onSignIn(email: string, password: string): Promise<string | null>;
+  onGoogleSignIn(): Promise<string | null>;
   notice?: string | null;
 }) {
   const [email, setEmail] = useState("");
@@ -13,17 +15,21 @@ export default function LoginView({
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
 
-  async function submit(e: FormEvent) {
-    e.preventDefault();
+  async function run(attempt: () => Promise<string | null>) {
     setPending(true);
     setError(null);
     try {
-      setError(await onSignIn(email.trim(), password));
+      setError(await attempt());
     } catch (err) {
       setError(err instanceof Error ? err.message : "로그인에 실패했습니다.");
     } finally {
       setPending(false);
     }
+  }
+
+  function submit(e: FormEvent) {
+    e.preventDefault();
+    void run(() => onSignIn(email.trim(), password));
   }
 
   return (
@@ -69,6 +75,14 @@ export default function LoginView({
         >
           {pending && <Loader2 className="h-4 w-4 animate-spin" aria-hidden />}
           로그인
+        </button>
+        <button
+          type="button"
+          disabled={pending}
+          onClick={() => void run(onGoogleSignIn)}
+          className="w-full rounded border border-slate-300 px-3 py-2 text-slate-700 hover:bg-slate-50 disabled:opacity-60"
+        >
+          Google로 로그인
         </button>
       </form>
     </main>

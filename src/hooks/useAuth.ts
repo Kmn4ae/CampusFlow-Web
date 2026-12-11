@@ -2,6 +2,7 @@ import type { Session } from "@supabase/supabase-js";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { supabase } from "../lib/supabase";
 
+const OAUTH_FAILED_NOTICE = "구글 로그인에 실패했습니다. 운영자에게 등록된 계정인지 확인해 주세요.";
 const EXPIRED_NOTICE = "세션이 만료되어 로그아웃되었습니다. 다시 로그인해 주세요.";
 
 export function useAuth() {
@@ -12,6 +13,16 @@ export function useAuth() {
 
   useEffect(() => {
     let active = true;
+    // OAuth failure comes back as ?error=... or #error=... (e.g. sign-up blocked for an unregistered account)
+    const { search, hash, pathname } = window.location;
+    const failed = [search, hash].some((part) => {
+      const params = new URLSearchParams(part.replace(/^[?#]/, ""));
+      return params.has("error") || params.has("error_description");
+    });
+    if (failed) {
+      setNotice(OAUTH_FAILED_NOTICE);
+      window.history.replaceState(null, "", pathname);
+    }
     supabase.auth.getSession().then(({ data }) => {
       if (!active) return;
       setSession(data.session);
@@ -39,6 +50,14 @@ export function useAuth() {
       : "로그인 중 오류가 발생했습니다. 잠시 후 다시 시도해 주세요.";
   }, []);
 
+  const signInWithGoogle = useCallback(async (): Promise<string | null> => {
+    const { error } = await supabase.auth.signInWithOAuth({
+      provider: "google",
+      options: { redirectTo: window.location.origin },
+    });
+    return error ? "구글 로그인을 시작할 수 없습니다. 잠시 후 다시 시도해 주세요." : null;
+  }, []);
+
   const signOut = useCallback(async () => {
     userSignOut.current = true;
     // Offline / 5xx keeps the session on a global sign-out; clear this browser's session regardless
@@ -47,5 +66,5 @@ export function useAuth() {
     userSignOut.current = false;
   }, []);
 
-  return { session, loading, notice, signIn, signOut };
+  return { session, loading, notice, signIn, signInWithGoogle, signOut };
 }
