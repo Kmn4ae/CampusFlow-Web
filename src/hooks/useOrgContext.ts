@@ -1,0 +1,78 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { loadOrgData, type OrgData } from "../lib/db/org";
+import type { FiscalYear, Membership, OrgContextValue, ReadOnlyReason } from "../types/org";
+
+export function defaultYear(years: FiscalYear[]): FiscalYear | null {
+  return years.find((y) => y.status === "open") ?? years.reduce<FiscalYear | null>((a, y) => (!a || y.year > a.year ? y : a), null);
+}
+
+export function readOnlyReason(year: FiscalYear, myMemberships: Membership[]): ReadOnlyReason | null {
+  if (year.status === "pending") return "pending";
+  if (year.status === "closed") return "closed";
+  const member = myMemberships.some((m) => m.fiscal_year_id === year.id && m.status === "active");
+  return member ? null : "not_member";
+}
+
+const EMPTY: OrgData = { organizations: [], roles: [], years: [], myMemberships: [] };
+
+export function useOrgContext(userId: string): OrgContextValue {
+  const [data, setData] = useState<OrgData>(EMPTY);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [orgId, setOrgId] = useState<number | null>(null);
+  const [yearId, setYearId] = useState<number | null>(null);
+  const [tick, setTick] = useState(0);
+
+  useEffect(() => {
+    let active = true; // a late response after unmount / userId change must not overwrite state
+    setLoading(true);
+    loadOrgData(userId).then(
+      (d) => {
+        if (!active) return;
+        setData(d);
+        setError(null);
+        setLoading(false);
+      },
+      (e: unknown) => {
+        if (!active) return;
+        setError(e instanceof Error ? e.message : "조직 정보를 불러오지 못했습니다.");
+        setLoading(false);
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [userId, tick]);
+
+  const organization = data.organizations.find((o) => o.id === orgId) ?? data.organizations[0] ?? null;
+  const orgKey = organization?.id;
+  // Stable references: pages refetch when these change (e.g. OfficersPage depends on roles)
+  const years = useMemo(() => data.years.filter((y) => y.org_id === orgKey), [data.years, orgKey]);
+  const year = years.find((y) => y.id === yearId) ?? defaultYear(years);
+  const roles = useMemo(() => data.roles.filter((r) => r.org_id === orgKey), [data.roles, orgKey]);
+  const myRoleIds = new Set(
+    data.myMemberships.filter((m) => m.fiscal_year_id === year?.id && m.status === "active").map((m) => m.role_id),
+  );
+
+  const selectOrganization = useCallback((id: number) => {
+    setOrgId(id);
+    setYearId(null);
+  }, []);
+  const selectYear = useCallback((id: number) => setYearId(id), []);
+  const reload = useCallback(() => setTick((t) => t + 1), []);
+
+  return {
+    loading,
+    error,
+    organizations: data.organizations,
+    organization,
+    years,
+    year,
+    roles,
+    myRoles: roles.filter((r) => myRoleIds.has(r.id)),
+    readOnlyReason: year ? readOnlyReason(year, data.myMemberships) : null,
+    selectOrganization,
+    selectYear,
+    reload,
+  };
+}

@@ -1,0 +1,90 @@
+import { act, renderHook, waitFor } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { loadOrgData } from "../../lib/db/org";
+import type { FiscalYear, Membership, OrgRole } from "../../types/org";
+import { defaultYear, readOnlyReason, useOrgContext } from "../useOrgContext";
+
+vi.mock("../../lib/db/org", () => ({ loadOrgData: vi.fn() }));
+
+const fy = (id: number, year: number, status: FiscalYear["status"], org_id = 1) => ({ id, org_id, year, status }) as FiscalYear;
+const mem = (id: number, fiscal_year_id: number, role_id: number, status: Membership["status"] = "active") =>
+  ({ id, fiscal_year_id, role_id, status }) as Membership;
+const role = (id: number, sort_order: number, org_id = 1) => ({ id, org_id, sort_order }) as OrgRole;
+
+describe("defaultYear", () => {
+  it("prefers the open year, else the latest, else null", () => {
+    expect(defaultYear([fy(1, 2026, "closed"), fy(2, 2025, "open")])?.id).toBe(2);
+    expect(defaultYear([fy(1, 2024, "closed"), fy(2, 2026, "pending")])?.id).toBe(2);
+    expect(defaultYear([])).toBeNull();
+  });
+});
+
+describe("readOnlyReason", () => {
+  it("maps pending/closed/not_member/null", () => {
+    expect(readOnlyReason(fy(1, 2026, "pending"), [mem(1, 1, 1)])).toBe("pending");
+    expect(readOnlyReason(fy(1, 2026, "closed"), [mem(1, 1, 1)])).toBe("closed");
+    expect(readOnlyReason(fy(1, 2026, "open"), [mem(1, 1, 1, "revoked"), mem(2, 2, 1)])).toBe("not_member");
+    expect(readOnlyReason(fy(1, 2026, "open"), [mem(1, 1, 1)])).toBeNull();
+  });
+});
+
+describe("useOrgContext", () => {
+  const data = {
+    organizations: [
+      { id: 1, name: "A" },
+      { id: 2, name: "B" },
+    ],
+    roles: [role(1, 1), role(2, 2), role(3, 1, 2)],
+    years: [fy(10, 2026, "open"), fy(11, 2025, "closed"), fy(20, 2026, "open", 2)],
+    myMemberships: [mem(1, 10, 2), mem(2, 10, 1), mem(3, 11, 1)],
+  };
+  beforeEach(() => vi.mocked(loadOrgData).mockReset());
+
+  it("selects defaults, has two myRoles for concurrent office, and switches org/year", async () => {
+    vi.mocked(loadOrgData).mockResolvedValue(data as never);
+    const { result } = renderHook(() => useOrgContext("u1"));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.organization?.id).toBe(1);
+    expect(result.current.year?.id).toBe(10);
+    expect(result.current.myRoles.map((r) => r.id)).toEqual([1, 2]);
+    expect(result.current.readOnlyReason).toBeNull();
+    act(() => result.current.selectYear(11));
+    expect(result.current.readOnlyReason).toBe("closed");
+    act(() => result.current.selectOrganization(2));
+    expect(result.current.year?.id).toBe(20);
+    expect(result.current.roles.map((r) => r.id)).toEqual([3]);
+  });
+
+  it("keeps roles/years references across re-renders (pages refetch on change)", async () => {
+    vi.mocked(loadOrgData).mockResolvedValue(data as never);
+    const { result, rerender } = renderHook(() => useOrgContext("u1"));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    const { roles, years } = result.current;
+    rerender();
+    expect(result.current.roles).toBe(roles);
+    expect(result.current.years).toBe(years);
+  });
+
+  it("returns empty organizations as-is and reports load errors", async () => {
+    vi.mocked(loadOrgData).mockResolvedValueOnce({ organizations: [], roles: [], years: [], myMemberships: [] });
+    const { result } = renderHook(() => useOrgContext("u1"));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.organizations).toEqual([]);
+    expect(result.current.organization).toBeNull();
+    vi.mocked(loadOrgData).mockRejectedValueOnce(new Error("실패"));
+    act(() => result.current.reload());
+    await waitFor(() => expect(result.current.error).toBe("실패"));
+  });
+
+  it("ignores a stale response after userId changes", async () => {
+    let resolveOld!: (v: never) => void;
+    vi.mocked(loadOrgData)
+      .mockReturnValueOnce(new Promise((r) => (resolveOld = r)))
+      .mockResolvedValueOnce({ ...data, organizations: [{ id: 2, name: "B" }] } as never);
+    const { result, rerender } = renderHook(({ id }) => useOrgContext(id), { initialProps: { id: "old" } });
+    rerender({ id: "new" });
+    await waitFor(() => expect(result.current.organization?.id).toBe(2));
+    await act(async () => resolveOld(data as never));
+    expect(result.current.organization?.id).toBe(2);
+  });
+});
