@@ -1,0 +1,79 @@
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter, Route, Routes } from "react-router";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { listCategories, listLedgerEntries, listTransactions } from "../../lib/db/ledger";
+import { makeCtx } from "../../test/orgFixtures";
+import type { Category, Transaction } from "../../types/ledger";
+import LedgerListPage from "../LedgerListPage";
+
+vi.mock("../../lib/db/ledger");
+
+const cat = (id: number, kind: "income" | "expense", name: string): Category => ({
+  id, org_id: 1, kind, name, sort_order: id, hidden: false, created_at: "",
+});
+const tx = (id: number, over: Partial<Transaction>): Transaction => ({
+  id, org_id: 1, fiscal_year_id: 2, kind: "expense", category_id: 2, occurred_on: "2026-04-01", amount: 1000,
+  summary: `건${id}`, counterparty: "", memo: "", prior_year_correction: false, replaces_id: null, action: "record",
+  status: "approved", author_id: "u1", rejected_reason: "", stage_entered_at: null, submitted_at: null, decided_at: null,
+  created_at: "", updated_at: "", ...over,
+});
+
+function renderPage(ctx = makeCtx()) {
+  render(
+    <MemoryRouter initialEntries={["/ledger"]}>
+      <Routes>
+        <Route path="/ledger" element={<LedgerListPage ctx={ctx} />} />
+        <Route path="/ledger/:id" element={<p>상세 화면</p>} />
+      </Routes>
+    </MemoryRouter>,
+  );
+}
+
+beforeEach(() => {
+  vi.mocked(listCategories).mockResolvedValue([cat(1, "income", "회비"), cat(2, "expense", "행사비")]);
+  vi.mocked(listTransactions).mockResolvedValue([
+    tx(1, { kind: "income", category_id: 1, amount: 5000 }),
+    tx(2, {}),
+    tx(3, { status: "draft", prior_year_correction: true }),
+  ]);
+  vi.mocked(listLedgerEntries).mockResolvedValue([tx(1, { kind: "income", category_id: 1, amount: 5000 })]);
+});
+
+describe("LedgerListPage", () => {
+  it("종류·항목·상태 필터로 표를 좁히고 행 클릭 시 상세로 이동한다", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    const table = await screen.findByRole("table", { name: "거래 목록" });
+    expect(within(table).getAllByRole("row")).toHaveLength(4);
+    expect(within(table).getByText("전년도 정정")).toBeInTheDocument();
+
+    await user.selectOptions(screen.getByLabelText("종류"), "expense");
+    expect(within(table).getAllByRole("row")).toHaveLength(3);
+    await user.selectOptions(screen.getByLabelText("상태"), "draft");
+    expect(within(table).getAllByRole("row")).toHaveLength(2);
+    await user.selectOptions(screen.getByLabelText("항목"), "1");
+    expect(screen.getByText("거래가 없습니다.")).toBeInTheDocument();
+    await user.selectOptions(screen.getByLabelText("항목"), "");
+
+    await user.click(within(table).getByText("건3"));
+    expect(screen.getByText("상세 화면")).toBeInTheDocument();
+  });
+
+  it("읽기 전용이면 거래 작성 링크를 숨긴다", async () => {
+    renderPage(makeCtx({ readOnlyReason: "closed" }));
+    await screen.findByRole("table", { name: "거래 목록" });
+    expect(screen.queryByText("거래 작성")).not.toBeInTheDocument();
+  });
+
+  it("쓰기 가능하면 거래 작성 링크를 보여준다", async () => {
+    renderPage();
+    expect(await screen.findByRole("link", { name: "거래 작성" })).toHaveAttribute("href", "/ledger/new");
+  });
+
+  it("조회 실패 시 한국어 오류를 보여준다", async () => {
+    vi.mocked(listTransactions).mockRejectedValue(new Error("boom"));
+    renderPage();
+    expect(await screen.findByRole("alert")).toHaveTextContent("장부를 불러오지 못했습니다.");
+  });
+});

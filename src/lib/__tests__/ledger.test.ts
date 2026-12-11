@@ -1,0 +1,130 @@
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import {
+  ledgerErrorMessage,
+  listLedgerEntries,
+  loadTransactionDetail,
+  loadWarningCounts,
+  rejectTransaction,
+  saveDraft,
+  signTransaction,
+} from "../db/ledger";
+import { supabase } from "../supabase";
+
+vi.mock("../supabase", () => ({ supabase: { from: vi.fn(), rpc: vi.fn() } }));
+
+// Thenable query builder; a result is looked up as "table:firstEqColumn", then "table".
+type Result = { data: unknown; error: unknown; all?: unknown[] }; // all: served page by page through range()
+const results: Record<string, Result> = {};
+const calls: { table: string; ops: [string, unknown[]][] }[] = [];
+const rpcResults: Record<string, Result> = {};
+beforeEach(() => {
+  for (const k of Object.keys(results)) delete results[k];
+  for (const k of Object.keys(rpcResults)) delete rpcResults[k];
+  calls.length = 0;
+  vi.mocked(supabase.from).mockImplementation(((table: string) => {
+    const call: (typeof calls)[number] = { table, ops: [] };
+    calls.push(call);
+    const result = () => {
+      const eq = call.ops.find(([op]) => op === "eq");
+      const r = results[`${table}:${eq?.[1][0]}`] ?? results[table] ?? { data: [], error: null };
+      const range = call.ops.find(([op]) => op === "range")?.[1] as [number, number] | undefined;
+      if (!r.all || !range) return r;
+      return { data: r.all.slice(range[0], range[1] + 1), error: null, count: r.all.length };
+    };
+    const q: Record<string, unknown> = {
+      then: (res: (v: unknown) => unknown, rej: (e: unknown) => unknown) => Promise.resolve(result()).then(res, rej),
+    };
+    for (const op of ["select", "order", "eq", "in", "maybeSingle", "range"]) {
+      q[op] = (...args: unknown[]) => {
+        call.ops.push([op, args]);
+        return q;
+      };
+    }
+    return q;
+  }) as never);
+  vi.mocked(supabase.rpc).mockImplementation(((fn: string) =>
+    Promise.resolve(rpcResults[fn] ?? { data: null, error: null })) as never);
+});
+
+describe("ledgerErrorMessage", () => {
+  it("keeps the DB's Korean text, maps known constraints, and hides other English errors", () => {
+    expect(ledgerErrorMessage({ message: "반려 사유를 적어 주세요" })).toBe("반려 사유를 적어 주세요");
+    expect(ledgerErrorMessage({ message: 'new row violates check constraint "transactions_amount_range"' })).toContain(
+      "1억 원",
+    );
+    expect(ledgerErrorMessage({ message: "duplicate key value violates unique constraint \"transactions_one_open_revision\"" }))
+      .toContain("진행 중인 수정");
+    expect(ledgerErrorMessage({ message: "connection reset" })).toBe("요청을 처리하지 못했습니다. 잠시 후 다시 시도해 주세요.");
+  });
+});
+
+describe("writes", () => {
+  it("sends updated_at back as the exact string the DB returned", async () => {
+    const raw = "2026-12-11T13:51:18.123456+00:00";
+    rpcResults.sign_transaction = { data: "approving", error: null };
+    await expect(signTransaction({ id: 7, updated_at: raw })).resolves.toBe("approving");
+    expect(supabase.rpc).toHaveBeenCalledWith("sign_transaction", { p_id: 7, p_expected_updated_at: raw });
+    await rejectTransaction({ id: 7, updated_at: raw }, "금액 다름");
+    expect(supabase.rpc).toHaveBeenCalledWith("reject_transaction", {
+      p_id: 7,
+      p_reason: "금액 다름",
+      p_expected_updated_at: raw,
+    });
+  });
+
+  it("maps save_draft arguments and throws the Korean RPC error", async () => {
+    rpcResults.save_draft = { data: null, error: { message: "이월금은 총무만 입력할 수 있습니다" } };
+    await expect(
+      saveDraft({
+        id: null, fiscal_year_id: 2, replaces_id: null, kind: "carryover", category_id: null,
+        occurred_on: "2026-01-01", amount: 0, summary: "이월금", counterparty: "", memo: "", prior_year_correction: false,
+      }),
+    ).rejects.toThrow("이월금은 총무만 입력할 수 있습니다");
+    expect(supabase.rpc).toHaveBeenCalledWith("save_draft", expect.objectContaining({ p_id: null, p_amount: 0, p_kind: "carryover" }));
+  });
+});
+
+describe("reads", () => {
+  it("sums from the ledger_entries view of the year", async () => {
+    await listLedgerEntries(2);
+    expect(calls[0].table).toBe("ledger_entries");
+    expect(calls[0].ops).toContainEqual(["eq", ["fiscal_year_id", 2]]);
+  });
+
+  it("reads past the 1000-row response cap so the balance sees every entry", async () => {
+    results.ledger_entries = { data: null, error: null, all: Array.from({ length: 2500 }, (_, i) => ({ id: i })) };
+    const rows = await listLedgerEntries(2);
+    expect(rows).toHaveLength(2500);
+    expect(calls.filter((c) => c.table === "ledger_entries")).toHaveLength(3);
+    expect(calls[0].ops).toContainEqual(["order", ["id"]]);
+  });
+
+  it("loads detail with names from a separate profiles query", async () => {
+    results["transactions:id"] = { data: { id: 7, author_id: "a" }, error: null };
+    results["transactions:replaces_id"] = { data: [{ id: 9 }], error: null };
+    results.transaction_signoffs = { data: [{ id: 1, user_id: "b" }], error: null };
+    results.audit_log = { data: [{ id: 1, actor: "a" }, { id: 2, actor: null }], error: null };
+    results.profiles = { data: [{ user_id: "a", full_name: "가" }, { user_id: "b", full_name: "나" }], error: null };
+    rpcResults.allowed_actions = { data: ["confirm", "reject"], error: null };
+
+    const d = await loadTransactionDetail(7);
+    expect(d?.actions).toEqual(["confirm", "reject"]);
+    expect(d?.revisions).toEqual([{ id: 9 }]);
+    expect(d?.names.get("b")).toBe("나");
+    const profiles = calls.find((c) => c.table === "profiles")!;
+    expect(profiles.ops).toContainEqual(["in", ["user_id", ["a", "b"]]]);
+    expect(calls.every((c) => c.ops.every(([op, args]) => op !== "select" || args[0] === "*"))).toBe(true);
+  });
+
+  it("returns null for a row the caller cannot read", async () => {
+    results["transactions:id"] = { data: null, error: null };
+    await expect(loadTransactionDetail(7)).resolves.toBeNull();
+  });
+
+  it("counts warnings per membership", async () => {
+    results.officer_warnings = { data: [{ membership_id: 1 }, { membership_id: 1 }, { membership_id: 3 }], error: null };
+    const counts = await loadWarningCounts([1, 2, 3]);
+    expect([...counts]).toEqual([[1, 2], [3, 1]]);
+    expect(await loadWarningCounts([])).toEqual(new Map());
+  });
+});

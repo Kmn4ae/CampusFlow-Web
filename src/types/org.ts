@@ -1,4 +1,4 @@
-// 1:1 with CampusFlow-Engine supabase/migrations/20261211_org_year_membership.sql. snake_case = DB columns.
+// 1:1 with CampusFlow-Engine supabase/migrations/20261211_org_year_membership.sql (+ overdue_days from 20261212). snake_case = DB columns.
 // bigint ids arrive as JSON numbers (safe: identity values stay far below 2^53).
 
 export interface Organization {
@@ -7,6 +7,7 @@ export interface Organization {
   name: string;
   fiscal_start_month: number; // 1..12
   created_at: string;
+  overdue_days: number; // 1..14, days before the 총무·부학회장 may audit a pending approval (20261212)
 }
 
 export interface OrgRole {

@@ -8,6 +8,10 @@ import Layout from "./components/Layout";
 import DashboardPage from "./pages/DashboardPage";
 import OfficersPage from "./pages/OfficersPage";
 import SettingsPage from "./pages/SettingsPage";
+import LedgerListPage from "./pages/LedgerListPage";
+import TransactionFormPage from "./pages/TransactionFormPage";
+import TransactionDetailPage from "./pages/TransactionDetailPage";
+import InboxPage from "./pages/InboxPage";
 
 function Spinner() {
   return (
@@ -40,6 +44,11 @@ function SignedIn({ userId, email, onSignOut }: { userId: string; email: string;
     <Routes>
       <Route element={<Layout ctx={ctx} email={email} onSignOut={onSignOut} />}>
         <Route index element={<DashboardPage ctx={ctx} />} />
+        <Route path="ledger" element={<LedgerListPage ctx={ctx} />} />
+        <Route path="ledger/new" element={<TransactionFormPage ctx={ctx} />} />
+        <Route path="ledger/:id" element={<TransactionDetailPage ctx={ctx} />} />
+        <Route path="ledger/:id/edit" element={<TransactionFormPage ctx={ctx} />} />
+        <Route path="inbox" element={<InboxPage ctx={ctx} />} />
         <Route path="officers" element={<OfficersPage ctx={ctx} />} />
         <Route path="settings" element={<SettingsPage ctx={ctx} />} />
         {/* Layout keeps the receipts screen mounted so its upload queue survives navigation */}

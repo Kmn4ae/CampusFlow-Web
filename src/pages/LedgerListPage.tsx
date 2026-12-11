@@ -1,0 +1,122 @@
+import { useEffect, useState } from "react";
+import { Link, useNavigate } from "react-router";
+import BalanceSummary from "../components/BalanceSummary";
+import { listCategories, listLedgerEntries, listTransactions } from "../lib/db/ledger";
+import { KIND_LABELS, STATUS_LABELS, formatWon, ledgerTotals } from "../lib/ledgerFormat";
+import type { Category, Transaction } from "../types/ledger";
+import type { OrgContextValue } from "../types/org";
+
+interface Loaded {
+  rows: Transaction[];
+  entries: Transaction[];
+  categories: Category[];
+}
+
+export default function LedgerListPage({ ctx }: { ctx: OrgContextValue }) {
+  const { year, organization, readOnlyReason } = ctx;
+  const yearId = year?.id;
+  const orgId = organization?.id;
+  const navigate = useNavigate();
+  const [data, setData] = useState<Loaded | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [kind, setKind] = useState("");
+  const [categoryId, setCategoryId] = useState("");
+  const [status, setStatus] = useState("");
+
+  // Category ids belong to one organization: a filter kept across organizations would hide every row
+  useEffect(() => setCategoryId(""), [orgId]);
+
+  useEffect(() => {
+    if (yearId == null || orgId == null) return;
+    let stale = false;
+    setData(null);
+    setError(null);
+    Promise.all([listTransactions(yearId), listLedgerEntries(yearId), listCategories(orgId)]).then(
+      ([rows, entries, categories]) => !stale && setData({ rows, entries, categories }),
+      () => !stale && setError("장부를 불러오지 못했습니다."),
+    );
+    return () => {
+      stale = true;
+    };
+  }, [yearId, orgId]);
+
+  if (!year) return <p className="text-slate-500">선택된 회계연도가 없습니다.</p>;
+  if (error) return <p role="alert" className="text-red-600">{error}</p>;
+  if (!data) return <p className="text-slate-500">불러오는 중…</p>;
+
+  const names = new Map(data.categories.map((c) => [c.id, c.name]));
+  const shown = data.rows.filter(
+    (t) => (!kind || t.kind === kind) && (!categoryId || t.category_id === Number(categoryId)) && (!status || t.status === status),
+  );
+  const select = "rounded border border-slate-300 px-2 py-1 text-sm";
+
+  return (
+    <div className="space-y-4">
+      <div className="flex items-center justify-between">
+        <h2 className="text-xl font-semibold text-slate-900">장부</h2>
+        {!readOnlyReason && (
+          <Link to="/ledger/new" className="rounded bg-slate-900 px-3 py-1.5 text-sm text-white">
+            거래 작성
+          </Link>
+        )}
+      </div>
+      <BalanceSummary totals={ledgerTotals(data.entries)} />
+      <div className="flex flex-wrap gap-2">
+        <select aria-label="종류" className={select} value={kind} onChange={(e) => setKind(e.target.value)}>
+          <option value="">종류 전체</option>
+          {Object.entries(KIND_LABELS).map(([k, l]) => (
+            <option key={k} value={k}>{l}</option>
+          ))}
+        </select>
+        <select aria-label="항목" className={select} value={categoryId} onChange={(e) => setCategoryId(e.target.value)}>
+          <option value="">항목 전체</option>
+          {data.categories.map((c) => (
+            <option key={c.id} value={c.id}>{c.name}</option>
+          ))}
+        </select>
+        <select aria-label="상태" className={select} value={status} onChange={(e) => setStatus(e.target.value)}>
+          <option value="">상태 전체</option>
+          {Object.entries(STATUS_LABELS).map(([k, l]) => (
+            <option key={k} value={k}>{l}</option>
+          ))}
+        </select>
+      </div>
+      <table className="w-full text-left text-sm" aria-label="거래 목록">
+        <thead className="text-slate-500">
+          <tr>
+            <th className="py-1">날짜</th>
+            <th className="py-1">종류</th>
+            <th className="py-1">항목</th>
+            <th className="py-1">적요</th>
+            <th className="py-1 text-right">금액</th>
+            <th className="py-1">상태</th>
+          </tr>
+        </thead>
+        <tbody>
+          {shown.map((t) => (
+            <tr
+              key={t.id}
+              tabIndex={0}
+              onClick={() => navigate(`/ledger/${t.id}`)}
+              onKeyDown={(e) => e.key === "Enter" && navigate(`/ledger/${t.id}`)}
+              className="cursor-pointer border-t border-slate-100 hover:bg-slate-50"
+            >
+              <td className="py-1">{t.occurred_on}</td>
+              <td className="py-1">{KIND_LABELS[t.kind]}</td>
+              <td className="py-1">{t.category_id == null ? "" : (names.get(t.category_id) ?? "")}</td>
+              <td className="py-1">{t.summary}</td>
+              <td className="py-1 text-right">{formatWon(t.amount)}</td>
+              <td className="py-1">
+                {STATUS_LABELS[t.status]}
+                {t.prior_year_correction && (
+                  <span className="ml-1 rounded bg-amber-100 px-1.5 text-xs text-amber-800">전년도 정정</span>
+                )}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {shown.length === 0 && <p className="text-slate-500">거래가 없습니다.</p>}
+    </div>
+  );
+}

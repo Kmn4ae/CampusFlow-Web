@@ -6,6 +6,8 @@ import { READ_ONLY_LABELS, type OrgContextValue } from "../types/org";
 
 const NAV = [
   { to: "/", label: "대시보드", end: true },
+  { to: "/ledger", label: "장부" },
+  { to: "/inbox", label: "승인함" },
   { to: "/officers", label: "임원" },
   { to: "/settings", label: "설정" },
   { to: "/receipts", label: "영수증(임시)" },

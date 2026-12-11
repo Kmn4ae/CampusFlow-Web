@@ -1,14 +1,17 @@
-import { render, screen, within } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { loadWarningCounts } from "../../lib/db/ledger";
 import { listYearOfficers } from "../../lib/db/org";
 import { makeCtx, officer, role, year } from "../../test/orgFixtures";
 import OfficersPage from "../OfficersPage";
 
 vi.mock("../../lib/db/org");
+vi.mock("../../lib/db/ledger");
 
 const r = role(1, "총무");
 beforeEach(() => {
   vi.mocked(listYearOfficers).mockReset();
+  vi.mocked(loadWarningCounts).mockReset().mockResolvedValue(new Map());
 });
 
 describe("OfficersPage", () => {
@@ -27,6 +30,22 @@ describe("OfficersPage", () => {
     expect(history.getByText("사임")).toBeInTheDocument();
     expect(history.getByText("이름 미등록")).toBeInTheDocument();
     expect(screen.getAllByText("이름 미등록")).toHaveLength(2);
+  });
+
+  it("활성 임원별 지연 경고 수를 보여주고 조회 실패해도 표는 유지한다", async () => {
+    vi.mocked(listYearOfficers).mockResolvedValue([officer(1, r, "김총무"), officer(2, role(2, "학회장"), "이학회")]);
+    vi.mocked(loadWarningCounts).mockResolvedValue(new Map([[1, 3]]));
+    const { unmount } = render(<OfficersPage ctx={makeCtx()} />);
+    const row = async (n: string) => (await screen.findByText(n)).closest("tr") as HTMLElement;
+    await waitFor(async () => expect(within(await row("김총무")).getByText("3")).toBeInTheDocument());
+    expect(within(await row("이학회")).getByText("0")).toBeInTheDocument();
+    expect(loadWarningCounts).toHaveBeenCalledWith([1, 2]);
+    unmount();
+
+    vi.mocked(loadWarningCounts).mockImplementation(() => Promise.reject(new Error("boom")));
+    render(<OfficersPage ctx={makeCtx()} />);
+    expect(await screen.findByRole("alert")).toHaveTextContent("지연 경고를 불러오지 못했습니다.");
+    expect(screen.getByText("김총무")).toBeInTheDocument();
   });
 
   it("조회 실패 시 한국어 오류를 보여준다", async () => {
