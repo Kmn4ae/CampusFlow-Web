@@ -107,6 +107,16 @@ describe("DashboardPage", () => {
     renderDash();
     await user.click(await screen.findByRole("button", { name: /현재 잔액/ }));
     expect(screen.getByRole("img", { name: /월별 누적 잔액 추이, 2월 말 700원/ })).toBeInTheDocument();
+    const months = within(screen.getByRole("list", { name: "월별 금액" })).getAllByRole("listitem");
+    expect(months).toHaveLength(12); // every month of the year, 3월 … 2월
+    expect(within(screen.getByText("월별 누적 잔액").closest("figure")!).getByText("1,000원")).toBeInTheDocument(); // a gridline
+    await user.hover(months[1]);
+    const tip = screen.getByRole("tooltip");
+    expect(tip).toHaveTextContent("4월");
+    expect(tip).toHaveTextContent("지출 300원");
+    expect(tip).toHaveTextContent("월말 잔액 700원");
+    await user.unhover(months[1]);
+    expect(screen.queryByRole("tooltip")).toBeNull();
     expect(screen.getByRole("table", { name: "월별 수입·지출 요약" })).toBeInTheDocument();
   });
 });

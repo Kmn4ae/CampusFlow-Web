@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { Link, MemoryRouter, Route, Routes } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { LEDGER_CHANGED, myInbox, myRequestInbox } from "../../lib/db/ledger";
+import { LEDGER_CHANGED, listCategories, listEvents, myInbox, myRequestInbox } from "../../lib/db/ledger";
 import { makeCtx, org, role } from "../../test/orgFixtures";
 import type { ChangeRequest, Transaction } from "../../types/ledger";
 import type { OrgContextValue } from "../../types/org";
@@ -22,7 +22,12 @@ vi.mock("../../lib/db/ledger");
 beforeEach(() => {
   vi.mocked(myInbox).mockReset().mockResolvedValue([]);
   vi.mocked(myRequestInbox).mockReset().mockResolvedValue([]);
+  vi.mocked(listCategories).mockResolvedValue([]);
+  vi.mocked(listEvents).mockResolvedValue([]);
 });
+
+const waiting = (id: number) =>
+  ({ id, kind: "expense", summary: `회의 간식 ${id}`, amount: 1000, occurred_on: "2026-04-01", status: "confirming" }) as Transaction;
 
 function renderLayout(ctx: OrgContextValue, path = "/") {
   const onSignOut = vi.fn();
@@ -170,17 +175,66 @@ describe("Layout", () => {
     expect(roles.getByText("부학회장").parentElement).toHaveTextContent("부학회장 대행");
   });
 
-  it("알림 버튼은 승인함으로 가고 대기 건수를 숫자로 보여준다", async () => {
-    vi.mocked(myInbox).mockResolvedValue([{ id: 1 } as Transaction, { id: 2 } as Transaction]);
+  it("종은 대기 건수를 숫자로 보이고, 누르면 오른쪽 서랍에 승인할 일을 펼치고 다시 누르면 닫는다", async () => {
+    vi.mocked(myInbox).mockResolvedValue([waiting(1), waiting(2)]);
     renderLayout(makeCtx());
-    const bell = await screen.findByRole("link", { name: "알림 2건" });
-    expect(bell).toHaveAttribute("href", "/inbox");
+    const bell = await screen.findByRole("button", { name: "알림 2건" });
     expect(screen.getByRole("link", { name: "승인함2" })).toBeInTheDocument(); // the menu keeps its count too
+    expect(bell).toHaveAttribute("aria-expanded", "false");
+    await userEvent.click(bell);
+    expect(bell).toHaveAttribute("aria-expanded", "true");
+    const drawer = screen.getByRole("complementary", { name: "알림" });
+    expect(await within(drawer).findByRole("link", { name: /회의 간식 1/ })).toHaveAttribute("href", "/ledger/1");
+    await userEvent.click(bell);
+    expect(screen.queryByRole("complementary", { name: "알림" })).toBeNull();
   });
 
-  it("대기 건수가 없으면 알림 버튼에 숫자가 없다", async () => {
+  it("서랍은 바깥을 누르거나 Esc를 누르면 닫히고, 안을 눌러도 열려 있다", async () => {
+    vi.mocked(myInbox).mockResolvedValue([waiting(1)]);
+    renderLayout(makeCtx());
+    await userEvent.click(await screen.findByRole("button", { name: "알림 1건" }));
+    const drawer = screen.getByRole("complementary", { name: "알림" });
+    await userEvent.click(await within(drawer).findByRole("heading", { name: "승인함" }));
+    expect(screen.getByRole("complementary", { name: "알림" })).toBeInTheDocument();
+    await userEvent.click(screen.getByText("대시보드 본문"));
+    expect(screen.queryByRole("complementary", { name: "알림" })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "알림 1건" }));
+    await userEvent.keyboard("{Escape}");
+    expect(screen.queryByRole("complementary", { name: "알림" })).toBeNull();
+  });
+
+  it("서랍의 항목을 누르면 그 거래로 가고 서랍은 닫힌다", async () => {
+    vi.mocked(myInbox).mockResolvedValue([waiting(1)]);
+    renderLayout(makeCtx());
+    await userEvent.click(await screen.findByRole("button", { name: "알림 1건" }));
+    await userEvent.click(await screen.findByRole("link", { name: /회의 간식 1/ }));
+    expect(screen.getByText("장부 본문")).toBeInTheDocument();
+    expect(screen.queryByRole("complementary", { name: "알림" })).toBeNull();
+  });
+
+  it("지금 보고 있는 거래를 서랍에서 눌러도 서랍은 닫힌다", async () => {
+    vi.mocked(myInbox).mockResolvedValue([waiting(1)]);
+    renderLayout(makeCtx(), "/ledger/1");
+    await userEvent.click(await screen.findByRole("button", { name: "알림 1건" }));
+    await userEvent.click(await screen.findByRole("link", { name: /회의 간식 1/ }));
+    expect(screen.queryByRole("complementary", { name: "알림" })).toBeNull();
+  });
+
+  it("서랍이 열린 채 장부 쓰기가 끝나면 서랍 목록도 다시 불러온다", async () => {
+    vi.mocked(myInbox).mockResolvedValue([waiting(1)]);
+    renderLayout(makeCtx());
+    await userEvent.click(await screen.findByRole("button", { name: "알림 1건" }));
+    expect(await screen.findByRole("link", { name: /회의 간식 1/ })).toBeInTheDocument();
+    vi.mocked(myInbox).mockResolvedValue([]);
+    act(() => {
+      window.dispatchEvent(new Event(LEDGER_CHANGED));
+    });
+    expect(await screen.findByText("처리할 거래가 없습니다.")).toBeInTheDocument();
+  });
+
+  it("대기 건수가 없으면 종에 숫자가 없다", async () => {
     renderLayout(makeCtx());
     await waitFor(() => expect(myInbox).toHaveBeenCalled());
-    expect(screen.getByRole("link", { name: "알림" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "알림" })).toBeInTheDocument();
   });
 });

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { byCategory, monthBars, monthly } from "../ledgerCharts";
+import { axisTicks, byCategory, monthBars, monthly } from "../ledgerCharts";
 import type { Transaction } from "../../types/ledger";
 
 const e = (kind: Transaction["kind"], amount: number, occurred_on: string, category_id: number | null = null) =>
@@ -30,6 +30,13 @@ describe("ledgerCharts", () => {
   it("전년도 정정(연도 시작 전 날짜)은 첫 달에 넣는다", () => {
     const rows = monthly([e("expense", 70, "2025-12-20")], year);
     expect(rows[0]).toMatchObject({ expense: 70, balance: -70 });
+  });
+
+  it("눈금은 0을 포함한 둥근 간격(1·2·5×10^k)으로 위에서 아래로 낸다", () => {
+    expect(axisTicks(0, 1300)).toEqual([1500, 1000, 500, 0]);
+    expect(axisTicks(-70, 0)).toEqual([0, -20, -40, -60, -80]);
+    expect(axisTicks(-300, 900)).toEqual([1000, 500, 0, -500]);
+    expect(axisTicks(0, 0)).toEqual([1, 0]);
   });
 
   it("월별 막대는 한 해 합계 대비 비율, 합계가 0이면 0이다", () => {

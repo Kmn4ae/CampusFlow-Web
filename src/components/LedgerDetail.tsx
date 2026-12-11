@@ -1,4 +1,5 @@
-import { byCategory, monthBars, monthly, type BarRow, type MonthRow } from "../lib/ledgerCharts";
+import { useState } from "react";
+import { axisTicks, byCategory, monthBars, monthly, type BarRow, type MonthRow } from "../lib/ledgerCharts";
 import { formatWon } from "../lib/ledgerFormat";
 import type { Category, LedgerTotals, Transaction } from "../types/ledger";
 import type { FiscalYear } from "../types/org";
@@ -31,36 +32,91 @@ function Bars({ title, rows, color }: { title: string; rows: BarRow[]; color: st
   );
 }
 
-/** End-of-month balance as an SVG line (stretched to the panel width), with a zero line when it goes negative. */
+const monthText = (r: MonthRow) =>
+  `${r.label} · 수입 ${formatWon(r.income)} · 지출 ${formatWon(r.expense)} · 월말 잔액 ${formatWon(r.balance)}`;
+
+/**
+ * End-of-month balance: amount gridlines, a label under every month, and the month's income, expense and balance
+ * on hover or keyboard focus. The SVG line stretches to the plot; labels and dots are HTML so they keep their shape.
+ */
 function BalanceLine({ rows }: { rows: MonthRow[] }) {
+  const [at, setAt] = useState<number | null>(null);
   const values = rows.map((r) => r.balance);
-  const lo = Math.min(0, ...values);
-  const hi = Math.max(0, ...values, lo + 1); // zero stays inside, so an all-negative year still shows the zero line
-  const x = (i: number) => (rows.length === 1 ? 50 : (i / (rows.length - 1)) * 100);
-  const y = (v: number) => 38 - ((v - lo) / (hi - lo)) * 36;
+  const ticks = axisTicks(Math.min(0, ...values), Math.max(0, ...values)); // zero always on the axis
+  const hi = ticks[0];
+  const lo = ticks[ticks.length - 1];
+  const top = (v: number) => ((hi - v) / (hi - lo)) * 100; // % from the top of the plot
+  const left = (i: number) => ((i + 0.5) / rows.length) * 100; // % from the left: the middle of the month's column
   const last = rows[rows.length - 1];
   return (
     <figure className="space-y-1">
       <figcaption className="text-sm font-medium text-slate-900">월별 누적 잔액</figcaption>
-      <svg
-        viewBox="0 0 100 40"
-        preserveAspectRatio="none"
-        className="h-32 w-full rounded bg-slate-50"
-        role="img"
-        aria-label={`월별 누적 잔액 추이, ${last.label} 말 ${formatWon(last.balance)}`}
-      >
-        {lo < 0 && <line x1="0" x2="100" y1={y(0)} y2={y(0)} stroke="#cbd5e1" strokeWidth="0.3" />}
-        <polyline
-          fill="none"
-          stroke="#0f172a"
-          strokeWidth="1"
-          vectorEffect="non-scaling-stroke"
-          points={rows.map((r, i) => `${x(i)},${y(r.balance)}`).join(" ")}
-        />
-      </svg>
-      <div className="flex justify-between text-xs text-slate-500">
-        <span>{rows[0].label}</span>
-        <span>{last.label}</span>
+      <div className="relative h-48 pl-24">
+        {ticks.map((t) => (
+          <div key={t} className="absolute left-0 right-0" style={{ top: `${top(t)}%` }}>
+            <span className="absolute left-0 w-[5.5rem] -translate-y-1/2 text-right text-xs text-slate-500">{formatWon(t)}</span>
+            <span className={`absolute left-24 right-0 border-t ${t === 0 ? "border-slate-400" : "border-slate-200"}`} />
+          </div>
+        ))}
+        <div className="relative h-full">
+          <svg
+            viewBox="0 0 100 100"
+            preserveAspectRatio="none"
+            className="absolute inset-0 h-full w-full overflow-visible"
+            role="img"
+            aria-label={`월별 누적 잔액 추이, ${last.label} 말 ${formatWon(last.balance)}`}
+          >
+            <polyline
+              fill="none"
+              stroke="#0f172a"
+              strokeWidth="2"
+              vectorEffect="non-scaling-stroke"
+              points={rows.map((r, i) => `${left(i)},${top(r.balance)}`).join(" ")}
+            />
+          </svg>
+          {rows.map((r, i) => (
+            <span
+              key={r.key}
+              className={`absolute h-2 w-2 -translate-x-1/2 -translate-y-1/2 rounded-full ${at === i ? "bg-slate-900 ring-4 ring-slate-900/20" : "bg-slate-700"}`}
+              style={{ left: `${left(i)}%`, top: `${top(r.balance)}%` }}
+            />
+          ))}
+          <ul aria-label="월별 금액" className="absolute inset-0 flex">
+            {rows.map((r, i) => (
+              <li
+                key={r.key}
+                tabIndex={0}
+                aria-label={monthText(r)}
+                onMouseEnter={() => setAt(i)}
+                onMouseLeave={() => setAt(null)}
+                onFocus={() => setAt(i)}
+                onBlur={() => setAt(null)}
+                className={`flex-1 outline-none ${at === i ? "bg-slate-900/5" : ""}`}
+              />
+            ))}
+          </ul>
+          {at != null && (
+            <div
+              role="tooltip"
+              className={`pointer-events-none absolute top-1 z-10 whitespace-nowrap rounded-md bg-slate-900 px-2 py-1 text-xs text-white shadow ${
+                at < rows.length / 2 ? "" : "-translate-x-full"
+              }`}
+              style={{ left: `${left(at)}%` }}
+            >
+              <p className="font-medium">{rows[at].label}</p>
+              <p>수입 {formatWon(rows[at].income)}</p>
+              <p>지출 {formatWon(rows[at].expense)}</p>
+              <p>월말 잔액 {formatWon(rows[at].balance)}</p>
+            </div>
+          )}
+        </div>
+      </div>
+      <div className="flex pl-24 text-xs text-slate-500">
+        {rows.map((r) => (
+          <span key={r.key} className="flex-1 text-center">
+            {r.label}
+          </span>
+        ))}
       </div>
     </figure>
   );

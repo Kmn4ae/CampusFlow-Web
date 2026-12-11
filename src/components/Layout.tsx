@@ -1,8 +1,9 @@
-import { useEffect, useState } from "react";
-import { Link, NavLink, Outlet, useLocation, useMatch } from "react-router";
+import { useEffect, useRef, useState } from "react";
+import { NavLink, Outlet, useLocation, useMatch } from "react-router";
 import { Bell, Menu, LogOut } from "lucide-react";
 import { LEDGER_CHANGED, myInbox, myRequestInbox } from "../lib/db/ledger";
 import { permissionLabel } from "../lib/ledgerFormat";
+import InboxPage from "../pages/InboxPage";
 import ReceiptsPage from "../pages/ReceiptsPage";
 import Toast from "./Toast";
 import { READ_ONLY_LABELS, type OrgContextValue } from "../types/org";
@@ -47,11 +48,30 @@ export default function Layout({
       stale = true;
     };
   }, [yearId, pathname, writes]);
+  // Notification drawer: the bell toggles it; a click elsewhere, Esc or moving to another screen closes it
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const drawer = useRef<HTMLElement>(null);
+  const bell = useRef<HTMLButtonElement>(null);
+  useEffect(() => setDrawerOpen(false), [pathname, yearId]);
+  useEffect(() => {
+    if (!drawerOpen) return;
+    const away = (e: PointerEvent) => {
+      const t = e.target as Node;
+      if (!drawer.current?.contains(t) && !bell.current?.contains(t)) setDrawerOpen(false);
+    };
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && setDrawerOpen(false);
+    document.addEventListener("pointerdown", away);
+    document.addEventListener("keydown", esc);
+    return () => {
+      document.removeEventListener("pointerdown", away);
+      document.removeEventListener("keydown", esc);
+    };
+  }, [drawerOpen]);
   const selectCls = "mt-1 w-full rounded border border-slate-300 px-2 py-1 text-sm";
 
   return (
     <div className="min-h-screen">
-      <header className="flex h-14 items-center justify-between gap-2 border-b border-slate-200 bg-white px-4">
+      <header className="sticky top-0 z-30 flex h-14 items-center justify-between gap-2 border-b border-slate-200 bg-white px-4">
         <div className="flex items-center gap-2">
           <button
             aria-expanded={menuOpen}
@@ -77,17 +97,21 @@ export default function Layout({
               읽기 전용 · {READ_ONLY_LABELS[readOnlyReason]}
             </span>
           )}
-          {/* Today the inbox count; the notification list of step 4 will open from here */}
-          <Link
-            to="/inbox"
+          {/* Today the work waiting for me; the notification list of step 4 joins the same drawer */}
+          <button
+            ref={bell}
+            type="button"
             aria-label={pending > 0 ? `알림 ${pending}건` : "알림"}
-            className="relative shrink-0 rounded-md p-2 text-slate-600 hover:bg-slate-100"
+            aria-expanded={drawerOpen}
+            aria-controls="notifications"
+            onClick={() => setDrawerOpen((v) => !v)}
+            className={`relative shrink-0 rounded-md p-2 text-slate-600 hover:bg-slate-100 ${drawerOpen ? "bg-slate-100" : ""}`}
           >
             <Bell className="h-5 w-5" aria-hidden />
             {pending > 0 && (
               <span className="absolute -right-0.5 -top-0.5 rounded-full bg-red-600 px-1.5 text-xs text-white">{pending}</span>
             )}
-          </Link>
+          </button>
         </div>
       </header>
       <div className="md:flex">
@@ -162,6 +186,18 @@ export default function Layout({
           </div>
         </main>
       </div>
+      {drawerOpen && (
+        <aside
+          ref={drawer}
+          id="notifications"
+          aria-label="알림"
+          onClick={(e) => (e.target as Element).closest("a") && setDrawerOpen(false)} // also when the link is this very page
+          className="fixed bottom-0 right-0 top-14 z-20 w-96 max-w-full overflow-y-auto border-l border-slate-200 bg-white p-4 shadow-lg"
+        >
+          {/* Mounted on open, so it loads fresh each time; a ledger write while open reloads it too */}
+          <InboxPage key={writes} ctx={ctx} />
+        </aside>
+      )}
       <Toast />
     </div>
   );

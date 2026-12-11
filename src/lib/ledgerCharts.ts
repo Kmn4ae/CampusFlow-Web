@@ -71,3 +71,15 @@ export function monthly(entries: Entry[], year: Pick<FiscalYear, "starts_on" | "
 export function monthBars(rows: MonthRow[], side: "income" | "expense"): BarRow[] {
   return withShares(rows.map((r) => ({ label: r.label, value: r[side] })));
 }
+
+/** Gridline values, top to bottom, at a round step (1·2·5 × 10^k won, at least 1) covering lo..hi in about 4 bands. */
+export function axisTicks(lo: number, hi: number): number[] {
+  const raw = Math.max((hi - lo) / 4, 1);
+  const mag = 10 ** Math.floor(Math.log10(raw));
+  const step = [1, 2, 5, 10].map((f) => f * mag).find((s) => s >= raw) ?? 10 * mag;
+  const bottom = Math.floor(lo / step) * step;
+  const top = Math.max(Math.ceil(hi / step) * step, bottom + step); // at least one band, even for an all-zero year
+  const ticks: number[] = [];
+  for (let t = top; t >= bottom; t -= step) ticks.push(t);
+  return ticks;
+}
