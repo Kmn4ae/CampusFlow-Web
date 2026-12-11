@@ -8,6 +8,7 @@ import type {
   ChangeRequestKind,
   ChangeRequestStatus,
   DraftInput,
+  EvidenceInput,
   LedgerEvent,
   RequestAction,
   Signoff,
@@ -118,12 +119,13 @@ export async function myInbox(yearId: number): Promise<Transaction[]> {
 
 /** One row with everything the detail screen shows; null when the row is missing or not readable. */
 export async function loadTransactionDetail(id: number): Promise<TransactionDetail | null> {
-  const [tx, actions, signoffs, history, revisions] = await Promise.all([
+  const [tx, actions, signoffs, history, revisions, session] = await Promise.all([
     supabase.from("transactions").select("*").eq("id", id).maybeSingle(),
     supabase.rpc("allowed_actions", { p_id: id }),
     supabase.from("transaction_signoffs").select("*").eq("transaction_id", id).order("id"),
     supabase.from("audit_log").select("*").eq("table_name", "transactions").eq("row_id", id).order("id"),
     supabase.from("transactions").select("*").eq("replaces_id", id).order("id", { ascending: false }),
+    supabase.auth.getSession(),
   ]);
   if (tx.error || actions.error || signoffs.error || history.error || revisions.error) throw new Error(LOAD_FAILED);
   if (!tx.data) return null;
@@ -137,6 +139,7 @@ export async function loadTransactionDetail(id: number): Promise<TransactionDeta
     history: h,
     revisions: revisions.data as Transaction[],
     names: await loadNames([row.author_id, ...s.map((x) => x.user_id), ...h.map((x) => x.actor)]),
+    isAuthor: session.data.session?.user.id === row.author_id,
   };
 }
 
@@ -237,4 +240,64 @@ export async function cancelRequest(id: number): Promise<void> {
 /** ids: every category of that kind in the organization (hidden ones too), in the new order. No approval step. */
 export async function reorderCategories(yearId: number, kind: CategoryKind, ids: number[]): Promise<void> {
   await write<null>("reorder_categories", { p_fiscal_year_id: yearId, p_kind: kind, p_ids: ids });
+}
+
+// ---- evidence (one file per transaction, Storage bucket receipt-images) ----
+
+const BUCKET = "receipt-images";
+/** attach_evidence's refusal when the org's ledger already has this file; retry with allowDuplicate after asking. */
+export const DUPLICATE_EVIDENCE = "이미 장부에 같은 증빙이 있습니다";
+const MIME: Record<string, string> = {
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  png: "image/png",
+  webp: "image/webp",
+  pdf: "application/pdf",
+};
+const extOf = (name: string) => name.toLowerCase().split(".").pop() ?? "";
+export const isPdf = (path: string) => extOf(path) === "pdf";
+
+/** Hex SHA-256 of the file, the same value the engine stores as file_hash. */
+export async function fileSha256(file: File): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", await file.arrayBuffer());
+  return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+/** Upload to <uid>/evidence/<uuid>.<ext> (never overwrites); returns the path. Check fileError(file) first. */
+export async function uploadEvidence(file: File): Promise<string> {
+  const { data } = await supabase.auth.getSession();
+  const uid = data.session?.user.id;
+  if (!uid) throw new Error("로그인이 필요합니다.");
+  const ext = extOf(file.name);
+  const path = `${uid}/evidence/${crypto.randomUUID()}.${ext}`;
+  const r = await supabase.storage.from(BUCKET).upload(path, file, { contentType: MIME[ext], upsert: false });
+  if (r.error) throw new Error("증빙 파일을 올리지 못했습니다. 잠시 후 다시 시도해 주세요.");
+  return path;
+}
+
+/**
+ * Attach evidence to an own draft/rejected row, or remove it (null). To keep a correction's inherited original,
+ * pass its path with empty hash and fingerprint: the DB copies the original's values. Returns 중복 의심.
+ */
+export function attachEvidence(id: number, ev: EvidenceInput | null, allowDuplicate = false): Promise<boolean> {
+  return write<boolean>("attach_evidence", {
+    p_id: id,
+    p_path: ev?.path ?? "",
+    p_hash: ev?.hash ?? "",
+    p_fingerprint: ev?.fingerprint ?? "",
+    p_total: ev?.total ?? null,
+    p_allow_duplicate: allowDuplicate,
+  });
+}
+
+/** The author's "중복이 아님을 확인합니다". tx.updated_at goes back exactly as loaded. */
+export async function clearDuplicate(tx: Pick<Transaction, "id" | "updated_at">): Promise<void> {
+  await write<null>("clear_duplicate", { p_id: tx.id, p_expected_updated_at: tx.updated_at });
+}
+
+/** Short-lived link to view an evidence file (Storage RLS: officers who can read the row). */
+export async function evidenceUrl(path: string): Promise<string> {
+  const r = await supabase.storage.from(BUCKET).createSignedUrl(path, 600);
+  if (r.error || !r.data) throw new Error("증빙을 불러오지 못했습니다.");
+  return r.data.signedUrl;
 }

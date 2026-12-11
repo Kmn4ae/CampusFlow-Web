@@ -1,15 +1,29 @@
 import { useEffect, useRef, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router";
-import { ledgerErrorMessage, listCategories, listEvents, loadTransactionDetail, saveDraft, submitTransaction } from "../lib/db/ledger";
-import { KIND_LABELS, canWriteCarryover, counterpartyLabel, parseAmount, priorYearForCorrection } from "../lib/ledgerFormat";
+import {
+  DUPLICATE_EVIDENCE,
+  attachEvidence,
+  fileSha256,
+  ledgerErrorMessage,
+  listCategories,
+  listEvents,
+  loadTransactionDetail,
+  saveDraft,
+  submitTransaction,
+  uploadEvidence,
+} from "../lib/db/ledger";
+import { ALLOWED_EXTENSIONS, fileError, ocrReceipt } from "../lib/api";
+import { KIND_LABELS, canWriteCarryover, counterpartyLabel, formatWon, parseAmount, priorYearForCorrection } from "../lib/ledgerFormat";
 import { notify } from "../components/Toast";
-import type { Category, DraftInput, LedgerEvent, TransactionDetail, TransactionKind } from "../types/ledger";
+import EvidenceView from "../components/EvidenceView";
+import type { Category, DraftInput, EvidenceInput, LedgerEvent, Transaction, TransactionDetail, TransactionKind } from "../types/ledger";
 import type { FiscalYear, OrgContextValue } from "../types/org";
 
 interface Loaded {
   categories: Category[];
   events: LedgerEvent[];
   src: TransactionDetail | null; // edit target or the approved row being corrected
+  like: Transaction | null; // "같은 항목·행사로 하나 더": its kind, category and event start the new row
 }
 
 export default function TransactionFormPage({ ctx }: { ctx: OrgContextValue }) {
@@ -20,6 +34,7 @@ export default function TransactionFormPage({ ctx }: { ctx: OrgContextValue }) {
   const [search] = useSearchParams();
   const editing = id != null;
   const srcId = editing ? Number(id) : search.get("replaces") ? Number(search.get("replaces")) : null;
+  const likeId = srcId == null && search.get("like") ? Number(search.get("like")) : null;
   const [data, setData] = useState<Loaded | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -28,14 +43,19 @@ export default function TransactionFormPage({ ctx }: { ctx: OrgContextValue }) {
     let stale = false;
     setData(null);
     setError(null);
-    Promise.all([listCategories(orgId), listEvents(yearId), srcId == null ? null : loadTransactionDetail(srcId)]).then(
-      ([categories, events, src]) => !stale && setData({ categories, events, src }),
+    Promise.all([
+      listCategories(orgId),
+      listEvents(yearId),
+      srcId == null ? null : loadTransactionDetail(srcId),
+      likeId == null ? null : loadTransactionDetail(likeId),
+    ]).then(
+      ([categories, events, src, like]) => !stale && setData({ categories, events, src, like: like?.tx ?? null }),
       () => !stale && setError("거래 정보를 불러오지 못했습니다."),
     );
     return () => {
       stale = true;
     };
-  }, [yearId, orgId, srcId]);
+  }, [yearId, orgId, srcId, likeId]);
 
   if (!year) return <p className="text-slate-500">선택된 회계연도가 없습니다.</p>;
   if (readOnlyReason) return <p className="text-slate-500">읽기 전용 연도에서는 거래를 작성할 수 없습니다.</p>;
@@ -53,21 +73,43 @@ export default function TransactionFormPage({ ctx }: { ctx: OrgContextValue }) {
 
 const today = () => new Date().toLocaleDateString("sv-SE"); // local YYYY-MM-DD (toISOString is UTC: yesterday before 9am in Korea)
 
+type Evidence =
+  | { kind: "none" }
+  | { kind: "keep"; path: string; total: number | null } // the row's own file, or the original's on a correction
+  | { kind: "new"; file: File; fingerprint: string; total: number | null };
+const NO_EVIDENCE: Evidence = { kind: "none" };
+const NO_TOTAL = "합계를 읽지 못했습니다. 금액을 직접 입력해 주세요.";
+const CONFIRM_DUPLICATE =
+  "이미 장부에 같은 증빙이 있습니다. 그래도 붙일까요? 중복 의심으로 표시되고, 해제 전에는 승인할 수 없습니다.";
+
 function TransactionForm({ ctx, year, data, editing }: { ctx: OrgContextValue; year: FiscalYear; data: Loaded; editing: boolean }) {
   const navigate = useNavigate();
   const tx = data.src?.tx ?? null;
+  const like = data.like?.kind === "carryover" ? null : data.like;
+  const start = tx ?? like; // kind, category and event; an event belongs to one year
+  const startEvent = start && (tx || start.fiscal_year_id === year.id) ? start.event_id : null;
   const prior = priorYearForCorrection(ctx.years, year);
-  const [kind, setKind] = useState<TransactionKind>(tx?.kind ?? "expense");
-  const [categoryId, setCategoryId] = useState(tx?.category_id == null ? "" : String(tx.category_id));
-  const [eventId, setEventId] = useState(tx?.event_id == null ? "" : String(tx.event_id)); // a correction keeps the original's event
-  const [eventOpen, setEventOpen] = useState(tx?.event_id != null); // most rows have no event: the select stays folded
+  const [kind, setKind] = useState<TransactionKind>(start?.kind ?? "expense");
+  const [categoryId, setCategoryId] = useState(start?.category_id == null ? "" : String(start.category_id));
+  const [eventId, setEventId] = useState(startEvent == null ? "" : String(startEvent)); // a correction keeps the original's event
+  const [eventOpen, setEventOpen] = useState(startEvent != null); // most rows have no event: the select stays folded
   const [correction, setCorrection] = useState(tx?.prior_year_correction ?? false);
   const [date, setDate] = useState(tx?.occurred_on ?? today());
+  const [dateTouched, setDateTouched] = useState(tx != null); // OCR may replace only the untouched default date
   const [amount, setAmount] = useState(tx ? String(tx.amount) : "");
   const [summary, setSummary] = useState(tx?.summary ?? "");
   const [counterparty, setCounterparty] = useState(tx?.counterparty ?? "");
   const [memo, setMemo] = useState(tx?.memo ?? "");
   const [savedId, setSavedId] = useState<number | null>(null); // a failed submit must not create a second draft on retry
+  const [evidence, setEvidence] = useState<Evidence>(
+    tx?.evidence_path ? { kind: "keep", path: tx.evidence_path, total: tx.evidence_total } : NO_EVIDENCE,
+  );
+  const [attached, setAttached] = useState(editing ? (tx?.evidence_path ?? "") : ""); // what the saved row holds now
+  const uploaded = useRef<{ file: File; path: string; hash: string } | null>(null); // reused when a save is retried
+  const picked = useRef<File | null>(null); // an older file's late OCR result must not fill the form
+  const [fileKey, setFileKey] = useState(0); // remounts the file input when the evidence is removed
+  const [fileNote, setFileNote] = useState<string | null>(null);
+  const [reading, setReading] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // A save that finishes after the user left must not pull them back to its detail page
@@ -83,10 +125,87 @@ function TransactionForm({ ctx, year, data, editing }: { ctx: OrgContextValue; y
   const range = correction && prior ? prior : year;
   const amountResult = parseAmount(amount, kind);
   const actualDate = carryover ? year.starts_on : date;
+  const latest = useRef({ dateTouched, range }); // read after the OCR await: the user may change them meanwhile
+  latest.current = { dateTouched, range };
+  const evidenceTotal = carryover || evidence.kind === "none" ? null : evidence.total;
+  const mismatch = evidenceTotal != null && amountResult.value != null && evidenceTotal !== amountResult.value;
   const valid =
     amountResult.value != null &&
     summary.trim() !== "" &&
     (carryover || (categoryId !== "" && actualDate >= range.starts_on && actualDate <= range.ends_on));
+
+  async function pickFile(file: File | undefined) {
+    if (!file) return;
+    const bad = fileError(file);
+    if (bad) {
+      setFileNote(bad);
+      setFileKey((k) => k + 1);
+      return;
+    }
+    picked.current = file;
+    setEvidence({ kind: "new", file, fingerprint: "", total: null });
+    setFileNote("영수증을 읽는 중…");
+    setReading(true);
+    try {
+      // Read-only OCR: nothing is saved to the personal receipts; the photo is attached either way
+      const r = await ocrReceipt(file);
+      if (picked.current !== file) return;
+      setEvidence({ kind: "new", file, fingerprint: r.receipt_fingerprint, total: r.total_amount });
+      if (r.total_amount == null) {
+        setFileNote(NO_TOTAL);
+        return;
+      }
+      setFileNote(null);
+      // Only fields still empty: what the user typed wins
+      setAmount((a) => (a === "" ? String(r.total_amount) : a));
+      setCounterparty((c) => (c === "" ? r.merchant_name : c));
+      const d = r.transaction_date.slice(0, 10);
+      const now = latest.current;
+      if (!now.dateTouched && /^\d{4}-\d{2}-\d{2}$/.test(d) && d >= now.range.starts_on && d <= now.range.ends_on) setDate(d);
+    } catch {
+      if (picked.current === file) setFileNote(NO_TOTAL);
+    } finally {
+      if (picked.current === file) setReading(false);
+    }
+  }
+
+  function removeEvidence() {
+    picked.current = null;
+    setEvidence(NO_EVIDENCE);
+    setFileNote(null);
+    setReading(false);
+    setFileKey((k) => k + 1);
+  }
+
+  /** Bring the saved row's evidence in line with the form; false = the user declined a duplicate. */
+  async function syncEvidence(rowId: number): Promise<boolean> {
+    const ev = carryover ? NO_EVIDENCE : evidence;
+    let input: EvidenceInput | null = null;
+    if (ev.kind === "keep") {
+      if (ev.path === attached) return true;
+      input = { path: ev.path, hash: "", fingerprint: "", total: null }; // a correction inherits: the DB copies the original's values
+    } else if (ev.kind === "new") {
+      // shortcut: a file replaced, removed or declined as a duplicate stays unattached in the owner's folder; clean up if storage grows
+      let up = uploaded.current;
+      if (up?.file !== ev.file) {
+        const [path, hash] = await Promise.all([uploadEvidence(ev.file), fileSha256(ev.file)]);
+        up = uploaded.current = { file: ev.file, path, hash };
+      }
+      if (up.path === attached) return true;
+      input = { path: up.path, hash: up.hash, fingerprint: ev.fingerprint, total: ev.total };
+    } else if (attached === "") {
+      return true;
+    }
+    try {
+      await attachEvidence(rowId, input);
+    } catch (e) {
+      if (!(e as Error).message.includes(DUPLICATE_EVIDENCE)) throw e;
+      if (!window.confirm(CONFIRM_DUPLICATE)) return false;
+      await attachEvidence(rowId, input, true);
+    }
+    setAttached(input?.path ?? "");
+    return true;
+  }
 
   async function save(thenSubmit: boolean) {
     if (!valid || amountResult.value == null) return;
@@ -109,6 +228,12 @@ function TransactionForm({ ctx, year, data, editing }: { ctx: OrgContextValue; y
     try {
       const newId = await saveDraft(input);
       setSavedId(newId);
+      if (!(await syncEvidence(newId))) {
+        // The draft is saved; the uploaded file stays for a retry, and nothing is submitted
+        setError("임시저장은 했지만 증빙은 붙이지 않았습니다. 다른 파일을 고르거나 다시 저장해 중복 의심으로 붙일 수 있습니다.");
+        setBusy(false);
+        return;
+      }
       if (thenSubmit) await submitTransaction(newId);
       notify(thenSubmit ? "제출했습니다." : "임시저장했습니다.");
       if (active.current) navigate(`/ledger/${newId}`);
@@ -176,14 +301,14 @@ function TransactionForm({ ctx, year, data, editing }: { ctx: OrgContextValue; y
           <input
             type="checkbox"
             checked={correction}
-            onChange={(e) => { setCorrection(e.target.checked); setDate(e.target.checked ? prior.ends_on : today()); }}
+            onChange={(e) => { setCorrection(e.target.checked); setDate(e.target.checked ? prior.ends_on : today()); setDateTouched(true); }}
           />
           전년도 정정
         </label>
       )}
       <label className="block text-sm">
         날짜
-        <input type="date" className={field} value={actualDate} disabled={carryover} min={range.starts_on} max={range.ends_on} onChange={(e) => setDate(e.target.value)} />
+        <input type="date" className={field} value={actualDate} disabled={carryover} min={range.starts_on} max={range.ends_on} onChange={(e) => { setDate(e.target.value); setDateTouched(true); }} />
       </label>
       <label className="block text-sm">
         금액
@@ -202,12 +327,45 @@ function TransactionForm({ ctx, year, data, editing }: { ctx: OrgContextValue; y
         메모
         <textarea className={field} value={memo} onChange={(e) => setMemo(e.target.value)} />
       </label>
+      {!carryover && (
+        <div className="space-y-1 text-sm">
+          <label className="block">
+            증빙 (영수증 사진·이체확인증·PDF, 선택)
+            <input
+              key={fileKey}
+              type="file"
+              accept={ALLOWED_EXTENSIONS.join(",")}
+              className="block text-sm"
+              disabled={busy}
+              onChange={(e) => void pickFile(e.target.files?.[0])}
+            />
+          </label>
+          {evidence.kind === "keep" && (
+            <>
+              <p className="text-slate-600">{editing ? "붙어 있는 증빙" : "원본 거래의 증빙을 그대로 붙입니다"}</p>
+              <EvidenceView path={evidence.path} />
+            </>
+          )}
+          {evidence.kind === "new" && <p className="text-slate-600">새 증빙: {evidence.file.name}</p>}
+          {evidence.kind !== "none" && (
+            <button type="button" onClick={removeEvidence} disabled={busy} className="text-slate-600 underline disabled:opacity-50">
+              증빙 떼기
+            </button>
+          )}
+          {fileNote && <p role="status" className="text-amber-700">{fileNote}</p>}
+          {mismatch && (
+            <p role="status" className="text-amber-700">
+              영수증 합계 {formatWon(evidenceTotal)}과 금액이 다릅니다. 그대로 저장할 수 있습니다.
+            </p>
+          )}
+        </div>
+      )}
       {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
       <div className="flex gap-2">
-        <button type="submit" disabled={!valid || busy} className="rounded border border-slate-300 px-3 py-1.5 text-sm disabled:opacity-50">
+        <button type="submit" disabled={!valid || busy || reading} className="rounded border border-slate-300 px-3 py-1.5 text-sm disabled:opacity-50">
           임시저장
         </button>
-        <button type="button" disabled={!valid || busy} onClick={() => void save(true)} className="rounded bg-slate-900 px-3 py-1.5 text-sm text-white disabled:opacity-50">
+        <button type="button" disabled={!valid || busy || reading} onClick={() => void save(true)} className="rounded bg-slate-900 px-3 py-1.5 text-sm text-white disabled:opacity-50">
           저장 후 제출
         </button>
       </div>

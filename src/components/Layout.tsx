@@ -12,7 +12,6 @@ const NAV = [
   { to: "/inbox", label: "승인함" },
   { to: "/officers", label: "임원" },
   { to: "/settings", label: "설정" },
-  { to: "/receipts", label: "영수증(임시)" },
 ];
 
 export default function Layout({

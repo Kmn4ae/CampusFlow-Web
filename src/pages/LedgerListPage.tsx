@@ -124,6 +124,8 @@ export default function LedgerListPage({ ctx }: { ctx: OrgContextValue }) {
                 {t.prior_year_correction && (
                   <span className="ml-1 rounded bg-amber-100 px-1.5 text-xs text-amber-800">전년도 정정</span>
                 )}
+                {t.duplicate_suspect && <span className="ml-1 rounded bg-red-100 px-1.5 text-xs text-red-800">중복 의심</span>}
+                {t.evidence_path && <span className="ml-1 rounded bg-slate-100 px-1.5 text-xs text-slate-700">증빙</span>}
               </td>
             </tr>
           ))}

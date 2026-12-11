@@ -1,7 +1,7 @@
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
-import { MemoryRouter, Route, Routes } from "react-router";
+import { Link, MemoryRouter, Route, Routes } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { LEDGER_CHANGED, myInbox, myRequestInbox } from "../../lib/db/ledger";
 import { makeCtx, org } from "../../test/orgFixtures";
@@ -32,7 +32,8 @@ function renderLayout(ctx: OrgContextValue, path = "/") {
         <Route element={<Layout ctx={ctx} email="me@x.kr" onSignOut={onSignOut} />}>
           <Route index element={<p>대시보드 본문</p>} />
           <Route path="ledger/:id" element={<p>장부 본문</p>} />
-          <Route path="officers" element={<p>임원 본문</p>} />
+          {/* The menu no longer links the receipts screen; its route and mount stay, reached here by a plain link */}
+          <Route path="officers" element={<><p>임원 본문</p><Link to="/receipts">영수증으로</Link></>} />
           <Route path="receipts" element={null} />
         </Route>
       </Routes>
@@ -55,8 +56,8 @@ describe("Layout", () => {
   it("메뉴 여섯 개를 순서대로 보여주고 /ledger/* 에서 장부가 활성이다", () => {
     renderLayout(makeCtx(), "/ledger/5");
     const links = within(screen.getByRole("navigation")).getAllByRole("link");
-    expect(links.map((a) => a.textContent)).toEqual(["대시보드", "장부", "승인함", "임원", "설정", "영수증(임시)"]);
-    expect(links.map((a) => a.getAttribute("href"))).toEqual(["/", "/ledger", "/inbox", "/officers", "/settings", "/receipts"]);
+    expect(links.map((a) => a.textContent)).toEqual(["대시보드", "장부", "승인함", "임원", "설정"]);
+    expect(links.map((a) => a.getAttribute("href"))).toEqual(["/", "/ledger", "/inbox", "/officers", "/settings"]);
     expect(screen.getByRole("link", { name: "장부" })).toHaveAttribute("aria-current", "page");
     expect(screen.getByRole("link", { name: "대시보드" })).not.toHaveAttribute("aria-current");
   });
@@ -135,12 +136,13 @@ describe("Layout", () => {
     renderLayout(makeCtx());
     const input = () => screen.getByLabelText("큐", { selector: "input" });
     expect(input().closest("[hidden]")).not.toBeNull();
-    await userEvent.click(screen.getByRole("link", { name: /영수증/ }));
+    await userEvent.click(screen.getByRole("link", { name: "임원" }));
+    await userEvent.click(screen.getByRole("link", { name: "영수증으로" }));
     expect(input().closest("[hidden]")).toBeNull();
     await userEvent.type(input(), "abc");
     await userEvent.click(screen.getByRole("link", { name: "임원" }));
     expect(input().closest("[hidden]")).not.toBeNull();
-    await userEvent.click(screen.getByRole("link", { name: /영수증/ }));
+    await userEvent.click(screen.getByRole("link", { name: "영수증으로" }));
     expect(input()).toHaveValue("abc");
   });
 
@@ -151,7 +153,7 @@ describe("Layout", () => {
     await userEvent.click(screen.getByRole("link", { name: "임원" }));
     // Unmounted, not just hidden: no stale modal key handler while away
     expect(screen.queryByText("목록")).not.toBeInTheDocument();
-    await userEvent.click(screen.getByRole("link", { name: /영수증/ }));
+    await userEvent.click(screen.getByRole("link", { name: "영수증으로" }));
     expect(screen.getByText("목록")).toBeInTheDocument();
   });
 

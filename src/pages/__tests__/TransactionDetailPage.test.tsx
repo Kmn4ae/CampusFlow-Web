@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  cancelTransaction, listCategories, listEvents, loadTransactionDetail, rejectTransaction, requestVoid, signTransaction,
+  cancelTransaction, clearDuplicate, listCategories, listEvents, loadTransactionDetail, rejectTransaction, requestVoid, signTransaction,
 } from "../../lib/db/ledger";
 import { makeCtx, year } from "../../test/orgFixtures";
 import type { Transaction, TransactionAction, TransactionDetail } from "../../types/ledger";
@@ -11,6 +11,7 @@ import { notify } from "../../components/Toast";
 import TransactionDetailPage from "../TransactionDetailPage";
 
 vi.mock("../../lib/db/ledger");
+vi.mock("../../components/EvidenceView", () => ({ default: ({ path }: { path: string }) => <p>증빙 보기 {path}</p> }));
 vi.mock("../../components/Toast");
 
 const tx: Transaction = {
@@ -18,9 +19,10 @@ const tx: Transaction = {
   summary: "간식", counterparty: "", memo: "", prior_year_correction: false, replaces_id: null, action: "record",
   status: "approving", author_id: "u1", rejected_reason: "", stage_entered_at: null, submitted_at: null, decided_at: null,
   created_at: "2026-04-01T01:00:00+00:00", updated_at: "2026-04-02T03:04:05.123456+00:00", event_id: null,
+  evidence_path: "", evidence_hash: "", evidence_fingerprint: "", evidence_total: null, duplicate_suspect: false,
 };
 const detail = (actions: TransactionAction[], over: Partial<TransactionDetail> = {}): TransactionDetail => ({
-  tx, actions, signoffs: [], history: [], revisions: [], names: new Map([["u1", "김철수"]]), ...over,
+  tx, actions, signoffs: [], history: [], revisions: [], names: new Map([["u1", "김철수"]]), isAuthor: false, ...over,
 });
 
 function renderPage(ctx = makeCtx()) {
@@ -29,6 +31,7 @@ function renderPage(ctx = makeCtx()) {
       <Routes>
         <Route path="/ledger/:id" element={<TransactionDetailPage ctx={ctx} />} />
         <Route path="/ledger/:id/edit" element={<p>수정 화면</p>} />
+        <Route path="/ledger/new" element={<p>새 거래 화면</p>} />
       </Routes>
     </MemoryRouter>,
   );
@@ -157,5 +160,48 @@ describe("TransactionDetailPage", () => {
     vi.mocked(loadTransactionDetail).mockResolvedValue(null);
     renderPage();
     expect(await screen.findByRole("alert")).toHaveTextContent("거래를 찾을 수 없습니다.");
+  });
+
+  it("증빙과 영수증 합계 불일치를 보여준다", async () => {
+    vi.mocked(loadTransactionDetail).mockResolvedValue(
+      detail([], { tx: { ...tx, evidence_path: "u1/evidence/a.jpg", evidence_total: 3500 } }),
+    );
+    renderPage();
+    expect(await screen.findByText("증빙 보기 u1/evidence/a.jpg")).toBeInTheDocument();
+    expect(screen.getByText("영수증 합계 3,500원과 거래 금액 3,000원이 다릅니다.")).toBeInTheDocument();
+  });
+
+  it("중복 의심이면 안내를 보이고, 작성자만 해제할 수 있다", async () => {
+    const suspect = { ...tx, duplicate_suspect: true };
+    vi.mocked(loadTransactionDetail).mockResolvedValue(detail(["reject"], { tx: suspect }));
+    renderPage();
+    expect(await screen.findByText("작성자가 중복 의심을 해제해야 최종 승인할 수 있습니다.")).toBeInTheDocument();
+    expect(screen.queryByLabelText("중복이 아님을 확인합니다")).toBeNull();
+  });
+
+  it("작성자가 '중복이 아님을 확인합니다'를 체크하면 해제하고 알린다", async () => {
+    vi.mocked(clearDuplicate).mockResolvedValue();
+    vi.mocked(loadTransactionDetail).mockResolvedValue(detail(["cancel"], { tx: { ...tx, duplicate_suspect: true }, isAuthor: true }));
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(await screen.findByLabelText("중복이 아님을 확인합니다"));
+    expect(clearDuplicate).toHaveBeenCalledWith(expect.objectContaining({ id: 7, updated_at: tx.updated_at }));
+    expect(notify).toHaveBeenCalledWith("중복 의심을 해제했습니다.");
+  });
+
+  it("'같은 항목·행사로 하나 더'는 새 거래 화면으로 간다", async () => {
+    vi.mocked(loadTransactionDetail).mockResolvedValue(detail([]));
+    const user = userEvent.setup();
+    renderPage();
+    await user.click(await screen.findByRole("button", { name: "같은 항목·행사로 하나 더" }));
+    expect(await screen.findByText("새 거래 화면")).toBeInTheDocument();
+  });
+
+  it("읽기 전용 연도에서는 '하나 더' 버튼과 해제 체크가 없다", async () => {
+    vi.mocked(loadTransactionDetail).mockResolvedValue(detail([], { tx: { ...tx, duplicate_suspect: true }, isAuthor: true }));
+    renderPage(makeCtx({ readOnlyReason: "closed" }));
+    await screen.findByText("거래 상세");
+    expect(screen.queryByRole("button", { name: "같은 항목·행사로 하나 더" })).toBeNull();
+    expect(screen.queryByLabelText("중복이 아님을 확인합니다")).toBeNull();
   });
 });
