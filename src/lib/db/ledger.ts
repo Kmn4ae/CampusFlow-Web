@@ -3,7 +3,12 @@ import type { Profile } from "../../types/org";
 import type {
   AuditLogEntry,
   Category,
+  ChangeRequest,
+  ChangeRequestKind,
+  ChangeRequestStatus,
   DraftInput,
+  LedgerEvent,
+  RequestAction,
   Signoff,
   Transaction,
   TransactionAction,
@@ -18,6 +23,9 @@ const CONSTRAINT_MESSAGES: [string, string][] = [
   ["transactions_amount_range", "금액은 1원(이월금은 0원)부터 1억 원까지 입력할 수 있습니다."],
   ["transactions_one_open_revision", "이 거래에는 이미 진행 중인 수정·취소 요청이 있습니다."],
   ["transactions_one_carryover_per_year", "이 연도에는 이미 이월금이 입력되어 있습니다."],
+  // two approvals of the same new name racing each other
+  ["categories_org_id_kind_name_key", "이미 같은 이름의 항목이 있습니다."],
+  ["events_fiscal_year_id_name_key", "이미 같은 이름의 행사가 있습니다."],
 ];
 
 /** Korean message for a failed write: the DB's own Korean text, a known constraint, or a generic notice. */
@@ -49,6 +57,14 @@ async function rpc<T>(fn: string, args: Record<string, unknown>): Promise<T> {
   return data as T;
 }
 
+/** Fired on window after every successful write, so counts shown elsewhere (the inbox badge) refresh. */
+export const LEDGER_CHANGED = "campusflow:ledger-changed";
+async function write<T>(fn: string, args: Record<string, unknown>): Promise<T> {
+  const data = await rpc<T>(fn, args);
+  window.dispatchEvent(new Event(LEDGER_CHANGED));
+  return data;
+}
+
 // transactions, signoffs and audit_log have no FK to profiles (PGRST200), so names come from a separate query.
 async function loadNames(ids: (string | null)[]): Promise<Map<string, string>> {
   const unique = [...new Set(ids.filter((id): id is string => !!id))];
@@ -65,6 +81,13 @@ export async function listCategories(orgId: number): Promise<Category[]> {
   const r = await supabase.from("categories").select("*").eq("org_id", orgId).order("kind").order("sort_order");
   if (r.error) throw new Error(LOAD_FAILED);
   return r.data as Category[];
+}
+
+/** Events of a year (hidden ones included, for old rows), oldest first. */
+export function listEvents(yearId: number): Promise<LedgerEvent[]> {
+  return fetchAll<LedgerEvent>((from, to) =>
+    supabase.from("events").select("*", { count: "exact" }).eq("fiscal_year_id", yearId).order("id").range(from, to),
+  );
 }
 
 /** Every row of a year the caller can see (RLS: own drafts, everything submitted), newest date first. */
@@ -129,7 +152,7 @@ export async function loadWarningCounts(membershipIds: number[]): Promise<Map<nu
 
 /** Create (id null) or edit an own draft/rejected row; returns its id. */
 export function saveDraft(d: DraftInput): Promise<number> {
-  return rpc<number>("save_draft", {
+  return write<number>("save_draft", {
     p_id: d.id,
     p_fiscal_year_id: d.fiscal_year_id,
     p_replaces_id: d.replaces_id,
@@ -141,27 +164,71 @@ export function saveDraft(d: DraftInput): Promise<number> {
     p_counterparty: d.counterparty,
     p_memo: d.memo,
     p_prior_year_correction: d.prior_year_correction,
+    p_event_id: d.event_id,
   });
 }
 
 export function submitTransaction(id: number): Promise<TransactionStatus> {
-  return rpc<TransactionStatus>("submit_transaction", { p_id: id });
+  return write<TransactionStatus>("submit_transaction", { p_id: id });
 }
 
 /** Confirm, approve or audit, whichever the caller holds. tx.updated_at goes back exactly as loaded. */
 export function signTransaction(tx: Pick<Transaction, "id" | "updated_at">): Promise<TransactionStatus> {
-  return rpc<TransactionStatus>("sign_transaction", { p_id: tx.id, p_expected_updated_at: tx.updated_at });
+  return write<TransactionStatus>("sign_transaction", { p_id: tx.id, p_expected_updated_at: tx.updated_at });
 }
 
 export async function rejectTransaction(tx: Pick<Transaction, "id" | "updated_at">, reason: string): Promise<void> {
-  await rpc<null>("reject_transaction", { p_id: tx.id, p_reason: reason, p_expected_updated_at: tx.updated_at });
+  await write<null>("reject_transaction", { p_id: tx.id, p_reason: reason, p_expected_updated_at: tx.updated_at });
 }
 
 export async function cancelTransaction(id: number): Promise<void> {
-  await rpc<null>("cancel_transaction", { p_id: id });
+  await write<null>("cancel_transaction", { p_id: id });
 }
 
 /** Ask to remove an approved row; the void request is submitted at once. Returns the request's id. */
 export function requestVoid(originalId: number, reason: string): Promise<number> {
-  return rpc<number>("request_void", { p_original: originalId, p_reason: reason });
+  return write<number>("request_void", { p_original: originalId, p_reason: reason });
+}
+
+// ---- change requests (categories, events, organization settings) ----
+
+/** Requests of a year, newest first, with author names. */
+export async function listRequests(yearId: number): Promise<{ requests: ChangeRequest[]; names: Map<string, string> }> {
+  const requests = await fetchAll<ChangeRequest>((from, to) =>
+    supabase
+      .from("change_requests")
+      .select("*", { count: "exact" })
+      .eq("fiscal_year_id", yearId)
+      .order("id", { ascending: false })
+      .range(from, to),
+  );
+  return { requests, names: await loadNames(requests.map((x) => x.author_id)) };
+}
+
+/** Requests in a year waiting for the caller's signature (my_request_inbox), oldest wait first. */
+export function myRequestInbox(yearId: number): Promise<ChangeRequest[]> {
+  return rpc<ChangeRequest[]>("my_request_inbox", { p_fiscal_year_id: yearId });
+}
+
+/** Buttons the caller may use on a request now (the RPCs check again). */
+export async function requestActions(id: number): Promise<RequestAction[]> {
+  return ((await rpc<RequestAction[] | null>("request_actions", { p_id: id })) ?? []) as RequestAction[];
+}
+
+/** Make a request in a writable year; it is submitted at once. Returns its id. */
+export function requestChange(yearId: number, kind: ChangeRequestKind, payload: Record<string, unknown>): Promise<number> {
+  return write<number>("request_change", { p_fiscal_year_id: yearId, p_kind: kind, p_payload: payload });
+}
+
+/** Confirm or approve; "approved" means the change is applied (reload the org context). */
+export function signRequest(req: Pick<ChangeRequest, "id" | "updated_at">): Promise<ChangeRequestStatus> {
+  return write<ChangeRequestStatus>("sign_request", { p_id: req.id, p_expected_updated_at: req.updated_at });
+}
+
+export async function rejectRequest(req: Pick<ChangeRequest, "id" | "updated_at">, reason: string): Promise<void> {
+  await write<null>("reject_request", { p_id: req.id, p_reason: reason, p_expected_updated_at: req.updated_at });
+}
+
+export async function cancelRequest(id: number): Promise<void> {
+  await write<null>("cancel_request", { p_id: id });
 }

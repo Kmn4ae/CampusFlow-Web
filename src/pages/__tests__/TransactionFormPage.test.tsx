@@ -2,9 +2,9 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { listCategories, loadTransactionDetail, saveDraft, submitTransaction } from "../../lib/db/ledger";
+import { listCategories, listEvents, loadTransactionDetail, saveDraft, submitTransaction } from "../../lib/db/ledger";
 import { makeCtx, role, year } from "../../test/orgFixtures";
-import type { Category, Transaction } from "../../types/ledger";
+import type { Category, LedgerEvent, Transaction } from "../../types/ledger";
 import TransactionFormPage from "../TransactionFormPage";
 
 vi.mock("../../lib/db/ledger");
@@ -16,8 +16,9 @@ const approved: Transaction = {
   id: 7, org_id: 1, fiscal_year_id: 2, kind: "expense", category_id: 2, occurred_on: "2026-04-01", amount: 3000,
   summary: "간식", counterparty: "", memo: "", prior_year_correction: false, replaces_id: null, action: "record",
   status: "approved", author_id: "u1", rejected_reason: "", stage_entered_at: null, submitted_at: null, decided_at: null,
-  created_at: "", updated_at: "",
+  created_at: "", updated_at: "", event_id: null,
 };
+const ev = (id: number, name: string, hidden = false): LedgerEvent => ({ id, org_id: 1, fiscal_year_id: 2, name, hidden, created_at: "" });
 
 function renderPage(ctx = makeCtx(), path = "/ledger/new") {
   render(
@@ -45,6 +46,7 @@ afterEach(() => {
 
 beforeEach(() => {
   vi.mocked(listCategories).mockResolvedValue(cats);
+  vi.mocked(listEvents).mockResolvedValue([ev(5, "MT"), ev(6, "옛 행사", true)]);
   vi.mocked(saveDraft).mockResolvedValue(11);
   vi.mocked(submitTransaction).mockResolvedValue("confirming");
   vi.mocked(loadTransactionDetail).mockResolvedValue({
@@ -97,6 +99,35 @@ describe("TransactionFormPage", () => {
     expect(submitTransaction).not.toHaveBeenCalled();
   });
 
+  it("행사를 골라 event_id로 보내고 숨긴 행사는 목록에 없다", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await fill(user, "1000");
+    expect(screen.queryByRole("option", { name: "옛 행사" })).not.toBeInTheDocument();
+    await user.selectOptions(screen.getByLabelText("행사"), "5");
+    await user.click(screen.getByRole("button", { name: "임시저장" }));
+    expect(saveDraft).toHaveBeenCalledWith(expect.objectContaining({ event_id: 5 }));
+  });
+
+  it("행사를 고르지 않으면 event_id는 null이다", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await fill(user, "1000");
+    await user.click(screen.getByRole("button", { name: "임시저장" }));
+    expect(saveDraft).toHaveBeenCalledWith(expect.objectContaining({ event_id: null }));
+  });
+
+  it("수정본은 원본의 행사를 유지하고 숨긴 행사도 지금 값이면 보인다", async () => {
+    const user = userEvent.setup();
+    vi.mocked(loadTransactionDetail).mockResolvedValue({
+      tx: { ...approved, event_id: 6 }, actions: [], signoffs: [], history: [], revisions: [], names: new Map(),
+    });
+    renderPage(makeCtx(), "/ledger/new?replaces=7");
+    expect(await screen.findByLabelText("행사")).toHaveValue("6");
+    await user.click(screen.getByRole("button", { name: "임시저장" }));
+    expect(saveDraft).toHaveBeenCalledWith(expect.objectContaining({ replaces_id: 7, event_id: 6 }));
+  });
+
   it("저장 후 제출은 저장한 id로 제출한다", async () => {
     const user = userEvent.setup();
     renderPage();
@@ -111,11 +142,12 @@ describe("TransactionFormPage", () => {
     renderPage(makeCtx({ years: [year(2, 2026)] }));
     await user.selectOptions(await screen.findByLabelText("종류"), "carryover");
     expect(screen.queryByLabelText("항목")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("행사")).not.toBeInTheDocument();
     await user.type(screen.getByLabelText("금액"), "0");
     await user.type(screen.getByLabelText("적요"), "이월금");
     expect(screen.getByRole("button", { name: "임시저장" })).toBeEnabled();
     await user.click(screen.getByRole("button", { name: "임시저장" }));
-    expect(saveDraft).toHaveBeenCalledWith(expect.objectContaining({ kind: "carryover", category_id: null, amount: 0, occurred_on: "2026-03-01" }));
+    expect(saveDraft).toHaveBeenCalledWith(expect.objectContaining({ kind: "carryover", category_id: null, amount: 0, occurred_on: "2026-03-01", event_id: null }));
   });
 
   it("이월금 옵션은 쓰기 권한이 없거나 마감된 직전 연도가 있으면 없다", async () => {

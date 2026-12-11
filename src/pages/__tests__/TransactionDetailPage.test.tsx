@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  cancelTransaction, listCategories, loadTransactionDetail, rejectTransaction, requestVoid, signTransaction,
+  cancelTransaction, listCategories, listEvents, loadTransactionDetail, rejectTransaction, requestVoid, signTransaction,
 } from "../../lib/db/ledger";
 import { makeCtx, year } from "../../test/orgFixtures";
 import type { Transaction, TransactionAction, TransactionDetail } from "../../types/ledger";
@@ -15,7 +15,7 @@ const tx: Transaction = {
   id: 7, org_id: 1, fiscal_year_id: 2, kind: "expense", category_id: 2, occurred_on: "2026-04-01", amount: 3000,
   summary: "간식", counterparty: "", memo: "", prior_year_correction: false, replaces_id: null, action: "record",
   status: "approving", author_id: "u1", rejected_reason: "", stage_entered_at: null, submitted_at: null, decided_at: null,
-  created_at: "2026-04-01T01:00:00+00:00", updated_at: "2026-04-02T03:04:05.123456+00:00",
+  created_at: "2026-04-01T01:00:00+00:00", updated_at: "2026-04-02T03:04:05.123456+00:00", event_id: null,
 };
 const detail = (actions: TransactionAction[], over: Partial<TransactionDetail> = {}): TransactionDetail => ({
   tx, actions, signoffs: [], history: [], revisions: [], names: new Map([["u1", "김철수"]]), ...over,
@@ -36,6 +36,7 @@ beforeEach(() => {
   vi.mocked(listCategories).mockResolvedValue([
     { id: 2, org_id: 1, kind: "expense", name: "행사비", sort_order: 1, hidden: false, created_at: "" },
   ]);
+  vi.mocked(listEvents).mockResolvedValue([{ id: 5, org_id: 1, fiscal_year_id: 2, name: "MT", hidden: false, created_at: "" }]);
   vi.mocked(rejectTransaction).mockResolvedValue();
   vi.mocked(requestVoid).mockResolvedValue(9);
   vi.mocked(signTransaction).mockResolvedValue("approved");
@@ -43,6 +44,14 @@ beforeEach(() => {
 });
 
 describe("TransactionDetailPage", () => {
+  it("행사 이름을 보여준다", async () => {
+    vi.mocked(loadTransactionDetail).mockResolvedValue(detail([], { tx: { ...tx, event_id: 5 } }));
+    renderPage();
+    expect(await screen.findByText("행사")).toBeInTheDocument();
+    expect(screen.getByText("MT")).toBeInTheDocument();
+    expect(listEvents).toHaveBeenCalledWith(2);
+  });
+
   it("actions에 있는 버튼만 보여준다", async () => {
     vi.mocked(loadTransactionDetail).mockResolvedValue(detail(["approve", "edit"]));
     renderPage();

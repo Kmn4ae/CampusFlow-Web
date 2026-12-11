@@ -1,4 +1,5 @@
-// 1:1 with CampusFlow-Engine supabase/migrations/20261212_ledger_approval.sql. snake_case = DB columns.
+// 1:1 with CampusFlow-Engine supabase/migrations/20261212_ledger_approval.sql and 20261213_change_requests.sql.
+// snake_case = DB columns.
 // timestamptz columns stay the raw strings PostgREST returns: sign/reject must send updated_at back unchanged.
 
 export type CategoryKind = "income" | "expense";
@@ -57,6 +58,49 @@ export interface Transaction {
   decided_at: string | null;
   created_at: string;
   updated_at: string; // raw string; pass unchanged as p_expected_updated_at
+  event_id: number | null; // optional event of the same year
+}
+
+/** Events belong to one fiscal year (2026 MT and 2027 MT are separate rows). */
+export interface LedgerEvent {
+  id: number;
+  org_id: number;
+  fiscal_year_id: number;
+  name: string;
+  hidden: boolean;
+  created_at: string;
+}
+
+/** Change requests go through the transaction approval flow; the final approval applies them. */
+export type ChangeRequestKind =
+  | "category_add" // payload { kind: "income" | "expense", name }
+  | "category_hide" // payload { id }
+  | "category_show" // payload { id }
+  | "event_add" // payload { name }, in the request's year
+  | "event_hide" // payload { id }
+  | "event_show" // payload { id }
+  | "org_name" // payload { name }
+  | "overdue_days" // payload { days: 1..14 }
+  | "cabinet_name"; // payload { name } ('' clears), the request's year
+
+export type ChangeRequestStatus = "confirming" | "approving" | "approved" | "rejected" | "cancelled";
+
+/** What request_actions(p_id) may return for the caller. */
+export type RequestAction = "confirm" | "approve" | "reject" | "cancel";
+
+export interface ChangeRequest {
+  id: number;
+  org_id: number;
+  fiscal_year_id: number;
+  kind: ChangeRequestKind;
+  payload: Record<string, unknown>;
+  status: ChangeRequestStatus;
+  author_id: string;
+  rejected_reason: string;
+  stage_entered_at: string;
+  decided_at: string | null;
+  created_at: string;
+  updated_at: string; // raw string; pass unchanged as p_expected_updated_at
 }
 
 export interface Signoff {
@@ -101,6 +145,7 @@ export interface DraftInput {
   counterparty: string;
   memo: string;
   prior_year_correction: boolean;
+  event_id: number | null; // carryover never has one (the DB clears it)
 }
 
 export interface TransactionDetail {

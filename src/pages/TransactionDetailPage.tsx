@@ -4,6 +4,7 @@ import {
   cancelTransaction,
   ledgerErrorMessage,
   listCategories,
+  listEvents,
   loadTransactionDetail,
   rejectTransaction,
   requestVoid,
@@ -19,17 +20,19 @@ import {
   formatWon,
   isBlankReason,
 } from "../lib/ledgerFormat";
-import type { Category, TransactionAction, TransactionDetail } from "../types/ledger";
+import type { Category, LedgerEvent, TransactionAction, TransactionDetail } from "../types/ledger";
 import type { OrgContextValue } from "../types/org";
 
 const day = (s: string) => s.slice(0, 10);
 
 export default function TransactionDetailPage({ ctx }: { ctx: OrgContextValue }) {
   const orgId = ctx.organization?.id;
+  const yearId = ctx.year?.id;
   const { id } = useParams();
   const navigate = useNavigate();
   const [detail, setDetail] = useState<TransactionDetail | null | undefined>(undefined); // undefined = loading, null = missing
   const [categories, setCategories] = useState<Category[]>([]);
+  const [events, setEvents] = useState<LedgerEvent[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [reason, setReason] = useState("");
@@ -40,18 +43,19 @@ export default function TransactionDetailPage({ ctx }: { ctx: OrgContextValue })
     if (orgId == null) return;
     let stale = false;
     setError(null);
-    Promise.all([loadTransactionDetail(Number(id)), listCategories(orgId)]).then(
-      ([d, cats]) => {
+    Promise.all([loadTransactionDetail(Number(id)), listCategories(orgId), yearId == null ? [] : listEvents(yearId)]).then(
+      ([d, cats, evs]) => {
         if (stale) return;
         setDetail(d);
         setCategories(cats);
+        setEvents(evs);
       },
       () => !stale && setError("거래를 불러오지 못했습니다."),
     );
     return () => {
       stale = true;
     };
-  }, [id, orgId, tick]);
+  }, [id, orgId, yearId, tick]);
 
   // The page's id changed: drop the previous row so its buttons cannot act on the new one.
   useEffect(() => {
@@ -76,6 +80,7 @@ export default function TransactionDetailPage({ ctx }: { ctx: OrgContextValue })
   }
   const actions = ctx.readOnlyReason ? [] : detail.actions;
   const catNames = new Map(categories.map((c) => [c.id, c.name]));
+  const eventNames = new Map(events.map((e) => [e.id, e.name]));
   const who = (uid: string | null) => (uid == null ? "운영자" : (names.get(uid) ?? "이름 미등록"));
 
   async function run(action: TransactionAction) {
@@ -104,6 +109,7 @@ export default function TransactionDetailPage({ ctx }: { ctx: OrgContextValue })
   const rows: [string, string][] = [
     ["종류", KIND_LABELS[tx.kind]],
     ["항목", tx.category_id == null ? "" : (catNames.get(tx.category_id) ?? "")],
+    ["행사", tx.event_id == null ? "" : (eventNames.get(tx.event_id) ?? "")],
     ["발생일", tx.occurred_on],
     ["금액", formatWon(tx.amount)],
     ["적요", tx.summary],
@@ -185,7 +191,7 @@ export default function TransactionDetailPage({ ctx }: { ctx: OrgContextValue })
             <li key={h.id}>
               {h.created_at.slice(0, 16).replace("T", " ")} · {who(h.actor)}
               <ul className="ml-4 list-disc">
-                {auditChanges(h, catNames).map((c) => (
+                {auditChanges(h, catNames, eventNames).map((c) => (
                   <li key={c.field}>
                     {c.label}: {c.before || "없음"} → {c.after || "없음"}
                   </li>

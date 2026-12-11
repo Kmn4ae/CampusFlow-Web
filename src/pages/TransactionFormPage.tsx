@@ -1,12 +1,13 @@
 import { useEffect, useRef, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router";
-import { ledgerErrorMessage, listCategories, loadTransactionDetail, saveDraft, submitTransaction } from "../lib/db/ledger";
+import { ledgerErrorMessage, listCategories, listEvents, loadTransactionDetail, saveDraft, submitTransaction } from "../lib/db/ledger";
 import { KIND_LABELS, canWriteCarryover, parseAmount, priorYearForCorrection } from "../lib/ledgerFormat";
-import type { Category, DraftInput, TransactionDetail, TransactionKind } from "../types/ledger";
+import type { Category, DraftInput, LedgerEvent, TransactionDetail, TransactionKind } from "../types/ledger";
 import type { FiscalYear, OrgContextValue } from "../types/org";
 
 interface Loaded {
   categories: Category[];
+  events: LedgerEvent[];
   src: TransactionDetail | null; // edit target or the approved row being corrected
 }
 
@@ -26,8 +27,8 @@ export default function TransactionFormPage({ ctx }: { ctx: OrgContextValue }) {
     let stale = false;
     setData(null);
     setError(null);
-    Promise.all([listCategories(orgId), srcId == null ? null : loadTransactionDetail(srcId)]).then(
-      ([categories, src]) => !stale && setData({ categories, src }),
+    Promise.all([listCategories(orgId), listEvents(yearId), srcId == null ? null : loadTransactionDetail(srcId)]).then(
+      ([categories, events, src]) => !stale && setData({ categories, events, src }),
       () => !stale && setError("거래 정보를 불러오지 못했습니다."),
     );
     return () => {
@@ -57,6 +58,7 @@ function TransactionForm({ ctx, year, data, editing }: { ctx: OrgContextValue; y
   const prior = priorYearForCorrection(ctx.years, year);
   const [kind, setKind] = useState<TransactionKind>(tx?.kind ?? "expense");
   const [categoryId, setCategoryId] = useState(tx?.category_id == null ? "" : String(tx.category_id));
+  const [eventId, setEventId] = useState(tx?.event_id == null ? "" : String(tx.event_id)); // a correction keeps the original's event
   const [correction, setCorrection] = useState(tx?.prior_year_correction ?? false);
   const [date, setDate] = useState(tx?.occurred_on ?? today());
   const [amount, setAmount] = useState(tx ? String(tx.amount) : "");
@@ -98,6 +100,7 @@ function TransactionForm({ ctx, year, data, editing }: { ctx: OrgContextValue; y
       counterparty,
       memo,
       prior_year_correction: !carryover && correction,
+      event_id: carryover || eventId === "" ? null : Number(eventId),
     };
     setBusy(true);
     setError(null);
@@ -117,6 +120,7 @@ function TransactionForm({ ctx, year, data, editing }: { ctx: OrgContextValue; y
     (k) => k !== "carryover" || kind === "carryover" || canWriteCarryover(ctx.myRoles, ctx.years, year),
   );
   const categories = data.categories.filter((c) => c.kind === kind && (!c.hidden || String(c.id) === categoryId));
+  const events = data.events.filter((e) => !e.hidden || String(e.id) === eventId);
 
   return (
     <form
@@ -144,6 +148,17 @@ function TransactionForm({ ctx, year, data, editing }: { ctx: OrgContextValue; y
             <option value="">선택</option>
             {categories.map((c) => (
               <option key={c.id} value={c.id}>{c.name}</option>
+            ))}
+          </select>
+        </label>
+      )}
+      {!carryover && (
+        <label className="block text-sm">
+          행사
+          <select className={field} value={eventId} onChange={(e) => setEventId(e.target.value)}>
+            <option value="">선택 안 함</option>
+            {events.map((e) => (
+              <option key={e.id} value={e.id}>{e.name}</option>
             ))}
           </select>
         </label>

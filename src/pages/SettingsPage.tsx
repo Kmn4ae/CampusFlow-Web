@@ -1,23 +1,298 @@
+import { useEffect, useState, type FormEvent } from "react";
+import {
+  cancelRequest,
+  ledgerErrorMessage,
+  listCategories,
+  listEvents,
+  listRequests,
+  rejectRequest,
+  requestActions,
+  requestChange,
+  signRequest,
+} from "../lib/db/ledger";
+import { REQUEST_ACTION_LABELS, REQUEST_STATUS_LABELS, describeRequest, isBlankReason } from "../lib/ledgerFormat";
+import type { Category, ChangeRequest, ChangeRequestKind, LedgerEvent, RequestAction } from "../types/ledger";
 import type { OrgContextValue } from "../types/org";
 import { permissionLabel } from "./DashboardPage";
 
+interface Loaded {
+  categories: Category[];
+  events: LedgerEvent[];
+  requests: ChangeRequest[];
+  names: Map<string, string>;
+  actions: Map<number, RequestAction[]>;
+}
+
+const btn = "rounded border border-slate-300 px-2 py-1 text-xs disabled:opacity-50";
+const input = "rounded border border-slate-300 px-2 py-1 text-sm";
+
+// One "current value + 변경 요청" row of the settings list. Keyed by the current value so an applied change resets the input.
+function SettingRow(props: {
+  label: string;
+  current: string;
+  writable: boolean;
+  busy: boolean;
+  number?: boolean;
+  onRequest(value: string): Promise<boolean>;
+}) {
+  const [value, setValue] = useState(props.current);
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    void props.onRequest(value);
+  };
+  return (
+    <>
+      <dt className="text-slate-500">{props.label}</dt>
+      <dd>
+        <span className="mr-3">{props.current || "없음"}</span>
+        {props.writable && (
+          <form aria-label={props.label} onSubmit={submit} className="mt-1 flex gap-2">
+            <input
+              aria-label={`새 ${props.label}`}
+              className={input}
+              type={props.number ? "number" : "text"}
+              min={props.number ? 1 : undefined}
+              max={props.number ? 14 : undefined}
+              value={value}
+              onChange={(e) => setValue(e.target.value)}
+            />
+            <button type="submit" className={btn} disabled={props.busy || value === props.current}>변경 요청</button>
+          </form>
+        )}
+      </dd>
+    </>
+  );
+}
+
+// Categories (per kind) and events share this list: names, 숨김 mark, hide/show and add requests.
+function ItemList(props: {
+  title: string;
+  items: { id: number; name: string; hidden: boolean }[];
+  writable: boolean;
+  busy: boolean;
+  onAdd(name: string): Promise<boolean>;
+  onToggle(id: number, hidden: boolean): void;
+}) {
+  const [name, setName] = useState("");
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (await props.onAdd(name.trim())) setName("");
+  };
+  return (
+    <section aria-label={props.title}>
+      <h4 className="mb-1 text-sm font-medium text-slate-900">{props.title}</h4>
+      <ul className="space-y-1 text-sm">
+        {props.items.map((i) => (
+          <li key={i.id} className="flex items-center gap-2">
+            <span className={i.hidden ? "text-slate-400" : ""}>{i.name}</span>
+            {i.hidden && <span className="text-xs text-slate-500">(숨김)</span>}
+            {props.writable && (
+              <button type="button" className={btn} disabled={props.busy} onClick={() => props.onToggle(i.id, i.hidden)}>
+                {i.hidden ? "다시 보이기" : "숨기기"}
+              </button>
+            )}
+          </li>
+        ))}
+      </ul>
+      {props.writable && (
+        <form onSubmit={(e) => void submit(e)} className="mt-2 flex gap-2">
+          <input aria-label={`${props.title} 이름`} className={input} value={name} disabled={props.busy} onChange={(e) => setName(e.target.value)} />
+          <button type="submit" className={btn} disabled={props.busy || isBlankReason(name)}>추가 요청</button>
+        </form>
+      )}
+    </section>
+  );
+}
+
+function RequestRow(props: {
+  r: ChangeRequest;
+  text: string;
+  author: string;
+  actions: RequestAction[];
+  busy: boolean;
+  run(a: RequestAction, reason: string): void;
+}) {
+  const { r, actions } = props;
+  const [reason, setReason] = useState("");
+  return (
+    <tr className="border-t border-slate-100 align-top">
+      <td className="py-1">{r.created_at.slice(0, 10)}</td>
+      <td className="py-1">{props.text}</td>
+      <td className="py-1">{props.author}</td>
+      <td className="py-1">
+        {REQUEST_STATUS_LABELS[r.status]}
+        {r.rejected_reason && <span className="block text-xs text-red-600">반려 사유: {r.rejected_reason}</span>}
+      </td>
+      <td className="py-1">
+        {actions.includes("reject") && (
+          <input aria-label="반려 사유" className={`${input} mr-2`} value={reason} onChange={(e) => setReason(e.target.value)} />
+        )}
+        <span className="inline-flex gap-1">
+          {actions.map((a) => (
+            <button
+              key={a}
+              type="button"
+              className={btn}
+              disabled={props.busy || (a === "reject" && isBlankReason(reason))}
+              onClick={() => props.run(a, reason)}
+            >
+              {REQUEST_ACTION_LABELS[a]}
+            </button>
+          ))}
+        </span>
+      </td>
+    </tr>
+  );
+}
+
 export default function SettingsPage({ ctx }: { ctx: OrgContextValue }) {
-  const { organization, roles } = ctx;
+  const { organization, roles, year } = ctx;
+  const orgId = organization?.id;
+  const yearId = year?.id;
+  const [data, setData] = useState<Loaded | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [tick, setTick] = useState(0);
+
+  useEffect(() => {
+    if (orgId == null || yearId == null) return;
+    let stale = false;
+    setError(null);
+    Promise.all([listCategories(orgId), listEvents(yearId), listRequests(yearId)])
+      .then(async ([categories, events, { requests, names }]) => {
+        const pending = requests.filter((r) => r.status === "confirming" || r.status === "approving");
+        const lists = await Promise.all(pending.map((r) => requestActions(r.id)));
+        return { categories, events, requests, names, actions: new Map(pending.map((r, i) => [r.id, lists[i]])) };
+      })
+      .then(
+        (d) => !stale && setData(d),
+        () => !stale && setError("설정 정보를 불러오지 못했습니다."),
+      );
+    return () => {
+      stale = true;
+    };
+  }, [orgId, yearId, tick]);
+
+  // Org or year changed: drop the previous rows so their buttons cannot act on the new scope.
+  useEffect(() => {
+    setData(null);
+    setActionError(null);
+  }, [orgId, yearId]);
+
   if (!organization) return <p className="text-slate-500">선택된 학과가 없습니다.</p>;
+
+  const writable = !ctx.readOnlyReason && year != null;
+
+  async function act(fn: () => Promise<unknown>): Promise<boolean> {
+    setBusy(true);
+    setActionError(null);
+    let ok = true;
+    try {
+      await fn();
+      setTick((t) => t + 1);
+    } catch (e) {
+      setActionError(ledgerErrorMessage(e as Error));
+      ok = false;
+    }
+    setBusy(false);
+    return ok;
+  }
+  const ask = (kind: ChangeRequestKind, payload: Record<string, unknown>) =>
+    act(() => requestChange(yearId!, kind, payload));
+
+  function run(r: ChangeRequest, a: RequestAction, reason: string) {
+    if (a === "cancel" && !window.confirm("이 요청을 취소할까요?")) return;
+    void act(async () => {
+      if (a === "reject") await rejectRequest(r, reason);
+      else if (a === "cancel") await cancelRequest(r.id);
+      else if ((await signRequest(r)) === "approved") ctx.reload();
+    });
+  }
+
+  const catNames = new Map((data?.categories ?? []).map((c) => [c.id, c.name]));
+  const eventNames = new Map((data?.events ?? []).map((e) => [e.id, e.name]));
+  const row = { writable, busy };
+  const catList = (kind: "income" | "expense", title: string) => (
+    <ItemList
+      title={title}
+      items={(data?.categories ?? []).filter((c) => c.kind === kind)}
+      {...row}
+      onAdd={(name) => ask("category_add", { kind, name })}
+      onToggle={(id, hidden) => void ask(hidden ? "category_show" : "category_hide", { id })}
+    />
+  );
 
   return (
     <div className="space-y-6">
       <section>
         <h2 className="mb-2 text-xl font-semibold text-slate-900">설정</h2>
-        <dl className="grid grid-cols-[8rem_1fr] gap-y-1 text-sm">
-          <dt className="text-slate-500">조직명</dt>
-          <dd>{organization.name}</dd>
+        <dl className="grid grid-cols-[8rem_1fr] gap-y-2 text-sm">
+          <SettingRow key={`n${organization.id}:${organization.name}`} label="조직명" current={organization.name} {...row}
+            onRequest={(name) => ask("org_name", { name: name.trim() })} />
           <dt className="text-slate-500">슬러그</dt>
           <dd>{organization.slug}</dd>
           <dt className="text-slate-500">회계연도 시작월</dt>
           <dd>{organization.fiscal_start_month}월</dd>
+          <SettingRow key={`d${organization.id}:${organization.overdue_days}`} label="지연 기준 일수" number current={String(organization.overdue_days)} {...row}
+            onRequest={(days) => ask("overdue_days", { days: Number(days) })} />
+          {year && (
+            <SettingRow key={`c${year.id}${year.cabinet_name}`} label="집행부 이름" current={year.cabinet_name} {...row}
+              onRequest={(name) => ask("cabinet_name", { name: name.trim() })} />
+          )}
         </dl>
       </section>
+      {actionError && <p role="alert" className="text-sm text-red-600">{actionError}</p>}
+      {error ? (
+        <p role="alert" className="text-red-600">{error}</p>
+      ) : !data ? (
+        year && <p className="text-slate-500">불러오는 중…</p>
+      ) : (
+        <>
+          <section className="space-y-3">
+            <h3 className="font-medium text-slate-900">항목</h3>
+            {catList("income", "수입 항목")}
+            {catList("expense", "지출 항목")}
+          </section>
+          <section className="space-y-3">
+            <h3 className="font-medium text-slate-900">행사 ({year?.year}년)</h3>
+            <ItemList
+              title="행사"
+              items={data.events}
+              {...row}
+              onAdd={(name) => ask("event_add", { name })}
+              onToggle={(id, hidden) => void ask(hidden ? "event_show" : "event_hide", { id })}
+            />
+          </section>
+          <section id="requests">
+            <h3 className="mb-2 font-medium text-slate-900">변경 요청</h3>
+            <table className="w-full text-left text-sm">
+              <thead className="text-slate-500">
+                <tr>
+                  <th className="py-1">날짜</th>
+                  <th className="py-1">내용</th>
+                  <th className="py-1">작성자</th>
+                  <th className="py-1">상태</th>
+                  <th className="py-1" />
+                </tr>
+              </thead>
+              <tbody>
+                {data.requests.map((r) => (
+                  <RequestRow
+                    key={r.id}
+                    r={r}
+                    text={describeRequest(r, catNames, eventNames)}
+                    author={data.names.get(r.author_id) ?? "이름 미등록"}
+                    actions={writable ? (data.actions.get(r.id) ?? []) : []}
+                    busy={busy}
+                    run={(a, reason) => run(r, a, reason)}
+                  />
+                ))}
+              </tbody>
+            </table>
+          </section>
+        </>
+      )}
       <section>
         <h3 className="mb-2 font-medium text-slate-900">역할</h3>
         <table className="w-full text-left text-sm">

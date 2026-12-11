@@ -1,6 +1,9 @@
 import type { FiscalYear, OrgRole } from "../types/org";
 import type {
   AuditLogEntry,
+  ChangeRequest,
+  ChangeRequestStatus,
+  RequestAction,
   FieldChange,
   LedgerTotals,
   Transaction,
@@ -91,6 +94,7 @@ export function priorYearForCorrection(years: FiscalYear[], year: FiscalYear): F
 const FIELD_LABELS: Record<string, string> = {
   kind: "종류",
   category_id: "항목",
+  event_id: "행사",
   occurred_on: "날짜",
   amount: "금액",
   summary: "적요",
@@ -101,7 +105,7 @@ const FIELD_LABELS: Record<string, string> = {
   rejected_reason: "반려 사유",
 };
 
-function show(field: string, value: unknown, categoryNames: Map<number, string>): string {
+function show(field: string, value: unknown, categoryNames: Map<number, string>, eventNames: Map<number, string>): string {
   if (value === null || value === undefined || value === "") return "";
   switch (field) {
     case "kind":
@@ -112,6 +116,8 @@ function show(field: string, value: unknown, categoryNames: Map<number, string>)
       return formatWon(Number(value));
     case "category_id":
       return categoryNames.get(Number(value)) ?? `#${value}`;
+    case "event_id":
+      return eventNames.get(Number(value)) ?? `#${value}`;
     case "prior_year_correction":
       return value ? "예" : "아니오";
     default:
@@ -120,12 +126,63 @@ function show(field: string, value: unknown, categoryNames: Map<number, string>)
 }
 
 /** Field-by-field "before → after" for one audit_log entry; INSERT lists the filled fields with before ''. */
-export function auditChanges(entry: AuditLogEntry, categoryNames: Map<number, string>): FieldChange[] {
+export function auditChanges(
+  entry: AuditLogEntry,
+  categoryNames: Map<number, string>,
+  eventNames: Map<number, string> = new Map(),
+): FieldChange[] {
   const changes: FieldChange[] = [];
   for (const [field, label] of Object.entries(FIELD_LABELS)) {
-    const before = show(field, entry.old_row?.[field], categoryNames);
-    const after = show(field, entry.new_row?.[field], categoryNames);
+    const before = show(field, entry.old_row?.[field], categoryNames, eventNames);
+    const after = show(field, entry.new_row?.[field], categoryNames, eventNames);
     if (before !== after && (entry.op === "UPDATE" || after !== "")) changes.push({ field, label, before, after });
   }
   return changes;
+}
+
+export const REQUEST_STATUS_LABELS: Record<ChangeRequestStatus, string> = {
+  confirming: "확인 대기",
+  approving: "승인 대기",
+  approved: "승인(반영됨)",
+  rejected: "반려",
+  cancelled: "취소",
+};
+
+export const REQUEST_ACTION_LABELS: Record<RequestAction, string> = {
+  confirm: "확인",
+  approve: "승인",
+  reject: "반려",
+  cancel: "요청 취소",
+};
+
+/** One line for a request, e.g. "항목 추가: 지출 · 회의비". Names come from the org's categories and the year's events. */
+export function describeRequest(
+  req: Pick<ChangeRequest, "kind" | "payload">,
+  categoryNames: Map<number, string>,
+  eventNames: Map<number, string>,
+): string {
+  const p = req.payload;
+  const name = String(p.name ?? "");
+  const cat = categoryNames.get(Number(p.id)) ?? `#${p.id}`;
+  const ev = eventNames.get(Number(p.id)) ?? `#${p.id}`;
+  switch (req.kind) {
+    case "category_add":
+      return `항목 추가: ${KIND_LABELS[p.kind as TransactionKind] ?? ""} · ${name}`;
+    case "category_hide":
+      return `항목 숨김: ${cat}`;
+    case "category_show":
+      return `항목 다시 보이기: ${cat}`;
+    case "event_add":
+      return `행사 추가: ${name}`;
+    case "event_hide":
+      return `행사 숨김: ${ev}`;
+    case "event_show":
+      return `행사 다시 보이기: ${ev}`;
+    case "org_name":
+      return `조직 이름 변경: ${name}`;
+    case "overdue_days":
+      return `지연 기준 일수 변경: ${p.days}일`;
+    case "cabinet_name":
+      return `집행부 이름 변경: ${name || "(없음)"}`;
+  }
 }
