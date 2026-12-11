@@ -1,4 +1,6 @@
+import { GripVertical } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
+import { notify } from "../components/Toast";
 import {
   cancelRequest,
   ledgerErrorMessage,
@@ -6,6 +8,7 @@ import {
   listEvents,
   listRequests,
   rejectRequest,
+  reorderCategories,
   requestActions,
   requestChange,
   signRequest,
@@ -65,6 +68,7 @@ function SettingRow(props: {
 }
 
 // Categories (per kind) and events share this list: names, 숨김 mark, hide/show and add requests.
+// Categories also reorder by dragging (mouse only: phones are told to use the PC version).
 function ItemList(props: {
   title: string;
   items: { id: number; name: string; hidden: boolean }[];
@@ -72,8 +76,18 @@ function ItemList(props: {
   busy: boolean;
   onAdd(name: string): Promise<boolean>;
   onToggle(id: number, hidden: boolean): void;
+  onReorder?(ids: number[]): void;
 }) {
   const [name, setName] = useState("");
+  const [dragged, setDragged] = useState<number | null>(null);
+  const canDrag = props.writable && !props.busy && props.onReorder != null;
+  // The dragged item takes the drop target's place; the rest keep their order.
+  const drop = (target: number) => {
+    if (!canDrag || dragged == null || dragged === target) return;
+    const ids = props.items.map((i) => i.id).filter((id) => id !== dragged);
+    ids.splice(props.items.findIndex((i) => i.id === target), 0, dragged);
+    props.onReorder?.(ids);
+  };
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     if (await props.onAdd(name.trim())) setName("");
@@ -83,7 +97,23 @@ function ItemList(props: {
       <h4 className="mb-1 text-sm font-medium text-slate-900">{props.title}</h4>
       <ul className="space-y-1 text-sm">
         {props.items.map((i) => (
-          <li key={i.id} className="flex items-center gap-2">
+          <li
+            key={i.id}
+            className="flex items-center gap-2"
+            draggable={canDrag}
+            onDragStart={(e) => {
+              e.dataTransfer?.setData("text/plain", String(i.id)); // Firefox starts a drag only with data set
+              setDragged(i.id);
+            }}
+            onDragOver={(e) => canDrag && dragged != null && e.preventDefault()}
+            onDrop={(e) => {
+              e.preventDefault();
+              drop(i.id);
+              setDragged(null);
+            }}
+            onDragEnd={() => setDragged(null)}
+          >
+            {canDrag && <GripVertical className="hidden h-4 w-4 cursor-grab text-slate-400 md:block" aria-hidden />}
             <span className={i.hidden ? "text-slate-400" : ""}>{i.name}</span>
             {i.hidden && <span className="text-xs text-slate-500">(숨김)</span>}
             {props.writable && (
@@ -94,6 +124,7 @@ function ItemList(props: {
           </li>
         ))}
       </ul>
+      {props.writable && props.onReorder && <p className="mt-1 text-xs text-slate-500 md:hidden">순서 변경은 PC 버전에서 해 주세요.</p>}
       {props.writable && (
         <form onSubmit={(e) => void submit(e)} className="mt-2 flex gap-2">
           <input aria-label={`${props.title} 이름`} className={input} value={name} disabled={props.busy} onChange={(e) => setName(e.target.value)} />
@@ -184,12 +215,13 @@ export default function SettingsPage({ ctx }: { ctx: OrgContextValue }) {
 
   const writable = !ctx.readOnlyReason && year != null;
 
-  async function act(fn: () => Promise<unknown>): Promise<boolean> {
+  // fn resolves to the completion message shown in the toast
+  async function act(fn: () => Promise<string>): Promise<boolean> {
     setBusy(true);
     setActionError(null);
     let ok = true;
     try {
-      await fn();
+      notify(await fn());
       setTick((t) => t + 1);
     } catch (e) {
       setActionError(ledgerErrorMessage(e as Error));
@@ -199,15 +231,38 @@ export default function SettingsPage({ ctx }: { ctx: OrgContextValue }) {
     return ok;
   }
   const ask = (kind: ChangeRequestKind, payload: Record<string, unknown>) =>
-    act(() => requestChange(yearId!, kind, payload));
+    act(async () => {
+      await requestChange(yearId!, kind, payload);
+      return "변경 요청을 등록했습니다.";
+    });
 
   function run(r: ChangeRequest, a: RequestAction, reason: string) {
     if (a === "cancel" && !window.confirm("이 요청을 취소할까요?")) return;
     void act(async () => {
+      const done = `${REQUEST_ACTION_LABELS[a]}했습니다.`;
       if (a === "reject") await rejectRequest(r, reason);
       else if (a === "cancel") await cancelRequest(r.id);
-      else if ((await signRequest(r)) === "approved") ctx.reload();
+      else if ((await signRequest(r)) === "approved") {
+        ctx.reload();
+        return `${done} 변경이 반영되었습니다.`;
+      }
+      return done;
     });
+  }
+
+  // Shown in the new order at once; put back if the save fails, unless the screen has moved on (another org or year).
+  function reorder(kind: "income" | "expense", ids: number[]) {
+    if (!data) return;
+    const before = data;
+    const moved = {
+      ...data,
+      categories: [...data.categories.filter((c) => c.kind !== kind), ...ids.map((id) => data.categories.find((c) => c.id === id)!)],
+    };
+    setData(moved);
+    void act(async () => {
+      await reorderCategories(yearId!, kind, ids);
+      return "항목 순서가 저장되었습니다.";
+    }).then((ok) => !ok && setData((d) => (d === moved ? before : d)));
   }
 
   const catNames = new Map((data?.categories ?? []).map((c) => [c.id, c.name]));
@@ -220,6 +275,7 @@ export default function SettingsPage({ ctx }: { ctx: OrgContextValue }) {
       {...row}
       onAdd={(name) => ask("category_add", { kind, name })}
       onToggle={(id, hidden) => void ask(hidden ? "category_show" : "category_hide", { id })}
+      onReorder={(ids) => reorder(kind, ids)}
     />
   );
 

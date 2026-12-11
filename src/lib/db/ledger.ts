@@ -3,6 +3,7 @@ import type { Profile } from "../../types/org";
 import type {
   AuditLogEntry,
   Category,
+  CategoryKind,
   ChangeRequest,
   ChangeRequestKind,
   ChangeRequestStatus,
@@ -231,4 +232,9 @@ export async function rejectRequest(req: Pick<ChangeRequest, "id" | "updated_at"
 
 export async function cancelRequest(id: number): Promise<void> {
   await write<null>("cancel_request", { p_id: id });
+}
+
+/** ids: every category of that kind in the organization (hidden ones too), in the new order. No approval step. */
+export async function reorderCategories(yearId: number, kind: CategoryKind, ids: number[]): Promise<void> {
+  await write<null>("reorder_categories", { p_fiscal_year_id: yearId, p_kind: kind, p_ids: ids });
 }

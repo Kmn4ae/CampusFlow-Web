@@ -1,16 +1,18 @@
-import { render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  cancelRequest, ledgerErrorMessage, listCategories, listEvents, listRequests, rejectRequest, requestActions,
-  requestChange, signRequest,
+  cancelRequest, ledgerErrorMessage, listCategories, listEvents, listRequests, rejectRequest, reorderCategories,
+  requestActions, requestChange, signRequest,
 } from "../../lib/db/ledger";
+import { notify } from "../../components/Toast";
 import { makeCtx, year } from "../../test/orgFixtures";
 import type { Category, ChangeRequest, RequestAction } from "../../types/ledger";
 import SettingsPage from "../SettingsPage";
 
 vi.mock("../../lib/db/ledger");
+vi.mock("../../components/Toast");
 
 const cat = (id: number, kind: Category["kind"], name: string, hidden = false): Category => ({
   id, org_id: 1, kind, name, sort_order: id, hidden, created_at: "",
@@ -40,7 +42,18 @@ beforeEach(() => {
   vi.mocked(rejectRequest).mockResolvedValue();
   vi.mocked(cancelRequest).mockResolvedValue();
   vi.mocked(signRequest).mockResolvedValue("approving");
+  vi.mocked(reorderCategories).mockResolvedValue();
 });
+
+// Drag one list row onto another (jsdom has no DataTransfer; the page does not need one)
+function drag(from: string, to: string) {
+  const row = (name: string) => screen.getByText(name).closest("li")!;
+  fireEvent.dragStart(row(from));
+  fireEvent.dragOver(row(to));
+  fireEvent.drop(row(to));
+}
+const names = (list: string) =>
+  within(screen.getByRole("region", { name: list })).getAllByRole("listitem").map((li) => li.querySelector("span")!.textContent);
 
 describe("SettingsPage", () => {
   it("기존 조직 정보와 역할 권한도 그대로 보여준다", async () => {
@@ -88,6 +101,8 @@ describe("SettingsPage", () => {
     expect(screen.queryByRole("button")).not.toBeInTheDocument();
     expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
     expect(screen.queryByRole("spinbutton")).not.toBeInTheDocument();
+    expect(screen.getByText("행사비").closest("li")).toHaveAttribute("draggable", "false");
+    expect(screen.queryByText("순서 변경은 PC 버전에서 해 주세요.")).not.toBeInTheDocument();
   });
 
   it("대기 중 요청 행은 requestActions의 버튼만 보여준다", async () => {
@@ -121,6 +136,52 @@ describe("SettingsPage", () => {
     await user.click(await screen.findByRole("button", { name: "승인" }));
     expect(signRequest).toHaveBeenCalledWith(expect.objectContaining({ id: 1 }));
     expect(ctx.reload).toHaveBeenCalledTimes(1);
+    expect(notify).toHaveBeenCalledWith("승인했습니다. 변경이 반영되었습니다.");
+  });
+
+  it("항목을 끌어 놓으면 숨긴 항목까지 새 순서로 바로 저장하고 알린다", async () => {
+    renderPage();
+    await screen.findByText("간식비");
+    expect(names("지출 항목")).toEqual(["행사비", "간식비"]);
+    drag("간식비", "행사비");
+    expect(names("지출 항목")).toEqual(["간식비", "행사비"]);
+    expect(reorderCategories).toHaveBeenCalledWith(2, "expense", [3, 2]);
+    await waitFor(() => expect(notify).toHaveBeenCalledWith("항목 순서가 저장되었습니다."));
+  });
+
+  it("순서 저장이 실패하면 원래 순서로 돌리고 오류를 보여준다", async () => {
+    vi.mocked(reorderCategories).mockRejectedValue(new Error("항목 목록이 바뀌었습니다. 화면을 새로고침해 주세요"));
+    renderPage();
+    await screen.findByText("간식비");
+    drag("간식비", "행사비");
+    expect(await screen.findByRole("alert")).toHaveTextContent("항목 목록이 바뀌었습니다");
+    expect(names("지출 항목")).toEqual(["행사비", "간식비"]);
+    expect(notify).not.toHaveBeenCalledWith("항목 순서가 저장되었습니다.");
+  });
+
+  it("순서 저장이 실패해도 그사이 학과가 바뀌었으면 이전 학과 데이터로 되돌리지 않는다", async () => {
+    let fail!: (e: Error) => void;
+    vi.mocked(reorderCategories).mockReturnValue(new Promise((_, r) => (fail = r)));
+    const ctx = makeCtx();
+    const { rerender } = render(<MemoryRouter><SettingsPage ctx={ctx} /></MemoryRouter>);
+    vi.mocked(listRequests).mockResolvedValue({ requests: [], names: new Map() });
+    vi.mocked(requestActions).mockResolvedValue([]);
+    await screen.findByText("간식비");
+    drag("간식비", "행사비");
+    vi.mocked(listCategories).mockResolvedValue([cat(7, "expense", "B학과 항목")]);
+    rerender(<MemoryRouter><SettingsPage ctx={{ ...ctx, organization: { ...ctx.organization!, id: 9 } }} /></MemoryRouter>);
+    await screen.findByText("B학과 항목");
+    await act(async () => fail(new Error("실패")));
+    expect(screen.getByText("B학과 항목")).toBeInTheDocument();
+    expect(screen.queryByText("간식비")).not.toBeInTheDocument();
+  });
+
+  it("행사 목록은 끌 수 없고, 폰에서는 PC 버전 안내를 보여준다", async () => {
+    renderPage();
+    await screen.findByText("MT");
+    expect(screen.getByText("MT").closest("li")).toHaveAttribute("draggable", "false");
+    expect(screen.getByText("간식비").closest("li")).toHaveAttribute("draggable", "true");
+    expect(screen.getAllByText("순서 변경은 PC 버전에서 해 주세요.")).toHaveLength(2); // 수입·지출 항목만
   });
 
   it("아직 승인 대기면 ctx.reload를 부르지 않는다", async () => {

@@ -3,6 +3,7 @@ import { NavLink, Outlet, useLocation, useMatch } from "react-router";
 import { Menu, LogOut } from "lucide-react";
 import { LEDGER_CHANGED, myInbox, myRequestInbox } from "../lib/db/ledger";
 import ReceiptsPage from "../pages/ReceiptsPage";
+import Toast from "./Toast";
 import { READ_ONLY_LABELS, type OrgContextValue } from "../types/org";
 
 const NAV = [
@@ -137,6 +138,7 @@ export default function Layout({
           <ReceiptsPage visible={onReceipts} />
         </div>
       </main>
+      <Toast />
     </div>
   );
 }

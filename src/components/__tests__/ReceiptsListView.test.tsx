@@ -3,9 +3,11 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import * as api from "../../lib/api";
 import type { ReceiptDetailOut, ReceiptSummaryOut } from "../../types/receipt";
+import { notify } from "../Toast";
 import ReceiptsListView from "../ReceiptsListView";
 
 vi.mock("../../lib/api");
+vi.mock("../Toast");
 
 const summary = (id: number, image_path = ""): ReceiptSummaryOut => ({
   id,
@@ -68,6 +70,7 @@ describe("ReceiptsListView", () => {
     vi.mocked(api.listReceipts).mockResolvedValue([summary(1), summary(3)]);
     await user.click(within(dialog).getByRole("button", { name: "삭제" }));
     expect(api.deleteReceipt).toHaveBeenCalledWith(2);
+    expect(notify).toHaveBeenCalledWith("영수증이 삭제되었습니다.");
     await waitFor(() => expect(screen.queryByText("상점2")).not.toBeInTheDocument());
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });

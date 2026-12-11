@@ -3,6 +3,9 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
 import ReceiptEditor from "../ReceiptEditor";
 import { confirmReceipt } from "../../lib/api";
+import { notify } from "../Toast";
+
+vi.mock("../Toast");
 import type { LineItemOut, ReceiptOut } from "../../types/receipt";
 
 vi.mock("../../lib/api", () => ({
@@ -96,6 +99,7 @@ describe("ReceiptEditor", () => {
     expect(req.receipt.items[1]).toMatchObject({ name: "할인", amount: -500 });
     expect(vi.mocked(confirmReceipt).mock.calls.at(-1)![1]).toBe(file);
     expect(screen.getByRole("status")).toHaveTextContent("저장 완료 #7");
+    expect(notify).toHaveBeenCalledWith("영수증이 저장되었습니다.");
   });
 
   it("keeps decimal text visible and blocks saving (the API fields are whole won)", async () => {

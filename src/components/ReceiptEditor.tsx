@@ -3,6 +3,7 @@ import { LoaderCircle, Plus, Trash2 } from "lucide-react";
 import { computeBalance } from "../lib/balance";
 import { confirmReceipt } from "../lib/api";
 import { toReceiptIn } from "../types/receipt";
+import { notify } from "./Toast";
 import type { LineItemIn, ReceiptIn, ReceiptOut, SaveResultOut } from "../types/receipt";
 
 interface Props {
@@ -132,6 +133,7 @@ export default function ReceiptEditor({ receipt, file, onSaved }: Props) {
         file,
       );
       setResult(res);
+      notify("영수증이 저장되었습니다.");
       onSaved(res);
     } catch (e) {
       setError(e instanceof Error && e.message ? e.message : "저장 중 오류가 발생했습니다.");

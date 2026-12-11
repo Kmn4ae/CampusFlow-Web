@@ -17,9 +17,11 @@ import {
   SIGNOFF_LABELS,
   STATUS_LABELS,
   auditChanges,
+  counterpartyLabel,
   formatWon,
   isBlankReason,
 } from "../lib/ledgerFormat";
+import { notify } from "../components/Toast";
 import type { Category, LedgerEvent, TransactionAction, TransactionDetail } from "../types/ledger";
 import type { OrgContextValue } from "../types/org";
 
@@ -97,6 +99,7 @@ export default function TransactionDetailPage({ ctx }: { ctx: OrgContextValue })
       else if (action === "reject") await rejectTransaction(tx, reason);
       else if (action === "void") await requestVoid(tx.id, reason);
       else await signTransaction(tx);
+      notify(`${ACTION_LABELS[action]}했습니다.`); // 제출·작성 취소·반려·취소 요청·확인·승인·감사 확인
       setReason("");
       setTick((t) => t + 1);
     } catch (e) {
@@ -113,7 +116,7 @@ export default function TransactionDetailPage({ ctx }: { ctx: OrgContextValue })
     ["발생일", tx.occurred_on],
     ["금액", formatWon(tx.amount)],
     ["적요", tx.summary],
-    ["상대방", tx.counterparty],
+    [counterpartyLabel(tx.kind), tx.counterparty],
     ["메모", tx.memo],
     ["작성자", who(tx.author_id)],
     ["상태", STATUS_LABELS[tx.status]],
