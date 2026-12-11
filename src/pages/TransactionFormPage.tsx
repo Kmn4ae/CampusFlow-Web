@@ -119,8 +119,9 @@ function TransactionForm({ ctx, year, data, editing }: { ctx: OrgContextValue; y
   const kinds = (["income", "expense", "carryover"] as const).filter(
     (k) => k !== "carryover" || kind === "carryover" || canWriteCarryover(ctx.myRoles, ctx.years, year),
   );
-  const categories = data.categories.filter((c) => c.kind === kind && (!c.hidden || String(c.id) === categoryId));
-  const events = data.events.filter((e) => !e.hidden || String(e.id) === eventId);
+  // A hidden category or event stays offered only as the row's saved value, so picking another can be undone
+  const categories = data.categories.filter((c) => c.kind === kind && (!c.hidden || c.id === tx?.category_id));
+  const events = data.events.filter((e) => !e.hidden || e.id === tx?.event_id);
 
   return (
     <form

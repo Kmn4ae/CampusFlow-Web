@@ -128,6 +128,23 @@ describe("TransactionFormPage", () => {
     expect(saveDraft).toHaveBeenCalledWith(expect.objectContaining({ replaces_id: 7, event_id: 6 }));
   });
 
+  it("저장된 숨긴 행사·항목은 다른 값을 골랐다가도 다시 고를 수 있다", async () => {
+    const user = userEvent.setup();
+    vi.mocked(listCategories).mockResolvedValue([...cats, { ...cats[0], id: 3, name: "옛 항목", hidden: true }]);
+    vi.mocked(loadTransactionDetail).mockResolvedValue({
+      tx: { ...approved, event_id: 6, category_id: 3 }, actions: [], signoffs: [], history: [], revisions: [], names: new Map(),
+    });
+    renderPage(makeCtx(), "/ledger/new?replaces=7");
+    const event = await screen.findByLabelText("행사");
+    await user.selectOptions(event, "");
+    await user.selectOptions(event, "6");
+    expect(event).toHaveValue("6");
+    const category = screen.getByLabelText("항목");
+    await user.selectOptions(category, "2");
+    await user.selectOptions(category, "3");
+    expect(category).toHaveValue("3");
+  });
+
   it("저장 후 제출은 저장한 id로 제출한다", async () => {
     const user = userEvent.setup();
     renderPage();

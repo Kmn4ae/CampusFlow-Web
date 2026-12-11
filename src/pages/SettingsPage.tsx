@@ -228,13 +228,13 @@ export default function SettingsPage({ ctx }: { ctx: OrgContextValue }) {
       <section>
         <h2 className="mb-2 text-xl font-semibold text-slate-900">설정</h2>
         <dl className="grid grid-cols-[8rem_1fr] gap-y-2 text-sm">
-          <SettingRow key={`n${organization.id}:${organization.name}`} label="조직명" current={organization.name} {...row}
+          <SettingRow key={`n${organization.id}:${yearId}:${organization.name}`} label="조직명" current={organization.name} {...row}
             onRequest={(name) => ask("org_name", { name: name.trim() })} />
           <dt className="text-slate-500">슬러그</dt>
           <dd>{organization.slug}</dd>
           <dt className="text-slate-500">회계연도 시작월</dt>
           <dd>{organization.fiscal_start_month}월</dd>
-          <SettingRow key={`d${organization.id}:${organization.overdue_days}`} label="지연 기준 일수" number current={String(organization.overdue_days)} {...row}
+          <SettingRow key={`d${organization.id}:${yearId}:${organization.overdue_days}`} label="지연 기준 일수" number current={String(organization.overdue_days)} {...row}
             onRequest={(days) => ask("overdue_days", { days: Number(days) })} />
           {year && (
             <SettingRow key={`c${year.id}${year.cabinet_name}`} label="집행부 이름" current={year.cabinet_name} {...row}
