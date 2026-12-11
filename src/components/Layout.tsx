@@ -1,7 +1,9 @@
-import { useEffect, useState } from "react";
-import { NavLink, Outlet, useLocation, useMatch } from "react-router";
-import { Menu, LogOut } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Link, NavLink, Outlet, useLocation, useMatch } from "react-router";
+import { Bell, Menu, LogOut, User } from "lucide-react";
 import { LEDGER_CHANGED, myInbox, myRequestInbox } from "../lib/db/ledger";
+import { permissionLabel } from "../lib/ledgerFormat";
+import InboxPage from "../pages/InboxPage";
 import ReceiptsPage from "../pages/ReceiptsPage";
 import Toast from "./Toast";
 import { READ_ONLY_LABELS, type OrgContextValue } from "../types/org";
@@ -25,7 +27,7 @@ export default function Layout({
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const onReceipts = useMatch("/receipts") !== null; // router matching also accepts "/receipts/"
-  const { organizations, organization, years, year, readOnlyReason } = ctx;
+  const { organizations, organization, years, year, myRoles, readOnlyReason } = ctx;
   const yearId = year?.id;
   const { pathname } = useLocation();
   const [pending, setPending] = useState(0); // inbox badge: transactions + change requests, none on failure
@@ -46,97 +48,218 @@ export default function Layout({
       stale = true;
     };
   }, [yearId, pathname, writes]);
+  // One top-bar panel at a time: the notification drawer or my profile. Its button toggles it; a click elsewhere,
+  // Esc, or moving to another screen or year closes it.
+  const [panel, setPanel] = useState<"notifications" | "profile" | null>(null);
+  const toggle = (p: "notifications" | "profile") => setPanel((cur) => (cur === p ? null : p));
+  const drawer = useRef<HTMLElement>(null);
+  const bell = useRef<HTMLButtonElement>(null);
+  const profile = useRef<HTMLDivElement>(null); // the profile button and its popover
+  useEffect(() => setPanel(null), [pathname, yearId]);
+  useEffect(() => {
+    if (!panel) return;
+    const away = (e: PointerEvent) => {
+      const t = e.target as Node;
+      if (![drawer, bell, profile].some((r) => r.current?.contains(t))) setPanel(null);
+    };
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && setPanel(null);
+    document.addEventListener("pointerdown", away);
+    document.addEventListener("keydown", esc);
+    return () => {
+      document.removeEventListener("pointerdown", away);
+      document.removeEventListener("keydown", esc);
+    };
+  }, [panel]);
+  const drawerOpen = panel === "notifications";
+  // The drawer stays mounted so it can slide out with its content; the list mounts on the first open and reloads on
+  // each later open (and after a ledger write)
+  const [opens, setOpens] = useState(0);
+  useEffect(() => {
+    if (drawerOpen) setOpens((n) => n + 1);
+  }, [drawerOpen]);
   const selectCls = "mt-1 w-full rounded border border-slate-300 px-2 py-1 text-sm";
 
   return (
-    <div className="min-h-screen md:flex">
-      <div className="flex items-center justify-between border-b border-slate-200 bg-white px-4 py-3 md:hidden">
-        <span className="font-semibold text-slate-900">CampusFlow</span>
-        <button
-          aria-expanded={menuOpen}
-          aria-controls="sidebar"
-          onClick={() => setMenuOpen((v) => !v)}
-          className="flex items-center gap-1 rounded-md px-2 py-1 text-sm hover:bg-slate-100"
+    <div className="min-h-screen">
+      <header className="sticky top-0 z-30 flex h-14 items-center justify-between gap-2 border-b border-slate-200 bg-white px-4">
+        <div className="flex items-center gap-2">
+          <button
+            aria-expanded={menuOpen}
+            aria-controls="sidebar"
+            onClick={() => setMenuOpen((v) => !v)}
+            className="flex items-center gap-1 rounded-md px-2 py-1 text-sm hover:bg-slate-100 md:hidden"
+          >
+            <Menu className="h-4 w-4" aria-hidden /> 메뉴
+          </button>
+          <h1 className="text-lg font-semibold text-slate-900">
+            <Link
+              to="/"
+              onClick={() => {
+                setMenuOpen(false);
+                setPanel(null);
+              }}
+              className="rounded-md px-1 transition-colors hover:text-slate-600"
+            >
+              CampusFlow
+            </Link>
+          </h1>
+        </div>
+        <div className="flex min-w-0 items-center gap-2">
+          {/* My offices in the selected year (each, if concurrent); none: only the read-only badge says what I may do */}
+          {myRoles.length > 0 && (
+            <span className="truncate text-sm text-slate-600">나의 역할 : {myRoles.map((r) => r.name).join(" · ")}</span>
+          )}
+          {readOnlyReason && (
+            <span className="shrink-0 rounded bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-800">
+              읽기 전용 · {READ_ONLY_LABELS[readOnlyReason]}
+            </span>
+          )}
+          {/* Today the work waiting for me; the notification list of step 4 joins the same drawer */}
+          <button
+            ref={bell}
+            type="button"
+            aria-label={pending > 0 ? `알림 ${pending}건` : "알림"}
+            aria-expanded={drawerOpen}
+            aria-controls="notifications"
+            onClick={() => toggle("notifications")}
+            className={`relative shrink-0 rounded-md p-2 text-slate-600 hover:bg-slate-100 ${drawerOpen ? "bg-slate-100" : ""}`}
+          >
+            <Bell className="h-5 w-5" aria-hidden />
+            {pending > 0 && (
+              <span className="absolute -right-0.5 -top-0.5 rounded-full bg-red-600 px-1.5 text-xs text-white">{pending}</span>
+            )}
+          </button>
+          <div ref={profile} className="relative shrink-0">
+            <button
+              type="button"
+              aria-label="내 정보"
+              aria-expanded={panel === "profile"}
+              aria-controls="profile"
+              onClick={() => toggle("profile")}
+              className={`rounded-md p-2 text-slate-600 hover:bg-slate-100 ${panel === "profile" ? "bg-slate-100" : ""}`}
+            >
+              <User className="h-5 w-5" aria-hidden />
+            </button>
+            {/* My account and what I may do; organization and year settings stay on /settings */}
+            {panel === "profile" && (
+              <div
+                id="profile"
+                role="dialog"
+                aria-label="내 정보"
+                className="absolute right-0 top-full z-40 mt-2 w-72 space-y-3 rounded-lg border border-slate-200 bg-white p-4 text-sm shadow-lg"
+              >
+                <p className="break-all font-medium text-slate-900">{email}</p>
+                <dl className="grid grid-cols-[4.5rem_1fr] gap-y-1">
+                  <dt className="text-slate-500">학과</dt>
+                  <dd>{organization?.name}</dd>
+                  <dt className="text-slate-500">회계연도</dt>
+                  <dd>{year && `${year.year}년도${year.cabinet_name && ` · ${year.cabinet_name}`}`}</dd>
+                  <dt className="text-slate-500">내 역할</dt>
+                  <dd>
+                    {myRoles.length === 0 ? (
+                      "열람 전용"
+                    ) : (
+                      <ul>
+                        {myRoles.map((r) => (
+                          <li key={r.id}>
+                            {r.name} <span className="text-slate-500">({permissionLabel(r)})</span>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                  </dd>
+                </dl>
+                <button
+                  type="button"
+                  onClick={onSignOut}
+                  className="flex w-full items-center justify-center gap-1 rounded-md border border-slate-200 px-2 py-1.5 text-slate-600 transition hover:bg-rose-50 hover:text-rose-600 hover:shadow-[0_0_12px_rgba(244,63,94,0.25)]"
+                >
+                  <LogOut className="h-4 w-4" aria-hidden /> 로그아웃
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+      </header>
+      <div className="md:flex">
+        <aside
+          id="sidebar"
+          className={`${menuOpen ? "block" : "hidden"} w-full space-y-4 border-r border-slate-200 bg-white p-4 md:block md:w-64 md:shrink-0`}
         >
-          <Menu className="h-4 w-4" aria-hidden /> 메뉴
-        </button>
-      </div>
-      <aside
-        id="sidebar"
-        className={`${menuOpen ? "block" : "hidden"} w-full space-y-4 border-r border-slate-200 bg-white p-4 md:block md:w-64 md:shrink-0`}
-      >
-        <h1 className="hidden text-lg font-semibold text-slate-900 md:block">CampusFlow</h1>
-        {organizations.length > 1 ? (
+          {organizations.length > 1 ? (
+            <label className="block text-xs text-slate-500">
+              학과
+              <select
+                value={organization?.id ?? ""}
+                onChange={(e) => ctx.selectOrganization(Number(e.target.value))}
+                className={selectCls}
+              >
+                {organizations.map((o) => (
+                  <option key={o.id} value={o.id}>
+                    {o.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+          ) : (
+            <p className="text-sm font-medium text-slate-900">{organization?.name}</p>
+          )}
           <label className="block text-xs text-slate-500">
-            학과
+            회계연도
             <select
-              value={organization?.id ?? ""}
-              onChange={(e) => ctx.selectOrganization(Number(e.target.value))}
+              value={year?.id ?? ""}
+              onChange={(e) => ctx.selectYear(Number(e.target.value))}
               className={selectCls}
             >
-              {organizations.map((o) => (
-                <option key={o.id} value={o.id}>
-                  {o.name}
+              {years.map((y) => (
+                <option key={y.id} value={y.id}>
+                  {y.year}년도{y.cabinet_name && ` · ${y.cabinet_name}`}
                 </option>
               ))}
             </select>
           </label>
-        ) : (
-          <p className="text-sm font-medium text-slate-900">{organization?.name}</p>
-        )}
-        <label className="block text-xs text-slate-500">
-          회계연도
-          <select
-            value={year?.id ?? ""}
-            onChange={(e) => ctx.selectYear(Number(e.target.value))}
-            className={selectCls}
-          >
-            {years.map((y) => (
-              <option key={y.id} value={y.id}>
-                {y.year}년도{y.cabinet_name && ` · ${y.cabinet_name}`}
-              </option>
+          <nav className="flex flex-col gap-1">
+            {NAV.map(({ to, label, end }) => (
+              <NavLink
+                key={to}
+                to={to}
+                end={end}
+                onClick={() => setMenuOpen(false)}
+                className={({ isActive }) =>
+                  `rounded-md px-3 py-1.5 text-sm font-medium ${
+                    isActive ? "bg-slate-900 text-white" : "text-slate-600 hover:bg-slate-100"
+                  }`
+                }
+              >
+                {label}
+                {to === "/inbox" && pending > 0 && (
+                  <span className="ml-2 rounded-full bg-red-600 px-1.5 text-xs text-white">{pending}</span>
+                )}
+              </NavLink>
             ))}
-          </select>
-        </label>
-        {readOnlyReason && (
-          <span className="inline-block rounded bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-800">
-            읽기 전용 · {READ_ONLY_LABELS[readOnlyReason]}
-          </span>
-        )}
-        <nav className="flex flex-col gap-1">
-          {NAV.map(({ to, label, end }) => (
-            <NavLink
-              key={to}
-              to={to}
-              end={end}
-              onClick={() => setMenuOpen(false)}
-              className={({ isActive }) =>
-                `rounded-md px-3 py-1.5 text-sm font-medium ${
-                  isActive ? "bg-slate-900 text-white" : "text-slate-600 hover:bg-slate-100"
-                }`
-              }
-            >
-              {label}
-              {to === "/inbox" && pending > 0 && (
-                <span className="ml-2 rounded-full bg-red-600 px-1.5 text-xs text-white">{pending}</span>
-              )}
-            </NavLink>
-          ))}
-        </nav>
-        <div className="space-y-1 border-t border-slate-100 pt-3 text-sm text-slate-600">
-          <p className="break-all">{email}</p>
-          <button onClick={onSignOut} className="flex items-center gap-1 rounded-md px-2 py-1 hover:bg-slate-100">
-            <LogOut className="h-4 w-4" aria-hidden /> 로그아웃
-          </button>
-        </div>
+          </nav>
+        </aside>
+        <main className="min-w-0 flex-1 px-4 py-6">
+          <Outlet />
+          {/* Always mounted so the upload queue and open editors survive visits to other menus */}
+          <div hidden={!onReceipts}>
+            <ReceiptsPage visible={onReceipts} />
+          </div>
+        </main>
+      </div>
+      <aside
+        ref={drawer}
+        id="notifications"
+        aria-label="알림"
+        aria-hidden={!drawerOpen}
+        inert={!drawerOpen}
+        onClick={(e) => (e.target as Element).closest("a") && setPanel(null)} // also when the link is this very page
+        className={`fixed bottom-0 right-0 top-14 z-20 w-96 max-w-full overflow-y-auto border-l border-slate-200 bg-white p-4 transition-transform duration-200 ease-out ${
+          drawerOpen ? "translate-x-0 shadow-lg" : "pointer-events-none translate-x-full"
+        }`}
+      >
+        {opens > 0 && <InboxPage key={`${opens}:${writes}`} ctx={ctx} />}
       </aside>
-      <main className="min-w-0 flex-1 px-4 py-6">
-        <Outlet />
-        {/* Always mounted so the upload queue and open editors survive visits to other menus */}
-        <div hidden={!onReceipts}>
-          <ReceiptsPage visible={onReceipts} />
-        </div>
-      </main>
       <Toast />
     </div>
   );

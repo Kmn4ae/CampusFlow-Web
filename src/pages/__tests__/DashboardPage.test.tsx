@@ -1,14 +1,16 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { listLedgerEntries, myInbox, myRequestInbox } from "../../lib/db/ledger";
-import type { ChangeRequest, Transaction } from "../../types/ledger";
+import { listCategories, listLedgerEntries, myInbox, myRequestInbox } from "../../lib/db/ledger";
+import type { Category, ChangeRequest, Transaction } from "../../types/ledger";
 import { makeCtx } from "../../test/orgFixtures";
 import DashboardPage from "../DashboardPage";
 
 vi.mock("../../lib/db/ledger");
 
-const tx = (id: number, kind: Transaction["kind"], amount: number) => ({ id, kind, amount }) as Transaction;
+const tx = (id: number, kind: Transaction["kind"], amount: number, more: Partial<Transaction> = {}) =>
+  ({ id, kind, amount, occurred_on: "2026-03-01", category_id: null, summary: "", ...more }) as Transaction;
 const renderDash = (ctx = makeCtx()) =>
   render(
     <MemoryRouter>
@@ -20,6 +22,10 @@ beforeEach(() => {
   vi.mocked(listLedgerEntries).mockReset().mockResolvedValue([]);
   vi.mocked(myInbox).mockReset().mockResolvedValue([]);
   vi.mocked(myRequestInbox).mockReset().mockResolvedValue([]);
+  vi.mocked(listCategories).mockReset().mockResolvedValue([
+    { id: 1, name: "학생회비" } as Category,
+    { id: 2, name: "식비" } as Category,
+  ]);
 });
 
 describe("DashboardPage", () => {
@@ -48,18 +54,69 @@ describe("DashboardPage", () => {
     expect(screen.queryByRole("link", { name: /승인함/ })).toBeNull();
   });
 
-  it("조직·연도·기간·상태·내 역할을 보여준다", () => {
+  it("조직·연도·기간·상태를 보여주고 내 역할은 톱 바로 옮겨 여기엔 없다", () => {
     renderDash();
     expect(screen.getByText("컴퓨터학과")).toBeInTheDocument();
     expect(screen.getByText("2026년도 · 도약")).toBeInTheDocument();
     expect(screen.getByText("2026-03-01 ~ 2027-02-28")).toBeInTheDocument();
     expect(screen.getByText("진행 중")).toBeInTheDocument();
-    expect(screen.getByText("확인")).toBeInTheDocument();
+    expect(screen.queryByText("내 역할")).toBeNull();
   });
 
-  it("역할이 없으면 안내하고 읽기 전용 사유를 배지로 보여준다", () => {
+  it("읽기 전용 사유를 상태 배지로 보여준다", () => {
     renderDash(makeCtx({ myRoles: [], readOnlyReason: "closed" }));
-    expect(screen.getByText(/이 연도에 맡은 역할이 없습니다/)).toBeInTheDocument();
     expect(screen.getByText("마감됨")).toBeInTheDocument();
+  });
+
+  it("카드를 누르면 그 상세 그래프가 열리고, 같은 카드를 다시 누르면 접힌다", async () => {
+    vi.mocked(listLedgerEntries).mockResolvedValue([
+      tx(1, "carryover", 1000, { summary: "첫 해 이월" }),
+      tx(2, "income", 500, { category_id: 1, occurred_on: "2026-04-02" }),
+      tx(3, "expense", 200, { category_id: 2, occurred_on: "2026-05-03" }),
+    ]);
+    const user = userEvent.setup();
+    renderDash();
+    const card = await screen.findByRole("button", { name: /수입/ });
+    expect(card).toHaveAttribute("aria-pressed", "false");
+    await user.click(card);
+    expect(card).toHaveAttribute("aria-pressed", "true");
+    const panel = screen.getByRole("region", { name: "상세 그래프" });
+    expect(within(panel).getByText("항목별 수입")).toBeInTheDocument();
+    expect(within(panel).getByText("학생회비")).toBeInTheDocument();
+    expect(within(panel).getByText("월별 수입")).toBeInTheDocument();
+    await user.click(card);
+    expect(screen.queryByRole("region", { name: "상세 그래프" })).toBeNull();
+  });
+
+  it("다른 카드를 누르면 그 카드의 그래프로 바뀌고, 데이터가 없으면 안내한다", async () => {
+    const user = userEvent.setup();
+    renderDash();
+    await user.click(await screen.findByRole("button", { name: /지출/ }));
+    expect(screen.getByText("승인된 지출이 없습니다.")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /현재 잔액/ }));
+    expect(screen.getByRole("button", { name: /지출/ })).toHaveAttribute("aria-pressed", "false");
+    expect(screen.getByText("승인된 거래가 없습니다.")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: /이월금/ }));
+    expect(screen.getByText("승인된 이월금이 없습니다.")).toBeInTheDocument();
+    expect(screen.getByText("자금 구성")).toBeInTheDocument();
+  });
+
+  it("현재 잔액 카드는 누적 잔액 선 그래프와 월별 요약을 보여준다", async () => {
+    vi.mocked(listLedgerEntries).mockResolvedValue([tx(1, "carryover", 1000), tx(2, "expense", 300, { occurred_on: "2026-04-10" })]);
+    const user = userEvent.setup();
+    renderDash();
+    await user.click(await screen.findByRole("button", { name: /현재 잔액/ }));
+    expect(screen.getByRole("img", { name: /월별 누적 잔액 추이, 2월 말 700원/ })).toBeInTheDocument();
+    const months = within(screen.getByRole("list", { name: "월별 금액" })).getAllByRole("listitem");
+    expect(months).toHaveLength(12); // every month of the year, 3월 … 2월
+    expect(within(screen.getByText("월별 누적 잔액").closest("figure")!).getByText("1,000원")).toBeInTheDocument(); // a gridline
+    await user.hover(months[1]);
+    const tip = screen.getByRole("tooltip");
+    expect(tip).toHaveTextContent("4월");
+    expect(tip).toHaveTextContent("지출 300원");
+    expect(tip).toHaveTextContent("월말 잔액 700원");
+    await user.unhover(months[1]);
+    expect(screen.queryByRole("tooltip")).toBeNull();
+    expect(screen.getByRole("table", { name: "월별 수입·지출 요약" })).toBeInTheDocument();
   });
 });
