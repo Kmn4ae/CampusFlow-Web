@@ -2,13 +2,28 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { listCategories, listEvents, loadTransactionDetail, saveDraft, submitTransaction } from "../../lib/db/ledger";
+import {
+  attachEvidence,
+  currentUserId,
+  fileSha256,
+  ledgerErrorMessage,
+  listCategories,
+  listEvents,
+  loadTransactionDetail,
+  saveDraft,
+  submitTransaction,
+  uploadEvidence,
+} from "../../lib/db/ledger";
+import { ocrReceipt } from "../../lib/api";
+import type { ReceiptOut } from "../../types/receipt";
 import { makeCtx, role, year } from "../../test/orgFixtures";
 import type { Category, LedgerEvent, Transaction } from "../../types/ledger";
 import { notify } from "../../components/Toast";
 import TransactionFormPage from "../TransactionFormPage";
 
 vi.mock("../../lib/db/ledger");
+vi.mock("../../lib/api", async (orig) => ({ ...(await orig<typeof import("../../lib/api")>()), ocrReceipt: vi.fn() }));
+vi.mock("../../components/EvidenceView", () => ({ default: ({ path }: { path: string }) => <p>증빙 보기 {path}</p> }));
 vi.mock("../../components/Toast");
 
 const cats: Category[] = [
@@ -19,6 +34,7 @@ const approved: Transaction = {
   summary: "간식", counterparty: "", memo: "", prior_year_correction: false, replaces_id: null, action: "record",
   status: "approved", author_id: "u1", rejected_reason: "", stage_entered_at: null, submitted_at: null, decided_at: null,
   created_at: "", updated_at: "", event_id: null,
+  evidence_path: "", evidence_hash: "", evidence_fingerprint: "", evidence_total: null, duplicate_suspect: false,
 };
 const ev = (id: number, name: string, hidden = false): LedgerEvent => ({ id, org_id: 1, fiscal_year_id: 2, name, hidden, created_at: "" });
 
@@ -52,9 +68,18 @@ beforeEach(() => {
   vi.mocked(saveDraft).mockResolvedValue(11);
   vi.mocked(submitTransaction).mockResolvedValue("confirming");
   vi.mocked(loadTransactionDetail).mockResolvedValue({
-    tx: approved, actions: [], signoffs: [], history: [], revisions: [], names: new Map(),
+    tx: approved, actions: [], signoffs: [], history: [], revisions: [], names: new Map(), isAuthor: false,
   });
+  vi.mocked(uploadEvidence).mockReset().mockResolvedValue("me/evidence/f.jpg");
+  vi.mocked(fileSha256).mockResolvedValue("hash1");
+  vi.mocked(currentUserId).mockResolvedValue("me");
+  vi.mocked(attachEvidence).mockReset().mockResolvedValue(false);
+  vi.mocked(ocrReceipt).mockReset().mockResolvedValue(ocr({}));
 });
+
+const ocr = (over: Partial<ReceiptOut>) =>
+  ({ total_amount: 12000, merchant_name: "편의점", transaction_date: "2026-05-03 12:30", receipt_fingerprint: "fp1", ...over }) as ReceiptOut;
+const photo = () => new File(["x"], "r.jpg", { type: "image/jpeg" });
 
 async function fill(user: ReturnType<typeof userEvent.setup>, amount: string) {
   await screen.findByLabelText("금액");
@@ -76,7 +101,7 @@ describe("TransactionFormPage", () => {
 
   it("선택 연도가 아닌 거래는 폼을 열지 않는다", async () => {
     vi.mocked(loadTransactionDetail).mockResolvedValue({
-      tx: { ...approved, fiscal_year_id: 1 }, actions: [], signoffs: [], history: [], revisions: [], names: new Map(),
+      tx: { ...approved, fiscal_year_id: 1 }, actions: [], signoffs: [], history: [], revisions: [], names: new Map(), isAuthor: false,
     });
     renderPage(makeCtx(), "/ledger/new?replaces=7");
     expect(await screen.findByRole("alert")).toHaveTextContent("선택한 회계연도의 거래가 아닙니다");
@@ -148,7 +173,7 @@ describe("TransactionFormPage", () => {
   it("수정본은 원본의 행사를 유지하고 숨긴 행사도 지금 값이면 보인다", async () => {
     const user = userEvent.setup();
     vi.mocked(loadTransactionDetail).mockResolvedValue({
-      tx: { ...approved, event_id: 6 }, actions: [], signoffs: [], history: [], revisions: [], names: new Map(),
+      tx: { ...approved, event_id: 6 }, actions: [], signoffs: [], history: [], revisions: [], names: new Map(), isAuthor: false,
     });
     renderPage(makeCtx(), "/ledger/new?replaces=7");
     expect(await screen.findByLabelText("행사")).toHaveValue("6");
@@ -160,7 +185,7 @@ describe("TransactionFormPage", () => {
     const user = userEvent.setup();
     vi.mocked(listCategories).mockResolvedValue([...cats, { ...cats[0], id: 3, name: "옛 항목", hidden: true }]);
     vi.mocked(loadTransactionDetail).mockResolvedValue({
-      tx: { ...approved, event_id: 6, category_id: 3 }, actions: [], signoffs: [], history: [], revisions: [], names: new Map(),
+      tx: { ...approved, event_id: 6, category_id: 3 }, actions: [], signoffs: [], history: [], revisions: [], names: new Map(), isAuthor: false,
     });
     renderPage(makeCtx(), "/ledger/new?replaces=7");
     const event = await screen.findByLabelText("행사");
@@ -234,5 +259,163 @@ describe("TransactionFormPage", () => {
   it("수정 화면은 edit 권한이 없으면 막는다", async () => {
     renderPage(makeCtx(), "/ledger/7/edit");
     expect(await screen.findByRole("alert")).toHaveTextContent("수정할 수 없는 거래입니다.");
+  });
+
+  it("증빙 OCR은 빈 금액·지급처와 손대지 않은 날짜만 채운다", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByLabelText("금액");
+    await user.type(screen.getByLabelText("지급처"), "직접 쓴 곳");
+    await user.upload(screen.getByLabelText(/증빙/), photo());
+    expect(await screen.findByDisplayValue("12000")).toBeInTheDocument();
+    expect(screen.getByLabelText("지급처")).toHaveValue("직접 쓴 곳");
+    expect(screen.getByLabelText("날짜")).toHaveValue("2026-05-03");
+  });
+
+  it("OCR 날짜가 연도 범위 밖이거나 형식이 다르면 날짜를 두고, 합계가 없으면 안내만 한다", async () => {
+    vi.mocked(ocrReceipt).mockResolvedValue(ocr({ transaction_date: "2025-01-02" }));
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByLabelText("금액");
+    await user.upload(screen.getByLabelText(/증빙/), photo());
+    expect(await screen.findByDisplayValue("12000")).toBeInTheDocument();
+    expect(screen.getByLabelText("날짜")).toHaveValue("2026-06-15");
+    vi.mocked(ocrReceipt).mockResolvedValue(ocr({ total_amount: null }));
+    await user.upload(screen.getByLabelText(/증빙/), photo());
+    expect(await screen.findByText("합계를 읽지 못했습니다. 금액을 직접 입력해 주세요.")).toBeInTheDocument();
+    vi.mocked(ocrReceipt).mockRejectedValue(new Error("down"));
+    await user.upload(screen.getByLabelText(/증빙/), photo());
+    expect(await screen.findByText("합계를 읽지 못했습니다. 금액을 직접 입력해 주세요.")).toBeInTheDocument();
+  });
+
+  it("저장 순서: saveDraft → 업로드 → attachEvidence → 제출, 금액이 다르면 경고만", async () => {
+    const order: string[] = [];
+    vi.mocked(saveDraft).mockImplementation(async () => (order.push("save"), 11));
+    vi.mocked(uploadEvidence).mockImplementation(async () => (order.push("upload"), "me/evidence/f.jpg"));
+    vi.mocked(attachEvidence).mockImplementation(async () => (order.push("attach"), false));
+    vi.mocked(submitTransaction).mockImplementation(async () => (order.push("submit"), "confirming"));
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByLabelText("금액");
+    await user.upload(screen.getByLabelText(/증빙/), photo());
+    await screen.findByDisplayValue("12000");
+    await user.selectOptions(screen.getByLabelText("항목"), "2");
+    await user.type(screen.getByLabelText("적요"), "회의 간식");
+    await user.clear(screen.getByLabelText("금액"));
+    await user.type(screen.getByLabelText("금액"), "11000");
+    expect(screen.getByText(/영수증 합계 12,000원과 금액이 다릅니다/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "저장 후 제출" }));
+    expect(await screen.findByText("상세 화면")).toBeInTheDocument();
+    expect(order).toEqual(["save", "upload", "attach", "submit"]);
+    expect(attachEvidence).toHaveBeenCalledWith(11, { path: "me/evidence/f.jpg", hash: "hash1", fingerprint: "fp1", total: 12000 });
+    expect(uploadEvidence).toHaveBeenCalledWith(expect.any(File), "me"); // the account read when the save started
+  });
+
+  it("중복 경고를 취소하면 제출하지 않고, 다시 저장하면 올린 파일을 재사용해 허용으로 붙인다", async () => {
+    vi.mocked(attachEvidence).mockRejectedValueOnce(new Error("이미 장부에 같은 증빙이 있습니다"));
+    const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(false);
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByLabelText("금액");
+    await user.upload(screen.getByLabelText(/증빙/), photo());
+    await screen.findByDisplayValue("12000");
+    await user.selectOptions(screen.getByLabelText("항목"), "2");
+    await user.type(screen.getByLabelText("적요"), "회의 간식");
+    await user.click(screen.getByRole("button", { name: "저장 후 제출" }));
+    expect(await screen.findByText(/증빙은 붙이지 않았습니다/)).toBeInTheDocument();
+    expect(submitTransaction).not.toHaveBeenCalled();
+
+    vi.mocked(attachEvidence).mockRejectedValueOnce(new Error("이미 장부에 같은 증빙이 있습니다"));
+    confirm.mockReturnValueOnce(true);
+    await user.click(screen.getByRole("button", { name: "저장 후 제출" }));
+    expect(await screen.findByText("상세 화면")).toBeInTheDocument();
+    expect(uploadEvidence).toHaveBeenCalledTimes(1);
+    expect(saveDraft).toHaveBeenLastCalledWith(expect.objectContaining({ id: 11 })); // same draft, not a second one
+    expect(attachEvidence).toHaveBeenLastCalledWith(11, expect.objectContaining({ path: "me/evidence/f.jpg" }), true);
+    expect(submitTransaction).toHaveBeenCalledWith(11);
+    confirm.mockRestore();
+  });
+
+  it("수정본은 원본 증빙을 이어받고, 떼면 붙이지 않는다", async () => {
+    vi.mocked(loadTransactionDetail).mockResolvedValue({
+      tx: { ...approved, evidence_path: "u1/evidence/o.jpg", evidence_total: 3000 }, actions: [], signoffs: [], history: [],
+      revisions: [], names: new Map(), isAuthor: false,
+    });
+    const user = userEvent.setup();
+    renderPage(makeCtx(), "/ledger/new?replaces=7");
+    expect(await screen.findByText("증빙 보기 u1/evidence/o.jpg")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "임시저장" }));
+    await screen.findByText("상세 화면");
+    expect(attachEvidence).toHaveBeenCalledWith(11, { path: "u1/evidence/o.jpg", hash: "", fingerprint: "", total: null });
+  });
+
+  it("수정 화면에서 증빙을 떼면 빈 경로로 붙이고, 그대로 두면 다시 붙이지 않는다", async () => {
+    const own = { ...approved, status: "draft" as const, evidence_path: "me/evidence/a.jpg" };
+    vi.mocked(loadTransactionDetail).mockResolvedValue({
+      tx: own, actions: ["edit"], signoffs: [], history: [], revisions: [], names: new Map(), isAuthor: true,
+    });
+    const user = userEvent.setup();
+    renderPage(makeCtx(), "/ledger/7/edit");
+    await screen.findByText("증빙 보기 me/evidence/a.jpg");
+    await user.click(screen.getByRole("button", { name: "임시저장" }));
+    await screen.findByText("상세 화면");
+    expect(attachEvidence).not.toHaveBeenCalled();
+  });
+
+  it("증빙 떼기는 저장된 증빙을 빈 경로로 뗀다", async () => {
+    const own = { ...approved, status: "draft" as const, evidence_path: "me/evidence/a.jpg" };
+    vi.mocked(loadTransactionDetail).mockResolvedValue({
+      tx: own, actions: ["edit"], signoffs: [], history: [], revisions: [], names: new Map(), isAuthor: true,
+    });
+    vi.mocked(saveDraft).mockResolvedValue(7); // editing returns the row's own id
+    const user = userEvent.setup();
+    renderPage(makeCtx(), "/ledger/7/edit");
+    await user.click(await screen.findByRole("button", { name: "증빙 떼기" }));
+    await user.click(screen.getByRole("button", { name: "임시저장" }));
+    await screen.findByText("상세 화면");
+    expect(attachEvidence).toHaveBeenCalledWith(7, null);
+  });
+
+  it("'하나 더'는 종류·항목·행사만 채운다", async () => {
+    vi.mocked(loadTransactionDetail).mockResolvedValue({
+      tx: { ...approved, event_id: 5, evidence_path: "u1/evidence/o.jpg" }, actions: [], signoffs: [], history: [],
+      revisions: [], names: new Map(), isAuthor: false,
+    });
+    renderPage(makeCtx(), "/ledger/new?like=7");
+    expect(await screen.findByLabelText("항목")).toHaveValue("2");
+    expect(screen.getByLabelText("행사")).toHaveValue("5");
+    expect(screen.getByLabelText("금액")).toHaveValue("");
+    expect(screen.getByLabelText("적요")).toHaveValue("");
+    expect(screen.getByRole("heading")).toHaveTextContent("거래 작성");
+    expect(screen.queryByText(/증빙 보기/)).toBeNull();
+  });
+
+  it("'하나 더'는 숨긴 항목·행사를 채우지 않는다", async () => {
+    vi.mocked(listCategories).mockResolvedValue([{ ...cats[0], hidden: true }]);
+    vi.mocked(loadTransactionDetail).mockResolvedValue({
+      tx: { ...approved, event_id: 6 }, actions: [], signoffs: [], history: [], revisions: [], names: new Map(), isAuthor: false,
+    });
+    renderPage(makeCtx(), "/ledger/new?like=7");
+    expect(await screen.findByLabelText("항목")).toHaveValue("");
+    expect(screen.queryByLabelText("행사")).toBeNull(); // folded behind '+ 행사 연결' with nothing picked
+    expect(screen.getByRole("button", { name: "+ 행사 연결" })).toBeInTheDocument();
+  });
+
+  it("답을 못 받은 첨부 뒤에 증빙을 떼고 다시 저장하면 떼기를 보낸다", async () => {
+    vi.mocked(attachEvidence).mockRejectedValueOnce(new Error("요청을 처리하지 못했습니다. 잠시 후 다시 시도해 주세요."));
+    vi.mocked(ledgerErrorMessage).mockImplementation((e) => e?.message ?? "");
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByLabelText("금액");
+    await user.upload(screen.getByLabelText(/증빙/), photo());
+    await screen.findByDisplayValue("12000");
+    await user.selectOptions(screen.getByLabelText("항목"), "2");
+    await user.type(screen.getByLabelText("적요"), "회의 간식");
+    await user.click(screen.getByRole("button", { name: "임시저장" }));
+    expect(await screen.findByText("요청을 처리하지 못했습니다. 잠시 후 다시 시도해 주세요.")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "증빙 떼기" }));
+    await user.click(screen.getByRole("button", { name: "임시저장" }));
+    await screen.findByText("상세 화면");
+    expect(attachEvidence).toHaveBeenLastCalledWith(11, null);
   });
 });

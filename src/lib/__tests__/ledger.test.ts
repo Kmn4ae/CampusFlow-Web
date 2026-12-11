@@ -1,6 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   LEDGER_CHANGED,
+  attachEvidence,
+  clearDuplicate,
+  uploadEvidence,
   reorderCategories,
   ledgerErrorMessage,
   listRequests,
@@ -16,7 +19,15 @@ import {
 } from "../db/ledger";
 import { supabase } from "../supabase";
 
-vi.mock("../supabase", () => ({ supabase: { from: vi.fn(), rpc: vi.fn() } }));
+const storageBucket = { upload: vi.fn(), createSignedUrl: vi.fn() };
+vi.mock("../supabase", () => ({
+  supabase: {
+    from: vi.fn(),
+    rpc: vi.fn(),
+    auth: { getSession: vi.fn() },
+    storage: { from: vi.fn(() => storageBucket) },
+  },
+}));
 
 // Thenable query builder; a result is looked up as "table:firstEqColumn", then "table".
 type Result = { data: unknown; error: unknown; all?: unknown[] }; // all: served page by page through range()
@@ -50,6 +61,7 @@ beforeEach(() => {
   }) as never);
   vi.mocked(supabase.rpc).mockImplementation(((fn: string) =>
     Promise.resolve(rpcResults[fn] ?? { data: null, error: null })) as never);
+  vi.mocked(supabase.auth.getSession).mockResolvedValue({ data: { session: { user: { id: "a" } } }, error: null } as never);
 });
 
 describe("ledgerErrorMessage", () => {
@@ -155,6 +167,7 @@ describe("reads", () => {
     expect(d?.actions).toEqual(["confirm", "reject"]);
     expect(d?.revisions).toEqual([{ id: 9 }]);
     expect(d?.names.get("b")).toBe("나");
+    expect(d?.isAuthor).toBe(true); // the session user "a" wrote it
     const profiles = calls.find((c) => c.table === "profiles")!;
     expect(profiles.ops).toContainEqual(["in", ["user_id", ["a", "b"]]]);
     expect(calls.every((c) => c.ops.every(([op, args]) => op !== "select" || args[0] === "*"))).toBe(true);
@@ -179,5 +192,42 @@ describe("reads", () => {
     const counts = await loadWarningCounts([1, 2, 3]);
     expect([...counts]).toEqual([[1, 2], [3, 1]]);
     expect(await loadWarningCounts([])).toEqual(new Map());
+  });
+});
+
+describe("evidence", () => {
+  it("uploads into the caller's evidence folder without overwriting", async () => {
+    storageBucket.upload.mockResolvedValue({ data: {}, error: null });
+    const path = await uploadEvidence(new File(["x"], "Receipt.JPG"), "a");
+    expect(path).toMatch(/^a\/evidence\/[0-9a-f-]{36}\.jpg$/);
+    expect(supabase.storage.from).toHaveBeenCalledWith("receipt-images");
+    expect(storageBucket.upload).toHaveBeenCalledWith(path, expect.any(File), { contentType: "image/jpeg", upsert: false });
+  });
+
+  it("reports a failed upload in Korean", async () => {
+    storageBucket.upload.mockResolvedValue({ data: null, error: { message: "mime type not supported" } });
+    await expect(uploadEvidence(new File(["x"], "a.pdf"), "a")).rejects.toThrow("증빙 파일을 올리지 못했습니다");
+  });
+
+  it("refuses to upload when another account signed in after the save started", async () => {
+    storageBucket.upload.mockReset().mockResolvedValue({ data: {}, error: null });
+    await expect(uploadEvidence(new File(["x"], "a.jpg"), "someone-else")).rejects.toThrow("계정이 바뀌었습니다");
+    expect(storageBucket.upload).not.toHaveBeenCalled();
+  });
+
+  it("attaches, detaches with an empty path, and clears with the raw updated_at", async () => {
+    rpcResults.attach_evidence = { data: true, error: null };
+    await expect(attachEvidence(7, { path: "a/evidence/x.jpg", hash: "h", fingerprint: "f", total: 3000 }, true)).resolves.toBe(true);
+    expect(supabase.rpc).toHaveBeenLastCalledWith("attach_evidence", {
+      p_id: 7, p_path: "a/evidence/x.jpg", p_hash: "h", p_fingerprint: "f", p_total: 3000, p_allow_duplicate: true,
+    });
+    await attachEvidence(7, null);
+    expect(supabase.rpc).toHaveBeenLastCalledWith("attach_evidence", {
+      p_id: 7, p_path: "", p_hash: "", p_fingerprint: "", p_total: null, p_allow_duplicate: false,
+    });
+    await clearDuplicate({ id: 7, updated_at: "2026-04-02T03:04:05.123456+00:00" });
+    expect(supabase.rpc).toHaveBeenLastCalledWith("clear_duplicate", {
+      p_id: 7, p_expected_updated_at: "2026-04-02T03:04:05.123456+00:00",
+    });
   });
 });

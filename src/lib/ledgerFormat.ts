@@ -108,6 +108,8 @@ const FIELD_LABELS: Record<string, string> = {
   prior_year_correction: "전년도 정정",
   status: "상태",
   rejected_reason: "반려 사유",
+  evidence_path: "증빙",
+  duplicate_suspect: "중복 의심",
 };
 
 function show(field: string, value: unknown, categoryNames: Map<number, string>, eventNames: Map<number, string>): string {
@@ -125,6 +127,10 @@ function show(field: string, value: unknown, categoryNames: Map<number, string>,
       return eventNames.get(Number(value)) ?? `#${value}`;
     case "prior_year_correction":
       return value ? "예" : "아니오";
+    case "evidence_path":
+      return String(value).split("/").pop() ?? ""; // the file name tells two attached files apart
+    case "duplicate_suspect":
+      return value ? "예" : ""; // only being marked and cleared are worth a line
     default:
       return String(value);
   }

@@ -1,4 +1,5 @@
-// 1:1 with CampusFlow-Engine supabase/migrations/20261212_ledger_approval.sql and 20261213_change_requests.sql.
+// 1:1 with CampusFlow-Engine supabase/migrations/20261212_ledger_approval.sql, 20261213_change_requests.sql
+// and 20261215_evidence.sql.
 // snake_case = DB columns.
 // timestamptz columns stay the raw strings PostgREST returns: sign/reject must send updated_at back unchanged.
 
@@ -59,6 +60,20 @@ export interface Transaction {
   created_at: string;
   updated_at: string; // raw string; pass unchanged as p_expected_updated_at
   event_id: number | null; // optional event of the same year
+  // One evidence file (receipt photo, transfer slip, PDF) in Storage receipt-images: '' = none
+  evidence_path: string; // <uid>/evidence/<uuid>.<ext>
+  evidence_hash: string; // SHA-256 of the file
+  evidence_fingerprint: string; // OCR fingerprint, '' when the receipt was not fully read
+  evidence_total: number | null; // OCR total, for the amount mismatch warning
+  duplicate_suspect: boolean; // attached despite a duplicate warning: blocks the final approval until the author clears it
+}
+
+/** What attach_evidence takes for a new file; an inherited original's values are copied by the DB instead. */
+export interface EvidenceInput {
+  path: string;
+  hash: string;
+  fingerprint: string;
+  total: number | null;
 }
 
 /** Events belong to one fiscal year (2026 MT and 2027 MT are separate rows). */
@@ -155,6 +170,7 @@ export interface TransactionDetail {
   history: AuditLogEntry[]; // audit_log of this row, oldest first
   revisions: Transaction[]; // visible rows whose replaces_id is this row, newest first
   names: Map<string, string>; // user_id → profiles.full_name for author, signers and actors
+  isAuthor: boolean; // the signed-in user wrote this row (only the author may clear 중복 의심)
 }
 
 /** Sums of ledger_entries (approved record rows only). balance = carryover + income - expense. */

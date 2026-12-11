@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import {
   cancelTransaction,
+  clearDuplicate,
   ledgerErrorMessage,
   listCategories,
   listEvents,
@@ -22,6 +23,7 @@ import {
   isBlankReason,
 } from "../lib/ledgerFormat";
 import { notify } from "../components/Toast";
+import EvidenceView from "../components/EvidenceView";
 import type { Category, LedgerEvent, TransactionAction, TransactionDetail } from "../types/ledger";
 import type { OrgContextValue } from "../types/org";
 
@@ -108,7 +110,22 @@ export default function TransactionDetailPage({ ctx }: { ctx: OrgContextValue })
     setBusy(false);
   }
 
+  async function clear() {
+    setBusy(true);
+    setActionError(null);
+    try {
+      await clearDuplicate(tx);
+      notify("중복 의심을 해제했습니다.");
+      setTick((t) => t + 1);
+    } catch (e) {
+      setActionError(ledgerErrorMessage(e as Error));
+    }
+    setBusy(false);
+  }
+
   const needsReason = actions.includes("reject") || actions.includes("void");
+  const canClear =
+    detail.isAuthor && !ctx.readOnlyReason && ["draft", "confirming", "approving", "rejected"].includes(tx.status);
   const rows: [string, string][] = [
     ["종류", KIND_LABELS[tx.kind]],
     ["항목", tx.category_id == null ? "" : (catNames.get(tx.category_id) ?? "")],
@@ -144,6 +161,29 @@ export default function TransactionDetailPage({ ctx }: { ctx: OrgContextValue })
         ))}
       </dl>
       {tx.rejected_reason && <p className="text-sm text-red-600">반려 사유: {tx.rejected_reason}</p>}
+      {tx.duplicate_suspect && (
+        <div role="alert" className="max-w-lg space-y-1 rounded border border-red-200 bg-red-50 p-3 text-sm text-red-800">
+          <p className="font-medium">중복 의심: 장부에 같은 증빙이 이미 있습니다.</p>
+          <p>작성자가 중복 의심을 해제해야 최종 승인할 수 있습니다.</p>
+          {canClear && (
+            <label className="flex items-center gap-2">
+              <input type="checkbox" checked={false} disabled={busy} onChange={() => void clear()} />
+              중복이 아님을 확인합니다
+            </label>
+          )}
+        </div>
+      )}
+      {tx.evidence_path && (
+        <section className="space-y-1">
+          <h3 className="font-medium text-slate-900">증빙</h3>
+          <EvidenceView path={tx.evidence_path} />
+        </section>
+      )}
+      {tx.evidence_total != null && tx.evidence_total !== tx.amount && (
+        <p role="status" className="text-sm text-amber-700">
+          영수증 합계 {formatWon(tx.evidence_total)}과 거래 금액 {formatWon(tx.amount)}이 다릅니다.
+        </p>
+      )}
       {(tx.replaces_id != null || revisions.length > 0) && (
         <p className="space-x-3 text-sm">
           {tx.replaces_id != null && (
@@ -164,6 +204,15 @@ export default function TransactionDetailPage({ ctx }: { ctx: OrgContextValue })
       )}
       {actionError && <p role="alert" className="text-sm text-red-600">{actionError}</p>}
       <div className="flex flex-wrap gap-2">
+        {!ctx.readOnlyReason && tx.kind !== "carryover" && tx.action === "record" && (
+          <button
+            type="button"
+            onClick={() => navigate(`/ledger/new?like=${tx.id}`)}
+            className="rounded border border-slate-300 px-3 py-1.5 text-sm"
+          >
+            같은 항목·행사로 하나 더
+          </button>
+        )}
         {actions.map((a) => (
           <button
             key={a}

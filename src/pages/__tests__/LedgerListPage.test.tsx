@@ -16,7 +16,8 @@ const tx = (id: number, over: Partial<Transaction>): Transaction => ({
   id, org_id: 1, fiscal_year_id: 2, kind: "expense", category_id: 2, occurred_on: "2026-04-01", amount: 1000,
   summary: `건${id}`, counterparty: "", memo: "", prior_year_correction: false, replaces_id: null, action: "record",
   status: "approved", author_id: "u1", rejected_reason: "", stage_entered_at: null, submitted_at: null, decided_at: null,
-  created_at: "", updated_at: "", event_id: null, ...over,
+  created_at: "", updated_at: "", event_id: null,
+  evidence_path: "", evidence_hash: "", evidence_fingerprint: "", evidence_total: null, duplicate_suspect: false, ...over,
 });
 
 function renderPage(ctx = makeCtx()) {
@@ -36,7 +37,7 @@ beforeEach(() => {
   vi.mocked(listTransactions).mockResolvedValue([
     tx(1, { kind: "income", category_id: 1, amount: 5000 }),
     tx(2, {}),
-    tx(3, { status: "draft", prior_year_correction: true }),
+    tx(3, { status: "draft", prior_year_correction: true, duplicate_suspect: true, evidence_path: "u1/evidence/a.jpg" }),
   ]);
   vi.mocked(listLedgerEntries).mockResolvedValue([tx(1, { kind: "income", category_id: 1, amount: 5000 })]);
 });
@@ -60,6 +61,8 @@ describe("LedgerListPage", () => {
     const table = await screen.findByRole("table", { name: "거래 목록" });
     expect(within(table).getAllByRole("row")).toHaveLength(4);
     expect(within(table).getByText("전년도 정정")).toBeInTheDocument();
+    expect(within(table).getByText("중복 의심")).toBeInTheDocument();
+    expect(within(table).getByText("증빙")).toBeInTheDocument();
 
     await user.selectOptions(screen.getByLabelText("종류"), "expense");
     expect(within(table).getAllByRole("row")).toHaveLength(3);
