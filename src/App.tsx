@@ -24,9 +24,14 @@ function SignedIn({ userId, email, onSignOut }: { userId: string; email: string;
     return (
       <div className="flex min-h-screen flex-col items-center justify-center gap-3 text-sm text-slate-700">
         <p role="alert">{ctx.error}</p>
-        <button onClick={ctx.reload} className="rounded-md border border-slate-300 px-3 py-1.5 hover:bg-slate-100">
-          다시 시도
-        </button>
+        <div className="flex gap-2">
+          <button onClick={ctx.reload} className="rounded-md border border-slate-300 px-3 py-1.5 hover:bg-slate-100">
+            다시 시도
+          </button>
+          <button onClick={onSignOut} className="rounded-md border border-slate-300 px-3 py-1.5 hover:bg-slate-100">
+            로그아웃
+          </button>
+        </div>
       </div>
     );
   }

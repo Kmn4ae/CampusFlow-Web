@@ -10,7 +10,7 @@ const TABS: { id: Tab; label: string; icon: typeof FileSearch }[] = [
   { id: "receipts", label: "저장된 영수증", icon: Archive },
 ];
 
-export default function ReceiptsPage() {
+export default function ReceiptsPage({ visible }: { visible: boolean }) {
   const [tab, setTab] = useState<Tab>("upload");
   return (
     <div>
@@ -29,11 +29,12 @@ export default function ReceiptsPage() {
           </button>
         ))}
       </nav>
-      {/* The workbench stays mounted so its queue survives a tab switch; the list refetches on each visit */}
+      {/* The workbench stays mounted so its queue survives navigation; the list (and its modal's key handler)
+          mounts only while shown, so it refetches on each visit */}
       <div hidden={tab !== "upload"}>
         <UploadWorkbench />
       </div>
-      {tab === "receipts" && <ReceiptsListView />}
+      {visible && tab === "receipts" && <ReceiptsListView />}
     </div>
   );
 }

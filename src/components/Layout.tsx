@@ -108,7 +108,7 @@ export default function Layout({
         <Outlet />
         {/* Always mounted so the upload queue and open editors survive visits to other menus */}
         <div hidden={!onReceipts}>
-          <ReceiptsPage />
+          <ReceiptsPage visible={onReceipts} />
         </div>
       </main>
     </div>

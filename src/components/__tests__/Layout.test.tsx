@@ -99,6 +99,17 @@ describe("Layout", () => {
     expect(input()).toHaveValue("abc");
   });
 
+  it("저장된 영수증 목록은 영수증 화면이 보일 때만 마운트한다", async () => {
+    renderLayout(makeCtx(), "/receipts");
+    await userEvent.click(screen.getByRole("tab", { name: /저장된 영수증/ }));
+    expect(screen.getByText("목록")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("link", { name: "임원" }));
+    // Unmounted, not just hidden: no stale modal key handler while away
+    expect(screen.queryByText("목록")).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("link", { name: /영수증/ }));
+    expect(screen.getByText("목록")).toBeInTheDocument();
+  });
+
   it("끝에 /가 붙은 영수증 주소에서도 영수증 화면을 보여준다", () => {
     renderLayout(makeCtx(), "/receipts/");
     expect(screen.getByLabelText("큐", { selector: "input" }).closest("[hidden]")).toBeNull();
