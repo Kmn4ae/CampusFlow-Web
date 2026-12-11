@@ -2,7 +2,7 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { listCategories, listLedgerEntries, listTransactions } from "../../lib/db/ledger";
+import { listCategories, listEvents, listLedgerEntries, listTransactions } from "../../lib/db/ledger";
 import { makeCtx } from "../../test/orgFixtures";
 import type { Category, Transaction } from "../../types/ledger";
 import LedgerListPage from "../LedgerListPage";
@@ -16,7 +16,7 @@ const tx = (id: number, over: Partial<Transaction>): Transaction => ({
   id, org_id: 1, fiscal_year_id: 2, kind: "expense", category_id: 2, occurred_on: "2026-04-01", amount: 1000,
   summary: `건${id}`, counterparty: "", memo: "", prior_year_correction: false, replaces_id: null, action: "record",
   status: "approved", author_id: "u1", rejected_reason: "", stage_entered_at: null, submitted_at: null, decided_at: null,
-  created_at: "", updated_at: "", ...over,
+  created_at: "", updated_at: "", event_id: null, ...over,
 });
 
 function renderPage(ctx = makeCtx()) {
@@ -32,6 +32,7 @@ function renderPage(ctx = makeCtx()) {
 
 beforeEach(() => {
   vi.mocked(listCategories).mockResolvedValue([cat(1, "income", "회비"), cat(2, "expense", "행사비")]);
+  vi.mocked(listEvents).mockResolvedValue([{ id: 5, org_id: 1, fiscal_year_id: 2, name: "MT", hidden: false, created_at: "" }]);
   vi.mocked(listTransactions).mockResolvedValue([
     tx(1, { kind: "income", category_id: 1, amount: 5000 }),
     tx(2, {}),
@@ -41,6 +42,18 @@ beforeEach(() => {
 });
 
 describe("LedgerListPage", () => {
+  it("행사 열을 보여주고 행사로 거른다", async () => {
+    const user = userEvent.setup();
+    vi.mocked(listTransactions).mockResolvedValue([tx(1, { event_id: 5 }), tx(2, {})]);
+    renderPage();
+    const table = await screen.findByRole("table", { name: "거래 목록" });
+    expect(within(table).getByRole("cell", { name: "MT" })).toBeInTheDocument();
+    expect(within(table).getAllByRole("row")).toHaveLength(3);
+    await user.selectOptions(screen.getByLabelText("행사"), "5");
+    expect(within(table).getAllByRole("row")).toHaveLength(2);
+    expect(within(table).getByText("건1")).toBeInTheDocument();
+  });
+
   it("종류·항목·상태 필터로 표를 좁히고 행 클릭 시 상세로 이동한다", async () => {
     const user = userEvent.setup();
     renderPage();

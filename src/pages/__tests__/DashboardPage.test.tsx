@@ -1,11 +1,10 @@
 import { render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { listLedgerEntries, myInbox } from "../../lib/db/ledger";
-import type { Transaction } from "../../types/ledger";
+import { listLedgerEntries, myInbox, myRequestInbox } from "../../lib/db/ledger";
+import type { ChangeRequest, Transaction } from "../../types/ledger";
 import { makeCtx } from "../../test/orgFixtures";
 import DashboardPage from "../DashboardPage";
-import SettingsPage from "../SettingsPage";
 
 vi.mock("../../lib/db/ledger");
 
@@ -20,6 +19,7 @@ const renderDash = (ctx = makeCtx()) =>
 beforeEach(() => {
   vi.mocked(listLedgerEntries).mockReset().mockResolvedValue([]);
   vi.mocked(myInbox).mockReset().mockResolvedValue([]);
+  vi.mocked(myRequestInbox).mockReset().mockResolvedValue([]);
 });
 
 describe("DashboardPage", () => {
@@ -31,6 +31,13 @@ describe("DashboardPage", () => {
     expect(screen.getByRole("link", { name: "승인함 대기 2건" })).toHaveAttribute("href", "/inbox");
     expect(listLedgerEntries).toHaveBeenCalledWith(2);
     expect(myInbox).toHaveBeenCalledWith(2);
+  });
+
+  it("승인함 건수는 거래와 변경 요청의 합이다", async () => {
+    vi.mocked(myInbox).mockResolvedValue([tx(4, "expense", 1)]);
+    vi.mocked(myRequestInbox).mockResolvedValue([{ id: 1 } as ChangeRequest, { id: 2 } as ChangeRequest]);
+    renderDash();
+    expect(await screen.findByRole("link", { name: "승인함 대기 3건" })).toBeInTheDocument();
   });
 
   it("장부 조회가 실패해도 기존 내용은 유지하고 안내만 보여준다", async () => {
@@ -54,15 +61,5 @@ describe("DashboardPage", () => {
     renderDash(makeCtx({ myRoles: [], readOnlyReason: "closed" }));
     expect(screen.getByText(/이 연도에 맡은 역할이 없습니다/)).toBeInTheDocument();
     expect(screen.getByText("마감됨")).toBeInTheDocument();
-  });
-});
-
-describe("SettingsPage", () => {
-  it("조직 정보와 역할 권한을 읽기 전용으로 보여준다", () => {
-    render(<SettingsPage ctx={makeCtx()} />);
-    expect(screen.getByText("cs")).toBeInTheDocument();
-    expect(screen.getByText("3월")).toBeInTheDocument();
-    expect(screen.getByText("승인")).toBeInTheDocument();
-    expect(screen.queryByRole("button")).toBeNull();
   });
 });

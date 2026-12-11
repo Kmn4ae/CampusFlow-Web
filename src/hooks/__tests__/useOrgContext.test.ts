@@ -76,6 +76,28 @@ describe("useOrgContext", () => {
     await waitFor(() => expect(result.current.error).toBe("실패"));
   });
 
+  it("reload keeps loading false (screens stay mounted) and swaps in the new data", async () => {
+    vi.mocked(loadOrgData).mockResolvedValueOnce(data as never);
+    const { result } = renderHook(() => useOrgContext("u1"));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    let resolve!: (v: never) => void;
+    vi.mocked(loadOrgData).mockReturnValueOnce(new Promise((r) => (resolve = r)));
+    act(() => result.current.reload());
+    expect(result.current.loading).toBe(false);
+    await act(async () => resolve({ ...data, organizations: [{ ...data.organizations[0], name: "새 이름" }] } as never));
+    expect(result.current.organization?.name).toBe("새 이름");
+    expect(result.current.loading).toBe(false);
+  });
+
+  it("shows loading again when the user changes", async () => {
+    vi.mocked(loadOrgData).mockResolvedValueOnce(data as never);
+    const { result, rerender } = renderHook(({ id }) => useOrgContext(id), { initialProps: { id: "a" } });
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    vi.mocked(loadOrgData).mockReturnValueOnce(new Promise(() => {}));
+    rerender({ id: "b" });
+    expect(result.current.loading).toBe(true);
+  });
+
   it("ignores a stale response after userId changes", async () => {
     let resolveOld!: (v: never) => void;
     vi.mocked(loadOrgData)

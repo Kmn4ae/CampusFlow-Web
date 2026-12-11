@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { loadOrgData, type OrgData } from "../lib/db/org";
 import type { FiscalYear, Membership, OrgContextValue, ReadOnlyReason } from "../types/org";
 
@@ -22,13 +22,17 @@ export function useOrgContext(userId: string): OrgContextValue {
   const [orgId, setOrgId] = useState<number | null>(null);
   const [yearId, setYearId] = useState<number | null>(null);
   const [tick, setTick] = useState(0);
+  // The spinner (App unmounts Layout and the receipts upload queue) only until this user's first load;
+  // reload() for the same user swaps the data under the screen that is already showing.
+  const loadedFor = useRef<string | null>(null);
 
   useEffect(() => {
     let active = true; // a late response after unmount / userId change must not overwrite state
-    setLoading(true);
+    if (loadedFor.current !== userId) setLoading(true);
     loadOrgData(userId).then(
       (d) => {
         if (!active) return;
+        loadedFor.current = userId;
         setData(d);
         setError(null);
         setLoading(false);

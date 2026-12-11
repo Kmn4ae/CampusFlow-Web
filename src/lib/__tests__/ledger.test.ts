@@ -1,6 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  LEDGER_CHANGED,
   ledgerErrorMessage,
+  listRequests,
+  requestActions,
+  requestChange,
+  signRequest,
   listLedgerEntries,
   loadTransactionDetail,
   loadWarningCounts,
@@ -78,9 +83,44 @@ describe("writes", () => {
       saveDraft({
         id: null, fiscal_year_id: 2, replaces_id: null, kind: "carryover", category_id: null,
         occurred_on: "2026-01-01", amount: 0, summary: "이월금", counterparty: "", memo: "", prior_year_correction: false,
+        event_id: null,
       }),
     ).rejects.toThrow("이월금은 총무만 입력할 수 있습니다");
-    expect(supabase.rpc).toHaveBeenCalledWith("save_draft", expect.objectContaining({ p_id: null, p_amount: 0, p_kind: "carryover" }));
+    expect(supabase.rpc).toHaveBeenCalledWith(
+      "save_draft",
+      expect.objectContaining({ p_id: null, p_amount: 0, p_kind: "carryover", p_event_id: null }),
+    );
+  });
+
+  it("change requests: payload as given, the raw updated_at back, and an empty action list for null", async () => {
+    rpcResults.request_change = { data: 12, error: null };
+    await expect(requestChange(2, "overdue_days", { days: 5 })).resolves.toBe(12);
+    expect(supabase.rpc).toHaveBeenCalledWith("request_change", { p_fiscal_year_id: 2, p_kind: "overdue_days", p_payload: { days: 5 } });
+    const raw = "2026-12-12T01:02:03.456789+00:00";
+    rpcResults.sign_request = { data: "approved", error: null };
+    await expect(signRequest({ id: 12, updated_at: raw })).resolves.toBe("approved");
+    expect(supabase.rpc).toHaveBeenCalledWith("sign_request", { p_id: 12, p_expected_updated_at: raw });
+    await expect(requestActions(12)).resolves.toEqual([]);
+  });
+
+  it("announces a successful write so the inbox badge recounts, and not a read", async () => {
+    const heard = vi.fn();
+    window.addEventListener(LEDGER_CHANGED, heard);
+    rpcResults.request_actions = { data: [], error: null };
+    await requestActions(1);
+    expect(heard).not.toHaveBeenCalled();
+    rpcResults.sign_request = { data: "approving", error: null };
+    await signRequest({ id: 1, updated_at: "x" });
+    expect(heard).toHaveBeenCalledTimes(1);
+    rpcResults.sign_request = { data: null, error: { message: "지금 이 요청에 서명할 차례가 아닙니다" } };
+    await expect(signRequest({ id: 1, updated_at: "x" })).rejects.toThrow();
+    expect(heard).toHaveBeenCalledTimes(1);
+    window.removeEventListener(LEDGER_CHANGED, heard);
+  });
+
+  it("maps the duplicate-name race on approval to Korean", () => {
+    expect(ledgerErrorMessage({ message: 'duplicate key value violates unique constraint "categories_org_id_kind_name_key"' }))
+      .toBe("이미 같은 이름의 항목이 있습니다.");
   });
 });
 
@@ -114,6 +154,15 @@ describe("reads", () => {
     const profiles = calls.find((c) => c.table === "profiles")!;
     expect(profiles.ops).toContainEqual(["in", ["user_id", ["a", "b"]]]);
     expect(calls.every((c) => c.ops.every(([op, args]) => op !== "select" || args[0] === "*"))).toBe(true);
+  });
+
+  it("lists a year's requests with author names from profiles", async () => {
+    results.change_requests = { data: [{ id: 3, author_id: "a" }], error: null };
+    results.profiles = { data: [{ user_id: "a", full_name: "가" }], error: null };
+    const { requests, names } = await listRequests(2);
+    expect(requests).toEqual([{ id: 3, author_id: "a" }]);
+    expect(names.get("a")).toBe("가");
+    expect(calls[0].ops).toContainEqual(["eq", ["fiscal_year_id", 2]]);
   });
 
   it("returns null for a row the caller cannot read", async () => {

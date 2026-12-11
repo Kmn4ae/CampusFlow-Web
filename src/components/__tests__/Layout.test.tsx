@@ -1,9 +1,11 @@
-import { render, screen, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { MemoryRouter, Route, Routes } from "react-router";
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { LEDGER_CHANGED, myInbox, myRequestInbox } from "../../lib/db/ledger";
 import { makeCtx, org } from "../../test/orgFixtures";
+import type { ChangeRequest, Transaction } from "../../types/ledger";
 import type { OrgContextValue } from "../../types/org";
 import Layout from "../Layout";
 
@@ -15,6 +17,12 @@ vi.mock("../UploadWorkbench", () => ({
   },
 }));
 vi.mock("../ReceiptsListView", () => ({ default: () => <p>목록</p> }));
+vi.mock("../../lib/db/ledger");
+
+beforeEach(() => {
+  vi.mocked(myInbox).mockReset().mockResolvedValue([]);
+  vi.mocked(myRequestInbox).mockReset().mockResolvedValue([]);
+});
 
 function renderLayout(ctx: OrgContextValue, path = "/") {
   const onSignOut = vi.fn();
@@ -51,6 +59,33 @@ describe("Layout", () => {
     expect(links.map((a) => a.getAttribute("href"))).toEqual(["/", "/ledger", "/inbox", "/officers", "/settings", "/receipts"]);
     expect(screen.getByRole("link", { name: "장부" })).toHaveAttribute("aria-current", "page");
     expect(screen.getByRole("link", { name: "대시보드" })).not.toHaveAttribute("aria-current");
+  });
+
+  it("승인함 메뉴에 거래와 변경 요청의 합을 배지로 보여준다", async () => {
+    vi.mocked(myInbox).mockResolvedValue([{ id: 1 } as Transaction]);
+    vi.mocked(myRequestInbox).mockResolvedValue([{ id: 2 } as ChangeRequest, { id: 3 } as ChangeRequest]);
+    renderLayout(makeCtx());
+    expect(await screen.findByRole("link", { name: "승인함3" })).toBeInTheDocument();
+    expect(myInbox).toHaveBeenCalledWith(2);
+  });
+
+  it("장부 쓰기가 끝나면 같은 화면에서도 배지를 다시 센다", async () => {
+    vi.mocked(myInbox).mockResolvedValue([{ id: 1 } as Transaction]);
+    vi.mocked(myRequestInbox).mockResolvedValue([]);
+    renderLayout(makeCtx());
+    expect(await screen.findByRole("link", { name: "승인함1" })).toBeInTheDocument();
+    vi.mocked(myInbox).mockResolvedValue([]);
+    act(() => {
+      window.dispatchEvent(new Event(LEDGER_CHANGED));
+    });
+    expect(await screen.findByRole("link", { name: "승인함" })).toBeInTheDocument();
+  });
+
+  it("건수 조회가 실패하면 배지가 없다", async () => {
+    vi.mocked(myInbox).mockRejectedValue(new Error("x"));
+    renderLayout(makeCtx());
+    await waitFor(() => expect(myInbox).toHaveBeenCalled());
+    expect(screen.getByRole("link", { name: "승인함" })).toBeInTheDocument();
   });
 
   it("회계연도 select는 ctx.years 순서·라벨을 따르고 변경을 알린다", async () => {

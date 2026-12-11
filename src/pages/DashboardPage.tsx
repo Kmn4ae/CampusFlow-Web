@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router";
 import BalanceSummary from "../components/BalanceSummary";
-import { listLedgerEntries, myInbox } from "../lib/db/ledger";
+import { listLedgerEntries, myInbox, myRequestInbox } from "../lib/db/ledger";
 import { ledgerTotals } from "../lib/ledgerFormat";
 import type { LedgerTotals } from "../types/ledger";
 import { READ_ONLY_LABELS, type FiscalYearStatus, type OrgContextValue, type OrgRole } from "../types/org";
@@ -24,8 +24,8 @@ export default function DashboardPage({ ctx }: { ctx: OrgContextValue }) {
     let stale = false;
     setLedger(null);
     setLedgerError(false);
-    Promise.all([listLedgerEntries(yearId), myInbox(yearId)]).then(
-      ([entries, inbox]) => !stale && setLedger({ totals: ledgerTotals(entries), inbox: inbox.length }),
+    Promise.all([listLedgerEntries(yearId), myInbox(yearId), myRequestInbox(yearId)]).then(
+      ([entries, inbox, requests]) => !stale && setLedger({ totals: ledgerTotals(entries), inbox: inbox.length + requests.length }),
       () => !stale && setLedgerError(true),
     );
     return () => {

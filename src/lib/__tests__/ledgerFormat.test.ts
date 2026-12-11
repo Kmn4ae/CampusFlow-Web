@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   auditChanges,
+  describeRequest,
   canWriteCarryover,
   isBlankReason,
   ledgerTotals,
@@ -84,6 +85,11 @@ describe("auditChanges", () => {
     ]);
   });
 
+  it("shows the event by name", () => {
+    const changes = auditChanges(entry({ old_row: { event_id: null }, new_row: { event_id: 5 } }), cats, new Map([[5, "MT"]]));
+    expect(changes).toEqual([{ field: "event_id", label: "행사", before: "", after: "MT" }]);
+  });
+
   it("INSERT lists the filled fields", () => {
     const changes = auditChanges(
       entry({ op: "INSERT", new_row: { kind: "expense", amount: 1000, memo: "", prior_year_correction: false } }),
@@ -94,5 +100,19 @@ describe("auditChanges", () => {
       ["금액", "1,000원"],
       ["전년도 정정", "아니오"],
     ]);
+  });
+});
+
+describe("describeRequest", () => {
+  const cats = new Map([[3, "식비"]]);
+  const evs = new Map([[5, "MT"]]);
+  it.each([
+    ["category_add", { kind: "expense", name: "회의비" }, "항목 추가: 지출 · 회의비"],
+    ["category_hide", { id: 3 }, "항목 숨김: 식비"],
+    ["event_show", { id: 5 }, "행사 다시 보이기: MT"],
+    ["overdue_days", { days: 5 }, "지연 기준 일수 변경: 5일"],
+    ["cabinet_name", { name: "" }, "집행부 이름 변경: (없음)"],
+  ] as const)("%s", (kind, payload, text) => {
+    expect(describeRequest({ kind, payload }, cats, evs)).toBe(text);
   });
 });

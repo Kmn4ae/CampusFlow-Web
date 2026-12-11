@@ -1,15 +1,16 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import BalanceSummary from "../components/BalanceSummary";
-import { listCategories, listLedgerEntries, listTransactions } from "../lib/db/ledger";
+import { listCategories, listEvents, listLedgerEntries, listTransactions } from "../lib/db/ledger";
 import { KIND_LABELS, STATUS_LABELS, formatWon, ledgerTotals } from "../lib/ledgerFormat";
-import type { Category, Transaction } from "../types/ledger";
+import type { Category, LedgerEvent, Transaction } from "../types/ledger";
 import type { OrgContextValue } from "../types/org";
 
 interface Loaded {
   rows: Transaction[];
   entries: Transaction[];
   categories: Category[];
+  events: LedgerEvent[];
 }
 
 export default function LedgerListPage({ ctx }: { ctx: OrgContextValue }) {
@@ -21,18 +22,20 @@ export default function LedgerListPage({ ctx }: { ctx: OrgContextValue }) {
   const [error, setError] = useState<string | null>(null);
   const [kind, setKind] = useState("");
   const [categoryId, setCategoryId] = useState("");
+  const [eventId, setEventId] = useState("");
   const [status, setStatus] = useState("");
 
   // Category ids belong to one organization: a filter kept across organizations would hide every row
   useEffect(() => setCategoryId(""), [orgId]);
+  useEffect(() => setEventId(""), [yearId]); // events belong to one year
 
   useEffect(() => {
     if (yearId == null || orgId == null) return;
     let stale = false;
     setData(null);
     setError(null);
-    Promise.all([listTransactions(yearId), listLedgerEntries(yearId), listCategories(orgId)]).then(
-      ([rows, entries, categories]) => !stale && setData({ rows, entries, categories }),
+    Promise.all([listTransactions(yearId), listLedgerEntries(yearId), listCategories(orgId), listEvents(yearId)]).then(
+      ([rows, entries, categories, events]) => !stale && setData({ rows, entries, categories, events }),
       () => !stale && setError("장부를 불러오지 못했습니다."),
     );
     return () => {
@@ -45,8 +48,10 @@ export default function LedgerListPage({ ctx }: { ctx: OrgContextValue }) {
   if (!data) return <p className="text-slate-500">불러오는 중…</p>;
 
   const names = new Map(data.categories.map((c) => [c.id, c.name]));
+  const eventNames = new Map(data.events.map((e) => [e.id, e.name]));
   const shown = data.rows.filter(
-    (t) => (!kind || t.kind === kind) && (!categoryId || t.category_id === Number(categoryId)) && (!status || t.status === status),
+    (t) => (!kind || t.kind === kind) && (!categoryId || t.category_id === Number(categoryId)) &&
+      (!eventId || t.event_id === Number(eventId)) && (!status || t.status === status),
   );
   const select = "rounded border border-slate-300 px-2 py-1 text-sm";
 
@@ -74,6 +79,12 @@ export default function LedgerListPage({ ctx }: { ctx: OrgContextValue }) {
             <option key={c.id} value={c.id}>{c.name}</option>
           ))}
         </select>
+        <select aria-label="행사" className={select} value={eventId} onChange={(e) => setEventId(e.target.value)}>
+          <option value="">행사 전체</option>
+          {data.events.map((e) => (
+            <option key={e.id} value={e.id}>{e.name}</option>
+          ))}
+        </select>
         <select aria-label="상태" className={select} value={status} onChange={(e) => setStatus(e.target.value)}>
           <option value="">상태 전체</option>
           {Object.entries(STATUS_LABELS).map(([k, l]) => (
@@ -87,6 +98,7 @@ export default function LedgerListPage({ ctx }: { ctx: OrgContextValue }) {
             <th className="py-1">날짜</th>
             <th className="py-1">종류</th>
             <th className="py-1">항목</th>
+            <th className="py-1">행사</th>
             <th className="py-1">적요</th>
             <th className="py-1 text-right">금액</th>
             <th className="py-1">상태</th>
@@ -104,6 +116,7 @@ export default function LedgerListPage({ ctx }: { ctx: OrgContextValue }) {
               <td className="py-1">{t.occurred_on}</td>
               <td className="py-1">{KIND_LABELS[t.kind]}</td>
               <td className="py-1">{t.category_id == null ? "" : (names.get(t.category_id) ?? "")}</td>
+              <td className="py-1">{t.event_id == null ? "" : (eventNames.get(t.event_id) ?? "")}</td>
               <td className="py-1">{t.summary}</td>
               <td className="py-1 text-right">{formatWon(t.amount)}</td>
               <td className="py-1">

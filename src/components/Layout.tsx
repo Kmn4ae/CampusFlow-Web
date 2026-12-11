@@ -1,6 +1,7 @@
-import { useState } from "react";
-import { NavLink, Outlet, useMatch } from "react-router";
+import { useEffect, useState } from "react";
+import { NavLink, Outlet, useLocation, useMatch } from "react-router";
 import { Menu, LogOut } from "lucide-react";
+import { LEDGER_CHANGED, myInbox, myRequestInbox } from "../lib/db/ledger";
 import ReceiptsPage from "../pages/ReceiptsPage";
 import { READ_ONLY_LABELS, type OrgContextValue } from "../types/org";
 
@@ -25,6 +26,26 @@ export default function Layout({
   const [menuOpen, setMenuOpen] = useState(false);
   const onReceipts = useMatch("/receipts") !== null; // router matching also accepts "/receipts/"
   const { organizations, organization, years, year, readOnlyReason } = ctx;
+  const yearId = year?.id;
+  const { pathname } = useLocation();
+  const [pending, setPending] = useState(0); // inbox badge: transactions + change requests, none on failure
+  const [writes, setWrites] = useState(0); // bumped after every ledger write: a sign-off may empty the inbox in place
+  useEffect(() => {
+    const bump = () => setWrites((n) => n + 1);
+    window.addEventListener(LEDGER_CHANGED, bump);
+    return () => window.removeEventListener(LEDGER_CHANGED, bump);
+  }, []);
+  useEffect(() => {
+    if (yearId == null) return setPending(0);
+    let stale = false;
+    Promise.all([myInbox(yearId), myRequestInbox(yearId)]).then(
+      ([a, b]) => !stale && setPending(a.length + b.length),
+      () => !stale && setPending(0),
+    );
+    return () => {
+      stale = true;
+    };
+  }, [yearId, pathname, writes]);
   const selectCls = "mt-1 w-full rounded border border-slate-300 px-2 py-1 text-sm";
 
   return (
@@ -96,6 +117,9 @@ export default function Layout({
               }
             >
               {label}
+              {to === "/inbox" && pending > 0 && (
+                <span className="ml-2 rounded-full bg-red-600 px-1.5 text-xs text-white">{pending}</span>
+              )}
             </NavLink>
           ))}
         </nav>
