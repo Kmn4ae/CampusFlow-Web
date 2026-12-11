@@ -13,10 +13,9 @@ import {
   requestChange,
   signRequest,
 } from "../lib/db/ledger";
-import { REQUEST_ACTION_LABELS, REQUEST_STATUS_LABELS, describeRequest, isBlankReason } from "../lib/ledgerFormat";
+import { REQUEST_ACTION_LABELS, REQUEST_STATUS_LABELS, describeRequest, isBlankReason, permissionLabel } from "../lib/ledgerFormat";
 import type { Category, ChangeRequest, ChangeRequestKind, LedgerEvent, RequestAction } from "../types/ledger";
 import type { OrgContextValue } from "../types/org";
-import { permissionLabel } from "./DashboardPage";
 
 interface Loaded {
   categories: Category[];

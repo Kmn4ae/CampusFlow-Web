@@ -4,7 +4,7 @@ import { useState } from "react";
 import { Link, MemoryRouter, Route, Routes } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { LEDGER_CHANGED, myInbox, myRequestInbox } from "../../lib/db/ledger";
-import { makeCtx, org } from "../../test/orgFixtures";
+import { makeCtx, org, role } from "../../test/orgFixtures";
 import type { ChangeRequest, Transaction } from "../../types/ledger";
 import type { OrgContextValue } from "../../types/org";
 import Layout from "../Layout";
@@ -160,5 +160,27 @@ describe("Layout", () => {
   it("끝에 /가 붙은 영수증 주소에서도 영수증 화면을 보여준다", () => {
     renderLayout(makeCtx(), "/receipts/");
     expect(screen.getByLabelText("큐", { selector: "input" }).closest("[hidden]")).toBeNull();
+  });
+
+  it("톱 바에 로고 하나와 내 역할(겸직이면 모두)을 보여준다", () => {
+    renderLayout(makeCtx({ myRoles: [role(1, "총무", { can_confirm: true }), role(3, "부학회장", { can_proxy_approve: true })] }));
+    expect(screen.getAllByText("CampusFlow")).toHaveLength(1);
+    const roles = within(screen.getByRole("list", { name: "내 역할" }));
+    expect(roles.getByText("총무").parentElement).toHaveTextContent("총무 확인");
+    expect(roles.getByText("부학회장").parentElement).toHaveTextContent("부학회장 대행");
+  });
+
+  it("알림 버튼은 승인함으로 가고 대기 건수를 숫자로 보여준다", async () => {
+    vi.mocked(myInbox).mockResolvedValue([{ id: 1 } as Transaction, { id: 2 } as Transaction]);
+    renderLayout(makeCtx());
+    const bell = await screen.findByRole("link", { name: "알림 2건" });
+    expect(bell).toHaveAttribute("href", "/inbox");
+    expect(screen.getByRole("link", { name: "승인함2" })).toBeInTheDocument(); // the menu keeps its count too
+  });
+
+  it("대기 건수가 없으면 알림 버튼에 숫자가 없다", async () => {
+    renderLayout(makeCtx());
+    await waitFor(() => expect(myInbox).toHaveBeenCalled());
+    expect(screen.getByRole("link", { name: "알림" })).toBeInTheDocument();
   });
 });

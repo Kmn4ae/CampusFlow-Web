@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { Upload } from "lucide-react";
 import { useNavigate, useParams, useSearchParams } from "react-router";
 import {
   DUPLICATE_EVIDENCE,
@@ -284,6 +285,48 @@ function TransactionForm({ ctx, year, data, editing }: { ctx: OrgContextValue; y
         </select>
       </label>
       {!carryover && (
+        <div className="space-y-1 text-sm">
+          {/* The whole card is the file input's label, so a click anywhere opens the picker */}
+          <label
+            className={`flex flex-col items-center gap-1 rounded-lg border-2 border-dashed border-slate-300 bg-slate-50 p-4 text-center focus-within:ring-2 focus-within:ring-slate-900 ${
+              busy ? "opacity-50" : "cursor-pointer hover:border-slate-500 hover:bg-white"
+            }`}
+          >
+            <Upload className="h-6 w-6 text-slate-500" aria-hidden />
+            <span className="rounded-md bg-slate-900 px-3 py-1.5 font-medium text-white">영수증·증빙 파일 선택</span>
+            <span className="text-xs text-slate-500">
+              영수증을 올리면 금액·날짜·지급처가 자동으로 채워집니다 · 사진·PDF, 10MB 이하
+            </span>
+            <input
+              key={fileKey}
+              type="file"
+              accept={ALLOWED_EXTENSIONS.join(",")}
+              className="sr-only"
+              disabled={busy}
+              onChange={(e) => void pickFile(e.target.files?.[0])}
+            />
+          </label>
+          {evidence.kind === "keep" && (
+            <>
+              <p className="text-slate-600">{editing ? "붙어 있는 증빙" : "원본 거래의 증빙을 그대로 붙입니다"}</p>
+              <EvidenceView path={evidence.path} />
+            </>
+          )}
+          {evidence.kind === "new" && <p className="text-slate-600">새 증빙: {evidence.file.name}</p>}
+          {evidence.kind !== "none" && (
+            <button type="button" onClick={removeEvidence} disabled={busy} className="text-slate-600 underline disabled:opacity-50">
+              증빙 떼기
+            </button>
+          )}
+          {fileNote && <p role="status" className="text-amber-700">{fileNote}</p>}
+          {mismatch && (
+            <p role="status" className="text-amber-700">
+              영수증 합계 {formatWon(evidenceTotal)}과 금액이 다릅니다. 그대로 저장할 수 있습니다.
+            </p>
+          )}
+        </div>
+      )}
+      {!carryover && (
         <label className="block text-sm">
           항목
           <select className={field} value={categoryId} onChange={(e) => setCategoryId(e.target.value)}>
@@ -340,39 +383,6 @@ function TransactionForm({ ctx, year, data, editing }: { ctx: OrgContextValue; y
         메모
         <textarea className={field} value={memo} onChange={(e) => setMemo(e.target.value)} />
       </label>
-      {!carryover && (
-        <div className="space-y-1 text-sm">
-          <label className="block">
-            증빙 (영수증 사진·이체확인증·PDF, 선택)
-            <input
-              key={fileKey}
-              type="file"
-              accept={ALLOWED_EXTENSIONS.join(",")}
-              className="block text-sm"
-              disabled={busy}
-              onChange={(e) => void pickFile(e.target.files?.[0])}
-            />
-          </label>
-          {evidence.kind === "keep" && (
-            <>
-              <p className="text-slate-600">{editing ? "붙어 있는 증빙" : "원본 거래의 증빙을 그대로 붙입니다"}</p>
-              <EvidenceView path={evidence.path} />
-            </>
-          )}
-          {evidence.kind === "new" && <p className="text-slate-600">새 증빙: {evidence.file.name}</p>}
-          {evidence.kind !== "none" && (
-            <button type="button" onClick={removeEvidence} disabled={busy} className="text-slate-600 underline disabled:opacity-50">
-              증빙 떼기
-            </button>
-          )}
-          {fileNote && <p role="status" className="text-amber-700">{fileNote}</p>}
-          {mismatch && (
-            <p role="status" className="text-amber-700">
-              영수증 합계 {formatWon(evidenceTotal)}과 금액이 다릅니다. 그대로 저장할 수 있습니다.
-            </p>
-          )}
-        </div>
-      )}
       {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
       <div className="flex gap-2">
         <button type="submit" disabled={!valid || busy || reading} className="rounded border border-slate-300 px-3 py-1.5 text-sm disabled:opacity-50">
