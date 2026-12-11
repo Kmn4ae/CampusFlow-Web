@@ -12,7 +12,11 @@ export default function EvidenceView({ path }: { path: string }) {
     setFailed(false);
     const load = () =>
       evidenceUrl(path).then(
-        (u) => !stale && setUrl(u),
+        (u) => {
+          if (stale) return;
+          setUrl(u);
+          setFailed(false); // a later renewal recovers from a passing failure
+        },
         () => !stale && setFailed(true),
       );
     void load();

@@ -263,11 +263,20 @@ export async function fileSha256(file: File): Promise<string> {
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-/** Upload to <uid>/evidence/<uuid>.<ext> (never overwrites); returns the path. Check fileError(file) first. */
-export async function uploadEvidence(file: File): Promise<string> {
+/** The signed-in user's id, or null. */
+export async function currentUserId(): Promise<string | null> {
   const { data } = await supabase.auth.getSession();
-  const uid = data.session?.user.id;
+  return data.session?.user.id ?? null;
+}
+
+/**
+ * Upload to <uid>/evidence/<uuid>.<ext> (never overwrites); returns the path. Check fileError(file) first.
+ * expectedUid: the account the save started with; another account signed in meanwhile must not receive the file.
+ */
+export async function uploadEvidence(file: File, expectedUid: string | null): Promise<string> {
+  const uid = await currentUserId();
   if (!uid) throw new Error("로그인이 필요합니다.");
+  if (uid !== expectedUid) throw new Error("저장 중에 로그인한 계정이 바뀌었습니다. 화면을 새로고침한 뒤 다시 저장해 주세요.");
   const ext = extOf(file.name);
   const path = `${uid}/evidence/${crypto.randomUUID()}.${ext}`;
   const r = await supabase.storage.from(BUCKET).upload(path, file, { contentType: MIME[ext], upsert: false });

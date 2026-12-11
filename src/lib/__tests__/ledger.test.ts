@@ -198,7 +198,7 @@ describe("reads", () => {
 describe("evidence", () => {
   it("uploads into the caller's evidence folder without overwriting", async () => {
     storageBucket.upload.mockResolvedValue({ data: {}, error: null });
-    const path = await uploadEvidence(new File(["x"], "Receipt.JPG"));
+    const path = await uploadEvidence(new File(["x"], "Receipt.JPG"), "a");
     expect(path).toMatch(/^a\/evidence\/[0-9a-f-]{36}\.jpg$/);
     expect(supabase.storage.from).toHaveBeenCalledWith("receipt-images");
     expect(storageBucket.upload).toHaveBeenCalledWith(path, expect.any(File), { contentType: "image/jpeg", upsert: false });
@@ -206,7 +206,13 @@ describe("evidence", () => {
 
   it("reports a failed upload in Korean", async () => {
     storageBucket.upload.mockResolvedValue({ data: null, error: { message: "mime type not supported" } });
-    await expect(uploadEvidence(new File(["x"], "a.pdf"))).rejects.toThrow("증빙 파일을 올리지 못했습니다");
+    await expect(uploadEvidence(new File(["x"], "a.pdf"), "a")).rejects.toThrow("증빙 파일을 올리지 못했습니다");
+  });
+
+  it("refuses to upload when another account signed in after the save started", async () => {
+    storageBucket.upload.mockReset().mockResolvedValue({ data: {}, error: null });
+    await expect(uploadEvidence(new File(["x"], "a.jpg"), "someone-else")).rejects.toThrow("계정이 바뀌었습니다");
+    expect(storageBucket.upload).not.toHaveBeenCalled();
   });
 
   it("attaches, detaches with an empty path, and clears with the raw updated_at", async () => {

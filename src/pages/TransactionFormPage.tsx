@@ -3,6 +3,7 @@ import { useNavigate, useParams, useSearchParams } from "react-router";
 import {
   DUPLICATE_EVIDENCE,
   attachEvidence,
+  currentUserId,
   fileSha256,
   ledgerErrorMessage,
   listCategories,
@@ -87,10 +88,15 @@ function TransactionForm({ ctx, year, data, editing }: { ctx: OrgContextValue; y
   const tx = data.src?.tx ?? null;
   const like = data.like?.kind === "carryover" ? null : data.like;
   const start = tx ?? like; // kind, category and event; an event belongs to one year
-  const startEvent = start && (tx || start.fiscal_year_id === year.id) ? start.event_id : null;
+  // A copied row ("하나 더") brings only what can still be picked: not a hidden category or event, nor another year's event
+  const likeCategory = like && data.categories.some((c) => c.id === like.category_id && !c.hidden) ? like.category_id : null;
+  const likeEvent =
+    like && like.fiscal_year_id === year.id && data.events.some((e) => e.id === like.event_id && !e.hidden) ? like.event_id : null;
+  const startCategory = tx ? tx.category_id : likeCategory;
+  const startEvent = tx ? tx.event_id : likeEvent;
   const prior = priorYearForCorrection(ctx.years, year);
   const [kind, setKind] = useState<TransactionKind>(start?.kind ?? "expense");
-  const [categoryId, setCategoryId] = useState(start?.category_id == null ? "" : String(start.category_id));
+  const [categoryId, setCategoryId] = useState(startCategory == null ? "" : String(startCategory));
   const [eventId, setEventId] = useState(startEvent == null ? "" : String(startEvent)); // a correction keeps the original's event
   const [eventOpen, setEventOpen] = useState(startEvent != null); // most rows have no event: the select stays folded
   const [correction, setCorrection] = useState(tx?.prior_year_correction ?? false);
@@ -104,7 +110,8 @@ function TransactionForm({ ctx, year, data, editing }: { ctx: OrgContextValue; y
   const [evidence, setEvidence] = useState<Evidence>(
     tx?.evidence_path ? { kind: "keep", path: tx.evidence_path, total: tx.evidence_total } : NO_EVIDENCE,
   );
-  const [attached, setAttached] = useState(editing ? (tx?.evidence_path ?? "") : ""); // what the saved row holds now
+  // What the saved row holds now; null = unknown (an attach call failed without a clear answer), so the next save sends again
+  const [attached, setAttached] = useState<string | null>(editing ? (tx?.evidence_path ?? "") : "");
   const uploaded = useRef<{ file: File; path: string; hash: string } | null>(null); // reused when a save is retried
   const picked = useRef<File | null>(null); // an older file's late OCR result must not fill the form
   const [fileKey, setFileKey] = useState(0); // remounts the file input when the evidence is removed
@@ -178,7 +185,7 @@ function TransactionForm({ ctx, year, data, editing }: { ctx: OrgContextValue; y
   }
 
   /** Bring the saved row's evidence in line with the form; false = the user declined a duplicate. */
-  async function syncEvidence(rowId: number): Promise<boolean> {
+  async function syncEvidence(rowId: number, uid: string | null): Promise<boolean> {
     const ev = carryover ? NO_EVIDENCE : evidence;
     let input: EvidenceInput | null = null;
     if (ev.kind === "keep") {
@@ -188,7 +195,7 @@ function TransactionForm({ ctx, year, data, editing }: { ctx: OrgContextValue; y
       // shortcut: a file replaced, removed or declined as a duplicate stays unattached in the owner's folder; clean up if storage grows
       let up = uploaded.current;
       if (up?.file !== ev.file) {
-        const [path, hash] = await Promise.all([uploadEvidence(ev.file), fileSha256(ev.file)]);
+        const [path, hash] = await Promise.all([uploadEvidence(ev.file, uid), fileSha256(ev.file)]);
         up = uploaded.current = { file: ev.file, path, hash };
       }
       if (up.path === attached) return true;
@@ -197,11 +204,16 @@ function TransactionForm({ ctx, year, data, editing }: { ctx: OrgContextValue; y
       return true;
     }
     try {
-      await attachEvidence(rowId, input);
+      try {
+        await attachEvidence(rowId, input);
+      } catch (e) {
+        if (!(e as Error).message.includes(DUPLICATE_EVIDENCE)) throw e;
+        if (!window.confirm(CONFIRM_DUPLICATE)) return false; // refused for certain: the row is unchanged
+        await attachEvidence(rowId, input, true);
+      }
     } catch (e) {
-      if (!(e as Error).message.includes(DUPLICATE_EVIDENCE)) throw e;
-      if (!window.confirm(CONFIRM_DUPLICATE)) return false;
-      await attachEvidence(rowId, input, true);
+      setAttached(null); // the DB may have applied it before the answer was lost
+      throw e;
     }
     setAttached(input?.path ?? "");
     return true;
@@ -226,9 +238,10 @@ function TransactionForm({ ctx, year, data, editing }: { ctx: OrgContextValue; y
     setBusy(true);
     setError(null);
     try {
+      const uid = evidence.kind === "new" ? await currentUserId() : null; // the account this save belongs to
       const newId = await saveDraft(input);
       setSavedId(newId);
-      if (!(await syncEvidence(newId))) {
+      if (!(await syncEvidence(newId, uid))) {
         // The draft is saved; the uploaded file stays for a retry, and nothing is submitted
         setError("임시저장은 했지만 증빙은 붙이지 않았습니다. 다른 파일을 고르거나 다시 저장해 중복 의심으로 붙일 수 있습니다.");
         setBusy(false);

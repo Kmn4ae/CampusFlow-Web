@@ -4,7 +4,9 @@ import { MemoryRouter, Route, Routes } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   attachEvidence,
+  currentUserId,
   fileSha256,
+  ledgerErrorMessage,
   listCategories,
   listEvents,
   loadTransactionDetail,
@@ -70,6 +72,7 @@ beforeEach(() => {
   });
   vi.mocked(uploadEvidence).mockReset().mockResolvedValue("me/evidence/f.jpg");
   vi.mocked(fileSha256).mockResolvedValue("hash1");
+  vi.mocked(currentUserId).mockResolvedValue("me");
   vi.mocked(attachEvidence).mockReset().mockResolvedValue(false);
   vi.mocked(ocrReceipt).mockReset().mockResolvedValue(ocr({}));
 });
@@ -305,6 +308,7 @@ describe("TransactionFormPage", () => {
     expect(await screen.findByText("상세 화면")).toBeInTheDocument();
     expect(order).toEqual(["save", "upload", "attach", "submit"]);
     expect(attachEvidence).toHaveBeenCalledWith(11, { path: "me/evidence/f.jpg", hash: "hash1", fingerprint: "fp1", total: 12000 });
+    expect(uploadEvidence).toHaveBeenCalledWith(expect.any(File), "me"); // the account read when the save started
   });
 
   it("중복 경고를 취소하면 제출하지 않고, 다시 저장하면 올린 파일을 재사용해 허용으로 붙인다", async () => {
@@ -384,5 +388,34 @@ describe("TransactionFormPage", () => {
     expect(screen.getByLabelText("적요")).toHaveValue("");
     expect(screen.getByRole("heading")).toHaveTextContent("거래 작성");
     expect(screen.queryByText(/증빙 보기/)).toBeNull();
+  });
+
+  it("'하나 더'는 숨긴 항목·행사를 채우지 않는다", async () => {
+    vi.mocked(listCategories).mockResolvedValue([{ ...cats[0], hidden: true }]);
+    vi.mocked(loadTransactionDetail).mockResolvedValue({
+      tx: { ...approved, event_id: 6 }, actions: [], signoffs: [], history: [], revisions: [], names: new Map(), isAuthor: false,
+    });
+    renderPage(makeCtx(), "/ledger/new?like=7");
+    expect(await screen.findByLabelText("항목")).toHaveValue("");
+    expect(screen.queryByLabelText("행사")).toBeNull(); // folded behind '+ 행사 연결' with nothing picked
+    expect(screen.getByRole("button", { name: "+ 행사 연결" })).toBeInTheDocument();
+  });
+
+  it("답을 못 받은 첨부 뒤에 증빙을 떼고 다시 저장하면 떼기를 보낸다", async () => {
+    vi.mocked(attachEvidence).mockRejectedValueOnce(new Error("요청을 처리하지 못했습니다. 잠시 후 다시 시도해 주세요."));
+    vi.mocked(ledgerErrorMessage).mockImplementation((e) => e?.message ?? "");
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByLabelText("금액");
+    await user.upload(screen.getByLabelText(/증빙/), photo());
+    await screen.findByDisplayValue("12000");
+    await user.selectOptions(screen.getByLabelText("항목"), "2");
+    await user.type(screen.getByLabelText("적요"), "회의 간식");
+    await user.click(screen.getByRole("button", { name: "임시저장" }));
+    expect(await screen.findByText("요청을 처리하지 못했습니다. 잠시 후 다시 시도해 주세요.")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "증빙 떼기" }));
+    await user.click(screen.getByRole("button", { name: "임시저장" }));
+    await screen.findByText("상세 화면");
+    expect(attachEvidence).toHaveBeenLastCalledWith(11, null);
   });
 });
