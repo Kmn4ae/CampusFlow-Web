@@ -64,7 +64,17 @@ export default function TransactionDetailPage({ ctx }: { ctx: OrgContextValue })
   if (detail === undefined) return <p className="text-slate-500">불러오는 중…</p>;
   if (detail === null) return <p role="alert" className="text-red-600">거래를 찾을 수 없습니다.</p>;
 
-  const { tx, actions, signoffs, history, revisions, names } = detail;
+  const { tx, signoffs, history, revisions, names } = detail;
+  // The record is opened by id, so it may belong to another organization or year than the one selected above
+  if (tx.org_id !== orgId || tx.fiscal_year_id !== ctx.year?.id) {
+    return (
+      <div className="space-y-2">
+        <p role="alert" className="text-red-600">선택한 조직·연도의 거래가 아닙니다.</p>
+        <Link className="text-sm text-blue-600 underline" to="/ledger">장부 목록으로 돌아가기</Link>
+      </div>
+    );
+  }
+  const actions = ctx.readOnlyReason ? [] : detail.actions;
   const catNames = new Map(categories.map((c) => [c.id, c.name]));
   const who = (uid: string | null) => (uid == null ? "운영자" : (names.get(uid) ?? "이름 미등록"));
 

@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   cancelTransaction, listCategories, loadTransactionDetail, rejectTransaction, requestVoid, signTransaction,
 } from "../../lib/db/ledger";
-import { makeCtx } from "../../test/orgFixtures";
+import { makeCtx, year } from "../../test/orgFixtures";
 import type { Transaction, TransactionAction, TransactionDetail } from "../../types/ledger";
 import TransactionDetailPage from "../TransactionDetailPage";
 
@@ -21,11 +21,11 @@ const detail = (actions: TransactionAction[], over: Partial<TransactionDetail> =
   tx, actions, signoffs: [], history: [], revisions: [], names: new Map([["u1", "김철수"]]), ...over,
 });
 
-function renderPage() {
+function renderPage(ctx = makeCtx()) {
   render(
     <MemoryRouter initialEntries={["/ledger/7"]}>
       <Routes>
-        <Route path="/ledger/:id" element={<TransactionDetailPage ctx={makeCtx()} />} />
+        <Route path="/ledger/:id" element={<TransactionDetailPage ctx={ctx} />} />
         <Route path="/ledger/:id/edit" element={<p>수정 화면</p>} />
       </Routes>
     </MemoryRouter>,
@@ -114,6 +114,29 @@ describe("TransactionDetailPage", () => {
     renderPage();
     expect(await screen.findByText("금액: 1,000원 → 3,000원")).toBeInTheDocument();
     expect(screen.getByText(/운영자/)).toBeInTheDocument();
+  });
+
+  it("선택한 연도의 거래가 아니면 내용·버튼 대신 안내와 목록 링크를 보여준다", async () => {
+    vi.mocked(loadTransactionDetail).mockResolvedValue(detail(["approve"]));
+    renderPage(makeCtx({ year: year(1, 2025) }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("선택한 조직·연도의 거래가 아닙니다");
+    expect(screen.getByRole("link", { name: "장부 목록으로 돌아가기" })).toHaveAttribute("href", "/ledger");
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+    expect(screen.queryByText("간식")).not.toBeInTheDocument();
+  });
+
+  it("다른 조직의 거래도 같은 안내를 보여준다", async () => {
+    vi.mocked(loadTransactionDetail).mockResolvedValue(detail(["approve"], { tx: { ...tx, org_id: 5 } }));
+    renderPage();
+    expect(await screen.findByRole("alert")).toHaveTextContent("선택한 조직·연도의 거래가 아닙니다");
+  });
+
+  it("읽기 전용 연도에서는 내용만 보이고 쓰기 버튼은 숨긴다", async () => {
+    vi.mocked(loadTransactionDetail).mockResolvedValue(detail(["approve", "reject"]));
+    renderPage(makeCtx({ readOnlyReason: "closed" }));
+    expect(await screen.findByText("간식")).toBeInTheDocument();
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("사유")).not.toBeInTheDocument();
   });
 
   it("없는 거래는 안내를 보여준다", async () => {

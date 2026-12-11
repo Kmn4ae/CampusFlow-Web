@@ -1,7 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { listCategories, loadTransactionDetail, saveDraft, submitTransaction } from "../../lib/db/ledger";
 import { makeCtx, role, year } from "../../test/orgFixtures";
 import type { Category, Transaction } from "../../types/ledger";
@@ -32,6 +32,16 @@ function renderPage(ctx = makeCtx(), path = "/ledger/new") {
 }
 
 const closed2025 = [year(2, 2026), year(1, 2025, { status: "closed" })];
+
+// The default date is "today": pin it inside the fixture year (2026-03-01..2027-02-28) so the tests do not
+// start failing when the real calendar leaves it. Only Date is faked, so userEvent's timers keep running.
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ["Date"] });
+  vi.setSystemTime(new Date("2026-06-15T12:00:00+09:00"));
+});
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 beforeEach(() => {
   vi.mocked(listCategories).mockResolvedValue(cats);
@@ -83,7 +93,7 @@ describe("TransactionFormPage", () => {
     await fill(user, "1,000");
     await user.click(screen.getByRole("button", { name: "임시저장" }));
     expect(await screen.findByText("상세 화면")).toBeInTheDocument();
-    expect(saveDraft).toHaveBeenCalledWith(expect.objectContaining({ id: null, fiscal_year_id: 2, kind: "expense", category_id: 2, amount: 1000, prior_year_correction: false }));
+    expect(saveDraft).toHaveBeenCalledWith(expect.objectContaining({ id: null, fiscal_year_id: 2, kind: "expense", category_id: 2, amount: 1000, occurred_on: "2026-06-15", prior_year_correction: false }));
     expect(submitTransaction).not.toHaveBeenCalled();
   });
 
