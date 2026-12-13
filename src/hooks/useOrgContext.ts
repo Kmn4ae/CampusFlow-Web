@@ -58,6 +58,10 @@ export function useOrgContext(userId: string): OrgContextValue {
     data.myMemberships.filter((m) => m.fiscal_year_id === year?.id && m.status === "active").map((m) => m.role_id),
   );
 
+  const canReadRoster = data.myMemberships.some(
+    (m) => m.status === "active" && years.some((y) => y.id === m.fiscal_year_id && (y.status === "open" || y.status === "pending")),
+  );
+
   const selectOrganization = useCallback((id: number) => {
     setOrgId(id);
     setYearId(null);
@@ -75,6 +79,7 @@ export function useOrgContext(userId: string): OrgContextValue {
     roles,
     myRoles: roles.filter((r) => myRoleIds.has(r.id)),
     readOnlyReason: year ? readOnlyReason(year, data.myMemberships) : null,
+    canReadRoster,
     selectOrganization,
     selectYear,
     reload,

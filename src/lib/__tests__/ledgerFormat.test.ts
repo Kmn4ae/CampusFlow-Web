@@ -121,7 +121,15 @@ describe("describeRequest", () => {
     ["event_show", { id: 5 }, "행사 다시 보이기: MT"],
     ["overdue_days", { days: 5 }, "지연 기준 일수 변경: 5일"],
     ["cabinet_name", { name: "" }, "집행부 이름 변경: (없음)"],
+    ["cohort_fee", { cohort: 2026, amount: 300000 }, "회비 기준: 2026학번 · 300,000원"],
+    ["student_cohort", { student_id: 9, cohort: 2023 }, "회비 기준 연도 변경: 김가나(2024000009) → 2023학번"],
+    ["student_cohort", { student_id: 8, cohort: 2023 }, "회비 기준 연도 변경: 학생 #8 → 2023학번"], // roster not readable
+    [
+      "legacy_payments",
+      { rows: [{ student_id: 1, amount: 300000, basis: "excel" }, { student_id: 2, amount: -50000, basis: "none" }] },
+      "과거 납부: 2명 · 합계 250,000원",
+    ],
   ] as const)("%s", (kind, payload, text) => {
-    expect(describeRequest({ kind, payload }, cats, evs)).toBe(text);
+    expect(describeRequest({ kind, payload }, cats, evs, new Map([[9, "김가나(2024000009)"]]))).toBe(text);
   });
 });

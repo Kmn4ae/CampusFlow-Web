@@ -12,6 +12,7 @@ import {
   reorderCategories,
   requestActions,
   requestChange,
+  requestStudentNames,
   signRequest,
 } from "../lib/db/ledger";
 import { REQUEST_ACTION_LABELS, REQUEST_STATUS_LABELS, describeRequest, isBlankReason, permissionLabel } from "../lib/ledgerFormat";
@@ -24,6 +25,7 @@ interface Loaded {
   requests: ChangeRequest[];
   names: Map<string, string>;
   actions: Map<number, RequestAction[]>;
+  students: Map<number, string>; // "이름(학번)" for student requests; empty without roster access
 }
 
 const btn = "rounded border border-slate-300 px-2 py-1 text-xs disabled:opacity-50";
@@ -71,7 +73,7 @@ function SettingRow(props: {
 // Categories also reorder by dragging (mouse only: phones are told to use the PC version).
 function ItemList(props: {
   title: string;
-  items: { id: number; name: string; hidden: boolean }[];
+  items: { id: number; name: string; hidden: boolean; student_fee?: boolean }[];
   writable: boolean;
   busy: boolean;
   onAdd(name: string): Promise<boolean>;
@@ -116,7 +118,8 @@ function ItemList(props: {
             {canDrag && <GripVertical className="hidden h-4 w-4 cursor-grab text-slate-400 md:block" aria-hidden />}
             <span className={i.hidden ? "text-slate-400" : ""}>{i.name}</span>
             {i.hidden && <span className="text-xs text-slate-500">(숨김)</span>}
-            {props.writable && (
+            {/* 학생회비 holds the student links: the DB refuses to hide it */}
+            {props.writable && !(i.student_fee && !i.hidden) && (
               <button type="button" className={btn} disabled={props.busy} onClick={() => props.onToggle(i.id, i.hidden)}>
                 {i.hidden ? "다시 보이기" : "숨기기"}
               </button>
@@ -201,6 +204,7 @@ export default function SettingsPage({ ctx }: { ctx: OrgContextValue }) {
   const [actionError, setActionError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [tick, setTick] = useState(0);
+  const roster = ctx.canReadRoster;
 
   useEffect(() => {
     if (orgId == null || yearId == null) return;
@@ -209,8 +213,11 @@ export default function SettingsPage({ ctx }: { ctx: OrgContextValue }) {
     Promise.all([listCategories(orgId), listEvents(yearId), listRequests(yearId)])
       .then(async ([categories, events, { requests, names }]) => {
         const pending = requests.filter((r) => r.status === "confirming" || r.status === "approving");
-        const lists = await Promise.all(pending.map((r) => requestActions(r.id)));
-        return { categories, events, requests, names, actions: new Map(pending.map((r, i) => [r.id, lists[i]])) };
+        const [lists, students] = await Promise.all([
+          Promise.all(pending.map((r) => requestActions(r.id))),
+          roster ? requestStudentNames(requests) : new Map<number, string>(),
+        ]);
+        return { categories, events, requests, names, actions: new Map(pending.map((r, i) => [r.id, lists[i]])), students };
       })
       .then(
         (d) => !stale && setData(d),
@@ -219,7 +226,7 @@ export default function SettingsPage({ ctx }: { ctx: OrgContextValue }) {
     return () => {
       stale = true;
     };
-  }, [orgId, yearId, tick]);
+  }, [orgId, yearId, tick, roster]);
 
   // Org or year changed: drop the previous rows so their buttons cannot act on the new scope.
   useEffect(() => {
@@ -407,7 +414,7 @@ export default function SettingsPage({ ctx }: { ctx: OrgContextValue }) {
                       <RequestRow
                         key={r.id}
                         r={r}
-                        text={describeRequest(r, catNames, eventNames)}
+                        text={describeRequest(r, catNames, eventNames, data.students)}
                         author={data.names.get(r.author_id) ?? "이름 미등록"}
                         actions={writable ? (data.actions.get(r.id) ?? []) : []}
                         busy={busy}

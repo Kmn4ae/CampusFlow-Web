@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router";
-import { listCategories, listEvents, myInbox, myRequestInbox } from "../lib/db/ledger";
+import { listCategories, listEvents, myInbox, myRequestInbox, requestStudentNames } from "../lib/db/ledger";
 import { describeRequest, formatWon, KIND_LABELS, REQUEST_STATUS_LABELS, STATUS_LABELS } from "../lib/ledgerFormat";
 import type { ChangeRequest, Transaction } from "../types/ledger";
 import type { OrgContextValue } from "../types/org";
@@ -10,25 +10,31 @@ export default function InboxPage({ ctx }: { ctx: OrgContextValue }) {
   const orgId = ctx.organization?.id;
   const [data, setData] = useState<{ rows: Transaction[]; requests: ChangeRequest[]; texts: string[] } | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const roster = ctx.canReadRoster;
 
   useEffect(() => {
     if (yearId == null || orgId == null) return;
     let stale = false;
     setData(null);
     setError(null);
-    Promise.all([myInbox(yearId), myRequestInbox(yearId), listCategories(orgId), listEvents(yearId)]).then(
-      ([rows, requests, cats, events]) => {
+    Promise.all([myInbox(yearId), myRequestInbox(yearId), listCategories(orgId), listEvents(yearId)])
+      .then(async ([rows, requests, cats, events]) => {
+        const students = roster ? await requestStudentNames(requests) : new Map<number, string>();
+        return { rows, requests, cats, events, students };
+      })
+      .then(
+      ({ rows, requests, cats, events, students }) => {
         if (stale) return;
         const catNames = new Map(cats.map((c) => [c.id, c.name]));
         const eventNames = new Map(events.map((e) => [e.id, e.name]));
-        setData({ rows, requests, texts: requests.map((r) => describeRequest(r, catNames, eventNames)) });
+        setData({ rows, requests, texts: requests.map((r) => describeRequest(r, catNames, eventNames, students)) });
       },
       (e: unknown) => !stale && setError(e instanceof Error ? e.message : "승인함을 불러오지 못했습니다."),
     );
     return () => {
       stale = true;
     };
-  }, [yearId, orgId]);
+  }, [yearId, orgId, roster]);
 
   if (!ctx.year) return <p className="text-slate-500">선택된 회계연도가 없습니다.</p>;
   if (error) return <p role="alert" className="text-red-600">{error}</p>;

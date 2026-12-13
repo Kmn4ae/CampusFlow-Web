@@ -6,10 +6,12 @@ import {
   ledgerErrorMessage,
   listCategories,
   listEvents,
+  listPaymentLinks,
   loadTransactionDetail,
   rejectTransaction,
   requestVoid,
   signTransaction,
+  studentsByIds,
   submitTransaction,
 } from "../lib/db/ledger";
 import {
@@ -24,7 +26,14 @@ import {
 } from "../lib/ledgerFormat";
 import { notify } from "../components/Toast";
 import EvidenceView from "../components/EvidenceView";
-import type { Category, LedgerEvent, TransactionAction, TransactionDetail } from "../types/ledger";
+import type { Category, LedgerEvent, Student, StudentPayment, TransactionAction, TransactionDetail } from "../types/ledger";
+
+/** A row's student links with the linked students (both only for whoever can read the roster). */
+async function loadLinks(id: number): Promise<{ links: StudentPayment[]; students: Map<number, Student> }> {
+  const links = await listPaymentLinks(id);
+  const students = await studentsByIds(links.map((l) => l.student_id));
+  return { links, students: new Map(students.map((s) => [s.id, s])) };
+}
 import type { OrgContextValue } from "../types/org";
 
 const day = (s: string) => s.slice(0, 10);
@@ -37,6 +46,8 @@ export default function TransactionDetailPage({ ctx }: { ctx: OrgContextValue })
   const [detail, setDetail] = useState<TransactionDetail | null | undefined>(undefined); // undefined = loading, null = missing
   const [categories, setCategories] = useState<Category[]>([]);
   const [events, setEvents] = useState<LedgerEvent[]>([]);
+  const [links, setLinks] = useState<Awaited<ReturnType<typeof loadLinks>> | null>(null);
+  const roster = ctx.canReadRoster;
   const [error, setError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [reason, setReason] = useState("");
@@ -47,19 +58,25 @@ export default function TransactionDetailPage({ ctx }: { ctx: OrgContextValue })
     if (orgId == null) return;
     let stale = false;
     setError(null);
-    Promise.all([loadTransactionDetail(Number(id)), listCategories(orgId), yearId == null ? [] : listEvents(yearId)]).then(
-      ([d, cats, evs]) => {
+    Promise.all([
+      loadTransactionDetail(Number(id)),
+      listCategories(orgId),
+      yearId == null ? [] : listEvents(yearId),
+      roster ? loadLinks(Number(id)) : null, // RLS gives others no links at all: "none" would be false, so nothing is shown
+    ]).then(
+      ([d, cats, evs, ls]) => {
         if (stale) return;
         setDetail(d);
         setCategories(cats);
         setEvents(evs);
+        setLinks(ls);
       },
       () => !stale && setError("거래를 불러오지 못했습니다."),
     );
     return () => {
       stale = true;
     };
-  }, [id, orgId, yearId, tick]);
+  }, [id, orgId, yearId, tick, roster]);
 
   // The page's id changed: drop the previous row so its buttons cannot act on the new one.
   useEffect(() => {
@@ -183,6 +200,32 @@ export default function TransactionDetailPage({ ctx }: { ctx: OrgContextValue })
         <p role="status" className="text-sm text-amber-700">
           영수증 합계 {formatWon(tx.evidence_total)}과 거래 금액 {formatWon(tx.amount)}이 다릅니다.
         </p>
+      )}
+      {links && (links.links.length > 0 || categories.some((c) => c.id === tx.category_id && c.student_fee)) && (
+        <section className="max-w-lg space-y-1 text-sm">
+          <h3 className="font-medium text-slate-900">연결된 학생</h3>
+          {links.links.length === 0 ? (
+            <p className="text-slate-500">연결된 학생이 없습니다.</p>
+          ) : (
+            <ul className="divide-y divide-slate-100 rounded border border-slate-200">
+              {links.links.map((l) => {
+                const s = links.students.get(l.student_id);
+                return (
+                  <li key={l.id} className="flex justify-between px-2 py-1">
+                    <span>{s ? `${s.student_no} ${s.name}` : `학생 #${l.student_id}`}</span>
+                    <span>{formatWon(l.amount)}</span>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+          {links.links.length > 0 && (
+            <p className="text-xs text-slate-600">
+              합계 {formatWon(links.links.reduce((a, l) => a + l.amount, 0))} · 미연결{" "}
+              {formatWon(tx.amount - links.links.reduce((a, l) => a + l.amount, 0))}
+            </p>
+          )}
+        </section>
       )}
       {(tx.replaces_id != null || revisions.length > 0) && (
         <p className="space-x-3 text-sm">

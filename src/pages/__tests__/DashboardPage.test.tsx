@@ -1,8 +1,8 @@
-import { render, screen, within } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { listCategories, listLedgerEntries, myInbox, myRequestInbox } from "../../lib/db/ledger";
+import { listCategories, listLedgerEntries, loadFeeData, myInbox, myRequestInbox } from "../../lib/db/ledger";
 import type { Category, ChangeRequest, Transaction } from "../../types/ledger";
 import { makeCtx } from "../../test/orgFixtures";
 import DashboardPage from "../DashboardPage";
@@ -19,6 +19,7 @@ const renderDash = (ctx = makeCtx()) =>
   );
 
 beforeEach(() => {
+  vi.mocked(loadFeeData).mockReset().mockResolvedValue({ students: [], fees: [], payments: [], entries: [] });
   vi.mocked(listLedgerEntries).mockReset().mockResolvedValue([]);
   vi.mocked(myInbox).mockReset().mockResolvedValue([]);
   vi.mocked(myRequestInbox).mockReset().mockResolvedValue([]);
@@ -118,5 +119,25 @@ describe("DashboardPage", () => {
     await user.unhover(months[1]);
     expect(screen.queryByRole("tooltip")).toBeNull();
     expect(screen.getByRole("table", { name: "월별 수입·지출 요약" })).toBeInTheDocument();
+  });
+
+  it("명단을 읽을 수 있으면 학생회비 요약 카드를 보여주고, 아니면 명단을 부르지도 않는다", async () => {
+    const student = { id: 1, org_id: 1, student_no: "2026000001", name: "김가나", status: "enrolled" as const, cohort: 2026, created_at: "", updated_at: "" };
+    vi.mocked(loadFeeData).mockResolvedValue({
+      students: [student],
+      fees: [{ id: 1, org_id: 1, cohort: 2026, amount: 300000, created_at: "", updated_at: "" }],
+      payments: [],
+      entries: [],
+    });
+    renderDash();
+    const card = await screen.findByRole("region", { name: "학생회비" });
+    expect(within(card).getByText("받아야 할 금액").nextSibling).toHaveTextContent("300,000원");
+    expect(within(card).getByText("미수금").nextSibling).toHaveTextContent("300,000원");
+    cleanup();
+    vi.mocked(loadFeeData).mockClear();
+    renderDash(makeCtx({ canReadRoster: false }));
+    await screen.findByText("승인함 대기 0건");
+    expect(screen.queryByRole("region", { name: "학생회비" })).not.toBeInTheDocument();
+    expect(loadFeeData).not.toHaveBeenCalled();
   });
 });

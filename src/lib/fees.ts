@@ -1,0 +1,190 @@
+// 학생회비: per-student payment state, the roster merge preview and the summary. Pure functions; the DB checks
+// everything again (import_roster, set_payment_links, the legacy_payments request).
+import { MAX_AMOUNT } from "./ledgerFormat";
+import type { CohortFee, LegacyBasis, RosterRow, Student, StudentPayment, StudentStatus, Transaction } from "../types/ledger";
+
+export const STUDENT_STATUS_LABELS: Record<StudentStatus, string> = {
+  enrolled: "재학",
+  leave: "휴학",
+  graduated: "졸업",
+  withdrawn: "제적·자퇴",
+  unknown: "상태 확인 필요",
+};
+
+export const BASIS_LABELS: Record<LegacyBasis, string> = { excel: "기존 엑셀", bank: "통장 내역", none: "근거 없음(초기 조정)" };
+
+export type PayState = "no_fee" | "unpaid" | "partial" | "paid" | "over";
+export const PAY_STATE_LABELS: Record<PayState, string> = {
+  no_fee: "회비 기준 없음",
+  unpaid: "미납",
+  partial: "부분 납부",
+  paid: "완납",
+  over: "초과 납부",
+};
+
+export interface StudentFee {
+  due: number | null; // the cohort's fee; null = no fee set for that cohort yet (not 0: nobody is 완납 by default)
+  paid: number;
+  state: PayState;
+}
+
+/** Students who owe the fee; unknown (상태 확인 필요) is reported on its own line. */
+const OWES = (s: StudentStatus) => s === "enrolled" || s === "leave";
+
+/** paid = legacy rows + links of approved deposits (approvedIds: ids of listFeeEntries). */
+export function studentFees(
+  students: Student[],
+  fees: CohortFee[],
+  payments: StudentPayment[],
+  approvedIds: Set<number>,
+): Map<number, StudentFee> {
+  const feeOf = new Map(fees.map((f) => [f.cohort, f.amount]));
+  const paid = new Map<number, number>();
+  for (const p of payments) {
+    if (p.source === "legacy" || (p.transaction_id != null && approvedIds.has(p.transaction_id))) {
+      paid.set(p.student_id, (paid.get(p.student_id) ?? 0) + p.amount);
+    }
+  }
+  const out = new Map<number, StudentFee>();
+  for (const s of students) {
+    const due = feeOf.get(s.cohort) ?? null;
+    const p = paid.get(s.id) ?? 0;
+    const state: PayState =
+      due == null ? "no_fee" : p <= 0 ? "unpaid" : p < due ? "partial" : p === due ? "paid" : "over";
+    out.set(s.id, { due, paid: p, state });
+  }
+  return out;
+}
+
+/** What is still owed (0 when paid up or over), null when the cohort has no fee. */
+export const remaining = (f: StudentFee | undefined): number | null => (f?.due == null ? null : Math.max(f.due - f.paid, 0));
+
+export interface FeeSummary {
+  due: number; // 받아야 할 금액: 재학·휴학 students' fees
+  received: number; // 받은 금액 from them, also from those whose cohort has no fee yet
+  outstanding: number; // 미수금
+  unknownCount: number; // 상태 확인 필요 students, outside the sums above
+  unknownOutstanding: number;
+  noFeeCount: number; // 재학·휴학 students whose cohort has no fee yet
+  refund: number; // 돌려줄 금액: paid beyond the fee, any status
+  unlinked: number; // 미연결 입금: approved 학생회비 deposits not yet split between students
+}
+
+export function feeSummary(
+  students: Student[],
+  fees: Map<number, StudentFee>,
+  entries: Transaction[],
+  payments: StudentPayment[],
+): FeeSummary {
+  const sum: FeeSummary = { due: 0, received: 0, outstanding: 0, unknownCount: 0, unknownOutstanding: 0, noFeeCount: 0, refund: 0, unlinked: 0 };
+  for (const s of students) {
+    const f = fees.get(s.id);
+    if (!f) continue;
+    if (f.due != null) sum.refund += Math.max(f.paid - f.due, 0);
+    if (s.status === "unknown") {
+      sum.unknownCount++;
+      sum.unknownOutstanding += remaining(f) ?? 0;
+    } else if (OWES(s.status)) {
+      sum.received += f.paid;
+      if (f.due == null) sum.noFeeCount++;
+      else {
+        sum.due += f.due;
+        sum.outstanding += remaining(f)!;
+      }
+    }
+  }
+  const linked = new Map<number, number>();
+  for (const p of payments) {
+    if (p.source === "ledger" && p.transaction_id != null) linked.set(p.transaction_id, (linked.get(p.transaction_id) ?? 0) + p.amount);
+  }
+  for (const e of entries) sum.unlinked += Math.max(e.amount - (linked.get(e.id) ?? 0), 0);
+  return sum;
+}
+
+// ---- 명단 올리기 (mirrors import_roster: the same file gives the same result there) ----
+
+export const STUDENT_NO = /^[0-9]{4,15}$/;
+export const MAX_ROSTER_ROWS = 5000;
+
+/** 회비 기준 연도 of a new 학번: the first 2 digits (21… = 2021) or 4 digits (2021…). */
+export const cohortOf = (studentNo: string, digits: 2 | 4): number =>
+  digits === 4 ? Number(studentNo.slice(0, 4)) : 2000 + Number(studentNo.slice(0, 2));
+
+/** First guess for a status value of the department's file; the screen lets the user change each mapping. */
+export function guessStatus(value: string): StudentStatus {
+  if (value.includes("재학")) return "enrolled";
+  if (value.includes("휴학")) return "leave";
+  if (value.includes("졸업")) return "graduated";
+  if (/제적|자퇴|퇴학/.test(value)) return "withdrawn";
+  return "unknown";
+}
+
+export interface RosterPreview {
+  errors: string[]; // "N번째 줄: …" (N counts the rows sent, header excluded); any error blocks 반영
+  added: RosterRow[];
+  changed: { student: Student; row: RosterRow }[]; // name or status differs
+  unknown: Student[]; // 재학·휴학 students missing from the file
+}
+
+export function previewRoster(current: Student[], rows: RosterRow[], digits: 2 | 4): RosterPreview {
+  const errors: string[] = [];
+  if (rows.length === 0 || rows.length > MAX_ROSTER_ROWS) errors.push(`명단은 1~${MAX_ROSTER_ROWS}명이어야 합니다.`);
+  const byNo = new Map(current.map((s) => [s.student_no, s]));
+  const seen = new Set<string>();
+  const added: RosterRow[] = [];
+  const changed: RosterPreview["changed"] = [];
+  rows.forEach((r, i) => {
+    const line = `${i + 1}번째 줄`;
+    const known = byNo.get(r.student_no);
+    if (!STUDENT_NO.test(r.student_no)) errors.push(`${line}: 학번은 숫자 4~15자리여야 합니다.`);
+    else if (seen.has(r.student_no)) errors.push(`${line}: 학번이 앞줄과 겹칩니다.`);
+    else if (!known && digits === 4 && (cohortOf(r.student_no, 4) < 2000 || cohortOf(r.student_no, 4) > 2100)) {
+      errors.push(`${line}: 학번 앞 4자리가 입학년도(2000~2100)가 아닙니다. 2자리를 골라 보세요.`);
+    }
+    const len = [...r.name].length;
+    if (len < 1 || len > 50) errors.push(`${line}: 이름은 1~50자여야 합니다.`);
+    seen.add(r.student_no);
+    if (!known) added.push(r);
+    else if (known.name !== r.name || known.status !== r.status) changed.push({ student: known, row: r });
+  });
+  const unknown = current.filter((s) => OWES(s.status) && !seen.has(s.student_no));
+  return { errors, added, changed, unknown };
+}
+
+// ---- 과거 납부 가져오기 (a legacy_payments request) ----
+
+export interface LegacyRow {
+  student_id: number;
+  amount: number;
+  basis: LegacyBasis;
+}
+
+/** Pasted 학번 + 금액 (blank = that cohort's fee) → request rows; any error blocks the request. */
+export function previewLegacy(
+  students: Student[],
+  fees: CohortFee[],
+  input: { student_no: string; amount: string }[],
+  basis: LegacyBasis,
+): { rows: LegacyRow[]; errors: string[] } {
+  const errors: string[] = [];
+  if (input.length === 0 || input.length > MAX_ROSTER_ROWS) errors.push(`과거 납부 목록은 1~${MAX_ROSTER_ROWS}명이어야 합니다.`);
+  const byNo = new Map(students.map((s) => [s.student_no, s]));
+  const feeOf = new Map(fees.map((f) => [f.cohort, f.amount]));
+  const seen = new Set<number>();
+  const rows: LegacyRow[] = [];
+  input.forEach((r, i) => {
+    const line = `${i + 1}번째 줄`;
+    const s = byNo.get(r.student_no);
+    if (!s) return void errors.push(`${line}: 명단에 없는 학번입니다.`);
+    if (seen.has(s.id)) return void errors.push(`${line}: 같은 학생이 앞줄에 있습니다.`);
+    seen.add(s.id);
+    const text = r.amount.replace(/[,\s원]/g, "");
+    const amount = text === "" ? (feeOf.get(s.cohort) ?? null) : /^-?\d+$/.test(text) ? Number(text) : NaN;
+    if (amount == null) return void errors.push(`${line}: 금액이 비어 있고 ${s.cohort}학번 회비 기준도 없습니다.`);
+    if (!Number.isInteger(amount) || amount === 0 || Math.abs(amount) > MAX_AMOUNT) {
+      return void errors.push(`${line}: 금액은 0이 아닌 정수(1억 원 이하)여야 합니다.`);
+    }
+    rows.push({ student_id: s.id, amount, basis });
+  });
+  return { rows, errors };
+}

@@ -1,0 +1,155 @@
+import { describe, expect, it } from "vitest";
+import { cohortOf, feeSummary, guessStatus, previewLegacy, previewRoster, remaining, studentFees } from "../fees";
+import type { CohortFee, Student, StudentPayment, StudentStatus, Transaction } from "../../types/ledger";
+
+const st = (id: number, student_no: string, status: StudentStatus = "enrolled", cohort = 2024, name = `학생${id}`): Student => ({
+  id, org_id: 1, student_no, name, status, cohort, created_at: "", updated_at: "",
+});
+const fee = (cohort: number, amount: number): CohortFee => ({ id: cohort, org_id: 1, cohort, amount, created_at: "", updated_at: "" });
+const link = (student_id: number, transaction_id: number, amount: number): StudentPayment => ({
+  id: student_id * 100 + transaction_id, org_id: 1, student_id, source: "ledger", transaction_id, amount, basis: null, request_id: null, created_at: "",
+});
+const legacy = (student_id: number, amount: number): StudentPayment => ({
+  id: student_id * 1000, org_id: 1, student_id, source: "legacy", transaction_id: null, amount, basis: "excel", request_id: 1, created_at: "",
+});
+const entry = (id: number, amount: number) => ({ id, amount }) as Transaction;
+
+describe("studentFees", () => {
+  it("counts legacy rows and links of approved deposits only; a cohort without a fee is 기준 없음, not 완납", () => {
+    const students = [st(1, "2024000001"), st(2, "2024000002"), st(3, "2024000003"), st(4, "2024000004"), st(5, "2023000005", "enrolled", 2023)];
+    const payments = [
+      link(1, 10, 300000), // approved: 완납
+      link(2, 10, 100000), // approved: 부분
+      link(2, 11, 200000), // draft or pending deposit 11: not paid yet
+      legacy(3, 400000), // 초과
+      legacy(3, -50000), // adjustment
+      legacy(5, 1000),
+    ];
+    const f = studentFees(students, [fee(2024, 300000)], payments, new Set([10]));
+    expect(f.get(1)).toEqual({ due: 300000, paid: 300000, state: "paid" });
+    expect(f.get(2)).toEqual({ due: 300000, paid: 100000, state: "partial" });
+    expect(f.get(3)).toEqual({ due: 300000, paid: 350000, state: "over" });
+    expect(f.get(4)?.state).toBe("unpaid");
+    expect(f.get(5)).toEqual({ due: null, paid: 1000, state: "no_fee" });
+    expect(remaining(f.get(2))).toBe(200000);
+    expect(remaining(f.get(3))).toBe(0);
+    expect(remaining(f.get(5))).toBeNull();
+  });
+});
+
+describe("feeSummary", () => {
+  it("sums 재학·휴학 only, reports 상태 확인 필요 apart, refunds any status, and unlinked deposit money", () => {
+    const students = [
+      st(1, "2024000001"),
+      st(2, "2024000002", "leave"),
+      st(3, "2024000003", "unknown"),
+      st(4, "2024000004", "graduated"),
+      st(5, "2023000005", "enrolled", 2023),
+    ];
+    const payments = [link(1, 10, 300000), link(2, 10, 100000), legacy(4, 500000)];
+    const fees = studentFees(students, [fee(2024, 300000)], payments, new Set([10, 12]));
+    expect(feeSummary(students, fees, [entry(10, 450000), entry(12, 30000)], payments)).toEqual({
+      due: 600000,
+      received: 400000, // the 2023 student (no fee set) paid nothing here
+      outstanding: 200000,
+      unknownCount: 1,
+      unknownOutstanding: 300000,
+      noFeeCount: 1,
+      refund: 200000, // the graduate paid 500,000 of 300,000
+      unlinked: 80000, // 50,000 of deposit 10 + all of deposit 12
+    });
+  });
+});
+
+describe("previewRoster", () => {
+  const current = [
+    st(1, "2021000001", "enrolled", 2021, "김가나"),
+    st(2, "2021000002", "leave", 2021, "이다라"),
+    st(3, "2019000003", "graduated", 2019, "박마바"),
+    st(4, "2022000004", "enrolled", 2022, "최사아"),
+  ];
+  it("adds new 학번, changes name or status, marks missing 재학·휴학 unknown, keeps graduates", () => {
+    const p = previewRoster(
+      current,
+      [
+        { student_no: "2021000001", name: "김가나", status: "enrolled" }, // same: no change
+        { student_no: "2021000002", name: "이다라", status: "enrolled" }, // 휴학 → 재학
+        { student_no: "2026000005", name: "정자차", status: "enrolled" },
+      ],
+      4,
+    );
+    expect(p.errors).toEqual([]);
+    expect(p.added.map((r) => r.student_no)).toEqual(["2026000005"]);
+    expect(p.changed.map((c) => c.student.id)).toEqual([2]);
+    expect(p.unknown.map((s) => s.id)).toEqual([4]); // the graduate (3) stays as is
+  });
+
+  it("refuses what import_roster refuses, by line", () => {
+    const p = previewRoster(
+      current,
+      [
+        { student_no: "21-0001", name: "가", status: "enrolled" },
+        { student_no: "2026000005", name: "", status: "enrolled" },
+        { student_no: "2026000005", name: "나", status: "enrolled" },
+        { student_no: "9999000006", name: "다", status: "enrolled" }, // new: 4-digit cohort out of range
+        { student_no: "2021000001", name: "가".repeat(51), status: "enrolled" },
+      ],
+      4,
+    );
+    expect(p.errors).toEqual([
+      "1번째 줄: 학번은 숫자 4~15자리여야 합니다.",
+      "2번째 줄: 이름은 1~50자여야 합니다.",
+      "3번째 줄: 학번이 앞줄과 겹칩니다.",
+      "4번째 줄: 학번 앞 4자리가 입학년도(2000~2100)가 아닙니다. 2자리를 골라 보세요.",
+      "5번째 줄: 이름은 1~50자여야 합니다.",
+    ]);
+    expect(previewRoster(current, [], 2).errors).toEqual(["명단은 1~5000명이어야 합니다."]);
+  });
+
+  it("checks the 4-digit cohort only for new 학번 (a known student keeps its cohort)", () => {
+    const known = [st(9, "24000001", "enrolled", 2024)];
+    expect(previewRoster(known, [{ student_no: "24000001", name: "학생9", status: "enrolled" }], 4).errors).toEqual([]);
+  });
+});
+
+describe("cohortOf · guessStatus", () => {
+  it("reads 2 or 4 leading digits, and guesses Korean status words", () => {
+    expect(cohortOf("21000001", 2)).toBe(2021);
+    expect(cohortOf("2021000001", 4)).toBe(2021);
+    expect(["재학", "휴학생", "졸업", "자퇴", "제적", "수료"].map(guessStatus)).toEqual([
+      "enrolled", "leave", "graduated", "withdrawn", "withdrawn", "unknown",
+    ]);
+  });
+});
+
+describe("previewLegacy", () => {
+  it("fills a blank amount with the cohort fee, keeps negative adjustments, and refuses unknown, duplicate or bad rows", () => {
+    const students = [st(1, "2024000001"), st(2, "2023000002", "enrolled", 2023), st(3, "2024000003")];
+    const p = previewLegacy(
+      students,
+      [fee(2024, 300000)],
+      [
+        { student_no: "2024000001", amount: "" },
+        { student_no: "2024000003", amount: "-50,000원" },
+        { student_no: "2023000002", amount: "" },
+        { student_no: "2099000009", amount: "1000" },
+        { student_no: "2024000001", amount: "1000" },
+        { student_no: "2024000003", amount: "0" },
+      ],
+      "bank",
+    );
+    expect(p.rows).toEqual([
+      { student_id: 1, amount: 300000, basis: "bank" },
+      { student_id: 3, amount: -50000, basis: "bank" },
+    ]);
+    expect(p.errors).toEqual([
+      "3번째 줄: 금액이 비어 있고 2023학번 회비 기준도 없습니다.",
+      "4번째 줄: 명단에 없는 학번입니다.",
+      "5번째 줄: 같은 학생이 앞줄에 있습니다.",
+      "6번째 줄: 같은 학생이 앞줄에 있습니다.",
+    ]);
+    expect(previewLegacy(students, [], [{ student_no: "2024000001", amount: "0" }], "none").errors).toEqual([
+      "1번째 줄: 금액은 0이 아닌 정수(1억 원 이하)여야 합니다.",
+    ]);
+  });
+});

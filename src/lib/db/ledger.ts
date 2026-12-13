@@ -7,9 +7,16 @@ import type {
   ChangeRequest,
   ChangeRequestKind,
   ChangeRequestStatus,
+  CohortFee,
   DraftInput,
   EvidenceInput,
+  FeeData,
   LedgerEvent,
+  PaymentLink,
+  RosterRow,
+  Student,
+  StudentPayment,
+  StudentStatus,
   RequestAction,
   Signoff,
   Transaction,
@@ -28,6 +35,8 @@ const CONSTRAINT_MESSAGES: [string, string][] = [
   // two approvals of the same new name racing each other
   ["categories_org_id_kind_name_key", "이미 같은 이름의 항목이 있습니다."],
   ["events_fiscal_year_id_name_key", "이미 같은 이름의 행사가 있습니다."],
+  ["cohort_fees_org_id_cohort_key", "이 학번의 회비 기준이 방금 정해졌습니다. 목록을 다시 확인해 주세요."],
+  ["student_payments_one_link", "같은 학생이 이 거래에 두 번 연결될 수 없습니다."],
 ];
 
 /** Korean message for a failed write: the DB's own Korean text, a known constraint, or a generic notice. */
@@ -309,4 +318,100 @@ export async function evidenceUrl(path: string): Promise<string> {
   const r = await supabase.storage.from(BUCKET).createSignedUrl(path, 600);
   if (r.error || !r.data) throw new Error("증빙을 불러오지 못했습니다.");
   return r.data.signedUrl;
+}
+
+// ---- 3계단 학생 명단·학생회비 (organization-wide; RLS returns rows only to officers of an open or pending year) ----
+
+/** The whole roster of an organization, 학번 order. */
+export function listStudents(orgId: number): Promise<Student[]> {
+  return fetchAll<Student>((from, to) =>
+    supabase.from("students").select("*", { count: "exact" }).eq("org_id", orgId).order("student_no").order("id").range(from, to),
+  );
+}
+
+/** Students by internal id (a transaction's links, a request's student). */
+export async function studentsByIds(ids: number[]): Promise<Student[]> {
+  const unique = [...new Set(ids)];
+  if (unique.length === 0) return [];
+  const r = await supabase.from("students").select("*").in("id", unique);
+  if (r.error) throw new Error(LOAD_FAILED);
+  return r.data as Student[];
+}
+
+export function listCohortFees(orgId: number): Promise<CohortFee[]> {
+  return fetchAll<CohortFee>((from, to) =>
+    supabase.from("cohort_fees").select("*", { count: "exact" }).eq("org_id", orgId).order("cohort").range(from, to),
+  );
+}
+
+/** Every payment row of an organization: legacy ones and the links of transactions the caller can read. */
+export function listStudentPayments(orgId: number): Promise<StudentPayment[]> {
+  return fetchAll<StudentPayment>((from, to) =>
+    supabase.from("student_payments").select("*", { count: "exact" }).eq("org_id", orgId).order("id").range(from, to),
+  );
+}
+
+/** Student links of one transaction. */
+export async function listPaymentLinks(transactionId: number): Promise<StudentPayment[]> {
+  const r = await supabase.from("student_payments").select("*").eq("transaction_id", transactionId).order("id");
+  if (r.error) throw new Error(LOAD_FAILED);
+  return r.data as StudentPayment[];
+}
+
+/**
+ * Approved 학생회비 deposits of every year (a student pays once, at entry: a 2025 payment still counts in 2026).
+ * Only their links count as paid.
+ */
+export function listFeeEntries(orgId: number, feeCategoryId: number): Promise<Transaction[]> {
+  return fetchAll<Transaction>((from, to) =>
+    supabase
+      .from("ledger_entries")
+      .select("*", { count: "exact" })
+      .eq("org_id", orgId)
+      .eq("kind", "income")
+      .eq("category_id", feeCategoryId)
+      .order("id")
+      .range(from, to),
+  );
+}
+
+/** Merge the department's roster by 학번 (officers of the open year). cohortDigits: how many leading digits give the year. */
+export function importRoster(
+  orgId: number,
+  rows: RosterRow[],
+  cohortDigits: 2 | 4,
+): Promise<{ added: number; updated: number; unknown: number }> {
+  return write("import_roster", { p_org: orgId, p_rows: rows, p_cohort_digits: cohortDigits });
+}
+
+/** Name and status of one student. s.updated_at goes back exactly as loaded. */
+export async function updateStudent(s: Pick<Student, "id" | "updated_at">, name: string, status: StudentStatus): Promise<void> {
+  await write<null>("update_student", { p_id: s.id, p_name: name, p_status: status, p_expected_updated_at: s.updated_at });
+}
+
+/** Replace the student links of an own draft/rejected 학생회비 income row; [] removes them all. */
+export async function setPaymentLinks(transactionId: number, links: PaymentLink[]): Promise<void> {
+  await write<null>("set_payment_links", {
+    p_id: transactionId,
+    p_links: links.map((l) => ({ student_id: l.student_id, amount: l.amount })),
+  });
+}
+
+/** Everything the payment states need; empty rows for whoever cannot read the roster (RLS). */
+export async function loadFeeData(orgId: number): Promise<FeeData> {
+  const fee = (await listCategories(orgId)).find((c) => c.student_fee);
+  const [students, fees, payments, entries] = await Promise.all([
+    listStudents(orgId),
+    listCohortFees(orgId),
+    listStudentPayments(orgId),
+    fee ? listFeeEntries(orgId, fee.id) : [],
+  ]);
+  return { students, fees, payments, entries };
+}
+
+/** "이름(학번)" of the students named in student_cohort requests (for describeRequest); empty when there are none. */
+export async function requestStudentNames(requests: ChangeRequest[]): Promise<Map<number, string>> {
+  const ids = requests.filter((r) => r.kind === "student_cohort").map((r) => Number(r.payload.student_id));
+  const students = await studentsByIds(ids);
+  return new Map(students.map((s) => [s.id, `${s.name}(${s.student_no})`]));
 }

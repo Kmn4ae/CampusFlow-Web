@@ -1,9 +1,10 @@
-import { render, screen } from "@testing-library/react";
+import { cleanup, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  cancelTransaction, clearDuplicate, listCategories, listEvents, loadTransactionDetail, rejectTransaction, requestVoid, signTransaction,
+  cancelTransaction, clearDuplicate, listCategories, listEvents, listPaymentLinks, loadTransactionDetail, rejectTransaction, requestVoid,
+  signTransaction, studentsByIds,
 } from "../../lib/db/ledger";
 import { makeCtx, year } from "../../test/orgFixtures";
 import type { Transaction, TransactionAction, TransactionDetail } from "../../types/ledger";
@@ -38,8 +39,10 @@ function renderPage(ctx = makeCtx()) {
 }
 
 beforeEach(() => {
+  vi.mocked(listPaymentLinks).mockResolvedValue([]);
+  vi.mocked(studentsByIds).mockResolvedValue([]);
   vi.mocked(listCategories).mockResolvedValue([
-    { id: 2, org_id: 1, kind: "expense", name: "행사비", sort_order: 1, hidden: false, created_at: "" },
+    { id: 2, org_id: 1, kind: "expense", name: "행사비", sort_order: 1, hidden: false, created_at: "", student_fee: false },
   ]);
   vi.mocked(listEvents).mockResolvedValue([{ id: 5, org_id: 1, fiscal_year_id: 2, name: "MT", hidden: false, created_at: "" }]);
   vi.mocked(rejectTransaction).mockResolvedValue();
@@ -203,5 +206,27 @@ describe("TransactionDetailPage", () => {
     await screen.findByText("거래 상세");
     expect(screen.queryByRole("button", { name: "같은 항목·행사로 하나 더" })).toBeNull();
     expect(screen.queryByLabelText("중복이 아님을 확인합니다")).toBeNull();
+  });
+
+  it("학생회비 거래는 연결된 학생을 보여주고, 명단을 못 읽으면 연결을 부르지 않는다(0행을 '없음'으로 보이지 않게)", async () => {
+    vi.mocked(listCategories).mockResolvedValue([
+      { id: 4, org_id: 1, kind: "income", name: "학생회비", sort_order: 1, hidden: false, created_at: "", student_fee: true },
+    ]);
+    vi.mocked(loadTransactionDetail).mockResolvedValue(detail([], { tx: { ...tx, kind: "income", category_id: 4, amount: 500000 } }));
+    vi.mocked(listPaymentLinks).mockResolvedValue([
+      { id: 1, org_id: 1, student_id: 3, source: "ledger", transaction_id: 7, amount: 300000, basis: null, request_id: null, created_at: "" },
+    ]);
+    vi.mocked(studentsByIds).mockResolvedValue([
+      { id: 3, org_id: 1, student_no: "2026000003", name: "박마바", status: "enrolled", cohort: 2026, created_at: "", updated_at: "" },
+    ]);
+    renderPage();
+    expect(await screen.findByText("2026000003 박마바")).toBeInTheDocument();
+    expect(screen.getByText(/합계 300,000원 · 미연결 200,000원/)).toBeInTheDocument();
+    cleanup();
+    vi.mocked(listPaymentLinks).mockClear();
+    renderPage(makeCtx({ canReadRoster: false }));
+    await screen.findByText("간식");
+    expect(screen.queryByText("연결된 학생")).not.toBeInTheDocument();
+    expect(listPaymentLinks).not.toHaveBeenCalled();
   });
 });

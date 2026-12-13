@@ -4,7 +4,7 @@ import { Link, MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   cancelRequest, ledgerErrorMessage, listCategories, listEvents, listRequests, rejectRequest, reorderCategories,
-  requestActions, requestChange, signRequest,
+  requestActions, requestChange, requestStudentNames, signRequest,
 } from "../../lib/db/ledger";
 import { notify } from "../../components/Toast";
 import { makeCtx, year } from "../../test/orgFixtures";
@@ -15,7 +15,7 @@ vi.mock("../../lib/db/ledger");
 vi.mock("../../components/Toast");
 
 const cat = (id: number, kind: Category["kind"], name: string, hidden = false): Category => ({
-  id, org_id: 1, kind, name, sort_order: id, hidden, created_at: "",
+  id, org_id: 1, kind, name, sort_order: id, hidden, created_at: "", student_fee: false,
 });
 const req = (id: number, over: Partial<ChangeRequest> = {}): ChangeRequest => ({
   id, org_id: 1, fiscal_year_id: 2, kind: "category_add", payload: { kind: "expense", name: "회의비" },
@@ -299,5 +299,19 @@ describe("SettingsPage", () => {
     rerender(<MemoryRouter><SettingsPage ctx={{ ...ctx, year: year(1, 2025) }} /></MemoryRouter>);
     await screen.findByText("MT");
     expect(listEvents).toHaveBeenLastCalledWith(1);
+  });
+
+  it("학생회비 항목에는 숨기기 버튼이 없다(DB가 거부)", async () => {
+    vi.mocked(listCategories).mockResolvedValue([{ ...cat(1, "income", "학생회비"), student_fee: true }, cat(4, "income", "후원")]);
+    renderPage(makeCtx(), [], [], "수입 항목");
+    const list = await screen.findByRole("region", { name: "수입 항목" });
+    expect(within(within(list).getByText("학생회비").closest("li")!).queryByRole("button", { name: "숨기기" })).not.toBeInTheDocument();
+    expect(within(within(list).getByText("후원").closest("li")!).getByRole("button", { name: "숨기기" })).toBeInTheDocument();
+  });
+
+  it("학생 요청은 명단을 읽을 수 있을 때 이름(학번)으로 보여준다", async () => {
+    vi.mocked(requestStudentNames).mockResolvedValue(new Map([[9, "김가나(2026000009)"]]));
+    renderPage(makeCtx(), [], [req(1, { kind: "student_cohort", payload: { student_id: 9, cohort: 2025 } })], "변경 요청");
+    expect(await screen.findByText("회비 기준 연도 변경: 김가나(2026000009) → 2025학번")).toBeInTheDocument();
   });
 });

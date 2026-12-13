@@ -12,6 +12,7 @@ const NAV = [
   { to: "/", label: "대시보드", end: true },
   { to: "/ledger", label: "장부" },
   { to: "/inbox", label: "승인함" },
+  { to: "/students", label: "학생·회비", roster: true }, // only officers of an open or pending year (can_read_roster)
   { to: "/officers", label: "임원" },
   { to: "/settings", label: "설정" },
 ];
@@ -219,7 +220,7 @@ export default function Layout({
             </select>
           </label>
           <nav className="flex flex-col gap-1">
-            {NAV.map(({ to, label, end }) => (
+            {NAV.filter((n) => !n.roster || ctx.canReadRoster).map(({ to, label, end }) => (
               <NavLink
                 key={to}
                 to={to}

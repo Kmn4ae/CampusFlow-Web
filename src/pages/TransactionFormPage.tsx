@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Upload } from "lucide-react";
 import { useNavigate, useParams, useSearchParams } from "react-router";
 import {
@@ -9,8 +9,11 @@ import {
   ledgerErrorMessage,
   listCategories,
   listEvents,
+  listPaymentLinks,
+  loadFeeData,
   loadTransactionDetail,
   saveDraft,
+  setPaymentLinks,
   submitTransaction,
   uploadEvidence,
 } from "../lib/db/ledger";
@@ -18,7 +21,19 @@ import { ALLOWED_EXTENSIONS, fileError, ocrReceipt } from "../lib/api";
 import { KIND_LABELS, canWriteCarryover, counterpartyLabel, formatWon, parseAmount, priorYearForCorrection } from "../lib/ledgerFormat";
 import { notify } from "../components/Toast";
 import EvidenceView from "../components/EvidenceView";
-import type { Category, DraftInput, EvidenceInput, LedgerEvent, Transaction, TransactionDetail, TransactionKind } from "../types/ledger";
+import PaymentLinksField, { checkLinks, type LinkDraft } from "../components/PaymentLinksField";
+import { studentFees } from "../lib/fees";
+import type {
+  Category,
+  DraftInput,
+  EvidenceInput,
+  FeeData,
+  LedgerEvent,
+  StudentPayment,
+  Transaction,
+  TransactionDetail,
+  TransactionKind,
+} from "../types/ledger";
 import type { FiscalYear, OrgContextValue } from "../types/org";
 
 interface Loaded {
@@ -26,6 +41,8 @@ interface Loaded {
   events: LedgerEvent[];
   src: TransactionDetail | null; // edit target or the approved row being corrected
   like: Transaction | null; // "같은 항목·행사로 하나 더": its kind, category and event start the new row
+  fee: FeeData | null; // roster and payments for 학생 연결; null for whoever cannot read the roster
+  links: StudentPayment[]; // the edited row's links, or the corrected original's (a correction starts with them)
 }
 
 export default function TransactionFormPage({ ctx }: { ctx: OrgContextValue }) {
@@ -39,6 +56,7 @@ export default function TransactionFormPage({ ctx }: { ctx: OrgContextValue }) {
   const likeId = srcId == null && search.get("like") ? Number(search.get("like")) : null;
   const [data, setData] = useState<Loaded | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const roster = ctx.canReadRoster;
 
   useEffect(() => {
     if (yearId == null || orgId == null) return;
@@ -50,14 +68,18 @@ export default function TransactionFormPage({ ctx }: { ctx: OrgContextValue }) {
       listEvents(yearId),
       srcId == null ? null : loadTransactionDetail(srcId),
       likeId == null ? null : loadTransactionDetail(likeId),
+      roster ? loadFeeData(orgId) : null,
+      // A failed load stops the form: saving would otherwise replace the row's links with an empty list
+      roster && srcId != null ? listPaymentLinks(srcId) : [],
     ]).then(
-      ([categories, events, src, like]) => !stale && setData({ categories, events, src, like: like?.tx ?? null }),
+      ([categories, events, src, like, fee, links]) =>
+        !stale && setData({ categories, events, src, like: like?.tx ?? null, fee, links }),
       () => !stale && setError("거래 정보를 불러오지 못했습니다."),
     );
     return () => {
       stale = true;
     };
-  }, [yearId, orgId, srcId, likeId]);
+  }, [yearId, orgId, srcId, likeId, roster]);
 
   if (!year) return <p className="text-slate-500">선택된 회계연도가 없습니다.</p>;
   if (readOnlyReason) return <p className="text-slate-500">읽기 전용 연도에서는 거래를 작성할 수 없습니다.</p>;
@@ -107,6 +129,12 @@ function TransactionForm({ ctx, year, data, editing }: { ctx: OrgContextValue; y
   const [summary, setSummary] = useState(tx?.summary ?? "");
   const [counterparty, setCounterparty] = useState(tx?.counterparty ?? "");
   const [memo, setMemo] = useState(tx?.memo ?? "");
+  const [links, setLinks] = useState<LinkDraft[]>(data.links.map((l) => ({ student_id: l.student_id, amount: String(l.amount) })));
+  const fee = data.fee;
+  const fees = useMemo(
+    () => (fee ? studentFees(fee.students, fee.fees, fee.payments, new Set(fee.entries.map((e) => e.id))) : new Map()),
+    [fee],
+  );
   const [savedId, setSavedId] = useState<number | null>(null); // a failed submit must not create a second draft on retry
   const [evidence, setEvidence] = useState<Evidence>(
     tx?.evidence_path ? { kind: "keep", path: tx.evidence_path, total: tx.evidence_total } : NO_EVIDENCE,
@@ -137,7 +165,11 @@ function TransactionForm({ ctx, year, data, editing }: { ctx: OrgContextValue; y
   latest.current = { dateTouched, range };
   const evidenceTotal = carryover || evidence.kind === "none" ? null : evidence.total;
   const mismatch = evidenceTotal != null && amountResult.value != null && evidenceTotal !== amountResult.value;
+  // Only 학생회비 income rows take links; on any other row save_draft drops them, so nothing is sent
+  const isFee = kind === "income" && data.categories.some((c) => String(c.id) === categoryId && c.student_fee);
+  const linkError = isFee && fee ? checkLinks(links, amountResult.value).error : null;
   const valid =
+    linkError == null &&
     amountResult.value != null &&
     summary.trim() !== "" &&
     (carryover || (categoryId !== "" && actualDate >= range.starts_on && actualDate <= range.ends_on));
@@ -242,6 +274,8 @@ function TransactionForm({ ctx, year, data, editing }: { ctx: OrgContextValue; y
       const uid = evidence.kind === "new" ? await currentUserId() : null; // the account this save belongs to
       const newId = await saveDraft(input);
       setSavedId(newId);
+      // Before the evidence: declining a duplicate stops there, and the links must already be saved
+      if (isFee && fee) await setPaymentLinks(newId, links.map((l) => ({ student_id: l.student_id, amount: Number(l.amount) })));
       if (!(await syncEvidence(newId, uid))) {
         // The draft is saved; the uploaded file stays for a retry, and nothing is submitted
         setError("임시저장은 했지만 증빙은 붙이지 않았습니다. 다른 파일을 고르거나 다시 저장해 중복 의심으로 붙일 수 있습니다.");
@@ -336,6 +370,9 @@ function TransactionForm({ ctx, year, data, editing }: { ctx: OrgContextValue; y
             ))}
           </select>
         </label>
+      )}
+      {isFee && fee && (
+        <PaymentLinksField students={fee.students} fees={fees} links={links} txAmount={amountResult.value} disabled={busy} onChange={setLinks} />
       )}
       {!carryover && events.length > 0 && (eventOpen ? (
         <label className="block text-sm">
