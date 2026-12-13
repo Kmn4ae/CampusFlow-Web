@@ -14,6 +14,12 @@ import type {
 
 export const MAX_AMOUNT = 100_000_000;
 
+/** What a role may do, e.g. "확인 · 승인"; shown next to the role name. */
+export function permissionLabel(r: OrgRole): string {
+  const flags = [r.can_confirm && "확인", r.can_approve && "승인", r.can_proxy_approve && "대행"].filter(Boolean);
+  return flags.length ? flags.join(" · ") : "권한 없음";
+}
+
 export const KIND_LABELS: Record<TransactionKind, string> = { income: "수입", expense: "지출", carryover: "이월금" };
 
 export const STATUS_LABELS: Record<TransactionStatus, string> = {

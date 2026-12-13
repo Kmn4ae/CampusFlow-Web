@@ -92,16 +92,16 @@ export default function LedgerListPage({ ctx }: { ctx: OrgContextValue }) {
           ))}
         </select>
       </div>
-      <table className="w-full text-left text-sm" aria-label="거래 목록">
-        <thead className="text-slate-500">
+      <table className="w-full border-collapse border border-slate-200 bg-white text-left text-sm" aria-label="거래 목록">
+        <thead className="bg-slate-50 text-slate-500">
           <tr>
-            <th className="py-1">날짜</th>
-            <th className="py-1">종류</th>
-            <th className="py-1">항목</th>
-            <th className="py-1">행사</th>
-            <th className="py-1">적요</th>
-            <th className="py-1 text-right">금액</th>
-            <th className="py-1">상태</th>
+            <th className="border border-slate-200 px-2 py-1">날짜</th>
+            <th className="border border-slate-200 px-2 py-1">종류</th>
+            <th className="border border-slate-200 px-2 py-1">항목</th>
+            <th className="border border-slate-200 px-2 py-1">행사</th>
+            <th className="border border-slate-200 px-2 py-1">적요</th>
+            <th className="border border-slate-200 px-2 py-1 text-right">금액</th>
+            <th className="border border-slate-200 px-2 py-1">상태</th>
           </tr>
         </thead>
         <tbody>
@@ -111,15 +111,15 @@ export default function LedgerListPage({ ctx }: { ctx: OrgContextValue }) {
               tabIndex={0}
               onClick={() => navigate(`/ledger/${t.id}`)}
               onKeyDown={(e) => e.key === "Enter" && navigate(`/ledger/${t.id}`)}
-              className="cursor-pointer border-t border-slate-100 hover:bg-slate-50"
+              className="cursor-pointer hover:bg-slate-50"
             >
-              <td className="py-1">{t.occurred_on}</td>
-              <td className="py-1">{KIND_LABELS[t.kind]}</td>
-              <td className="py-1">{t.category_id == null ? "" : (names.get(t.category_id) ?? "")}</td>
-              <td className="py-1">{t.event_id == null ? "" : (eventNames.get(t.event_id) ?? "")}</td>
-              <td className="py-1">{t.summary}</td>
-              <td className="py-1 text-right">{formatWon(t.amount)}</td>
-              <td className="py-1">
+              <td className="border border-slate-200 px-2 py-1">{t.occurred_on}</td>
+              <td className="border border-slate-200 px-2 py-1">{KIND_LABELS[t.kind]}</td>
+              <td className="border border-slate-200 px-2 py-1">{t.category_id == null ? "" : (names.get(t.category_id) ?? "")}</td>
+              <td className="border border-slate-200 px-2 py-1">{t.event_id == null ? "" : (eventNames.get(t.event_id) ?? "")}</td>
+              <td className="border border-slate-200 px-2 py-1">{t.summary}</td>
+              <td className="border border-slate-200 px-2 py-1 text-right">{formatWon(t.amount)}</td>
+              <td className="border border-slate-200 px-2 py-1">
                 {STATUS_LABELS[t.status]}
                 {t.prior_year_correction && (
                   <span className="ml-1 rounded bg-amber-100 px-1.5 text-xs text-amber-800">전년도 정정</span>

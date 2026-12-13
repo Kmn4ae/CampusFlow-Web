@@ -418,4 +418,15 @@ describe("TransactionFormPage", () => {
     await screen.findByText("상세 화면");
     expect(attachEvidence).toHaveBeenLastCalledWith(11, null);
   });
+
+  it("증빙 카드는 종류 바로 아래에 있고 자동 채우기 안내를 보여준다", async () => {
+    renderPage();
+    const input = await screen.findByLabelText(/증빙/);
+    expect(screen.getByText("영수증·증빙 파일 선택")).toBeInTheDocument();
+    expect(screen.getByText(/금액·날짜·지급처가 자동으로 채워집니다/)).toBeInTheDocument();
+    const kind = screen.getByLabelText("종류");
+    const category = screen.getByLabelText("항목");
+    expect(kind.compareDocumentPosition(input) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(input.compareDocumentPosition(category) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
 });

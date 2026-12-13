@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router";
+import { Link, MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   cancelRequest, ledgerErrorMessage, listCategories, listEvents, listRequests, rejectRequest, reorderCategories,
@@ -23,14 +23,18 @@ const req = (id: number, over: Partial<ChangeRequest> = {}): ChangeRequest => ({
   created_at: "2026-04-01T01:00:00+00:00", updated_at: "2026-04-02T03:04:05.123456+00:00", ...over,
 });
 
-function renderPage(ctx = makeCtx(), actions: RequestAction[] = [], requests: ChangeRequest[] = []) {
+// Opens a settings tab by its name (the 변경 요청 tab may carry a count)
+const openTab = (name: string) => fireEvent.click(screen.getByRole("tab", { name: new RegExp(`^${name}`) }));
+
+function renderPage(ctx = makeCtx(), actions: RequestAction[] = [], requests: ChangeRequest[] = [], tab = "기본 설정", path = "/settings") {
   vi.mocked(listRequests).mockResolvedValue({ requests, names: new Map([["u1", "김철수"]]) });
   vi.mocked(requestActions).mockResolvedValue(actions);
   render(
-    <MemoryRouter>
+    <MemoryRouter initialEntries={[path]}>
       <SettingsPage ctx={ctx} />
     </MemoryRouter>,
   );
+  openTab(tab);
   return ctx;
 }
 
@@ -56,11 +60,70 @@ const names = (list: string) =>
   within(screen.getByRole("region", { name: list })).getAllByRole("listitem").map((li) => li.querySelector("span")!.textContent);
 
 describe("SettingsPage", () => {
-  it("기존 조직 정보와 역할 권한도 그대로 보여준다", async () => {
+  it("기본 설정 탭에 조직 정보, 역할 탭에 역할 권한을 보여준다", async () => {
     renderPage();
     expect(await screen.findByText("cs")).toBeInTheDocument();
     expect(screen.getByText("3월")).toBeInTheDocument();
+    expect(screen.queryByText("행사비")).toBeNull(); // other tabs stay closed
+    openTab("역할");
+    expect(screen.getByRole("tab", { name: "역할" })).toHaveAttribute("aria-selected", "true");
     expect(screen.getAllByText("승인").length).toBeGreaterThan(0);
+    expect(screen.queryByText("cs")).toBeNull();
+  });
+
+  it("탭은 클릭한 탭의 내용만 보여주고, 변경 요청 탭에 대기 건수를 단다", async () => {
+    renderPage(makeCtx(), [], [req(1), req(2, { status: "confirming" }), req(3, { status: "approved" })]);
+    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["기본 설정", "수입 항목", "지출 항목", "행사", "변경 요청", "역할"]);
+    expect(await screen.findByRole("tab", { name: "변경 요청2" })).toBeInTheDocument();
+    openTab("수입 항목");
+    expect(await screen.findByRole("region", { name: "수입 항목" })).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "지출 항목" })).toBeNull();
+    openTab("행사");
+    expect(screen.getByRole("region", { name: "2026년 행사" })).toBeInTheDocument();
+  });
+
+  it("다른 탭을 보던 중 /settings#requests 링크를 누르면 변경 요청 탭으로 바뀐다", async () => {
+    vi.mocked(listRequests).mockResolvedValue({ requests: [req(1)], names: new Map([["u1", "김철수"]]) });
+    vi.mocked(requestActions).mockResolvedValue([]);
+    render(
+      <MemoryRouter initialEntries={["/settings"]}>
+        <Link to="/settings#requests">요청으로</Link>
+        <SettingsPage ctx={makeCtx()} />
+      </MemoryRouter>,
+    );
+    expect(screen.getByRole("tab", { name: "기본 설정" })).toHaveAttribute("aria-selected", "true");
+    fireEvent.click(screen.getByRole("link", { name: "요청으로" }));
+    expect(screen.getByRole("tab", { name: /^변경 요청/ })).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("탭은 화살표·Home·End로 옮겨 다니며 고른다", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    const basic = screen.getByRole("tab", { name: "기본 설정" });
+    expect(basic).toHaveAttribute("tabindex", "0");
+    expect(screen.getByRole("tab", { name: "역할" })).toHaveAttribute("tabindex", "-1");
+    basic.focus();
+    await user.keyboard("{ArrowRight}");
+    expect(screen.getByRole("tab", { name: "수입 항목" })).toHaveFocus();
+    expect(screen.getByRole("tab", { name: "수입 항목" })).toHaveAttribute("aria-selected", "true");
+    await user.keyboard("{End}");
+    expect(screen.getByRole("tab", { name: "역할" })).toHaveFocus();
+    await user.keyboard("{ArrowRight}");
+    expect(basic).toHaveFocus(); // wraps around
+    await user.keyboard("{ArrowLeft}");
+    expect(screen.getByRole("tab", { name: "역할" })).toHaveAttribute("aria-selected", "true");
+  });
+
+  it("/settings#requests로 들어오면 변경 요청 탭이 열린다", async () => {
+    vi.mocked(listRequests).mockResolvedValue({ requests: [req(1)], names: new Map([["u1", "김철수"]]) });
+    vi.mocked(requestActions).mockResolvedValue([]);
+    render(
+      <MemoryRouter initialEntries={["/settings#requests"]}>
+        <SettingsPage ctx={makeCtx()} />
+      </MemoryRouter>,
+    );
+    expect(screen.getByRole("tab", { name: /^변경 요청/ })).toHaveAttribute("aria-selected", "true");
+    expect(await screen.findByText("항목 추가: 지출 · 회의비")).toBeInTheDocument();
   });
 
   it("지연 기준 일수 변경 요청은 현재 연도로 {days}를 보낸다", async () => {
@@ -76,7 +139,7 @@ describe("SettingsPage", () => {
 
   it("항목 추가 요청은 {kind, name}을 보낸다", async () => {
     const user = userEvent.setup();
-    renderPage();
+    renderPage(makeCtx(), [], [], "지출 항목");
     const list = await screen.findByRole("region", { name: "지출 항목" });
     await user.type(within(list).getByRole("textbox"), "회의비");
     await user.click(within(list).getByRole("button", { name: "추가 요청" }));
@@ -85,7 +148,7 @@ describe("SettingsPage", () => {
 
   it("숨기기·다시 보이기는 category_hide/category_show와 id를 보낸다", async () => {
     const user = userEvent.setup();
-    renderPage();
+    renderPage(makeCtx(), [], [], "지출 항목");
     const list = await screen.findByRole("region", { name: "지출 항목" });
     await user.click(within(within(list).getByText("행사비").closest("li")!).getByRole("button", { name: "숨기기" }));
     expect(requestChange).toHaveBeenCalledWith(2, "category_hide", { id: 2 });
@@ -95,18 +158,28 @@ describe("SettingsPage", () => {
 
   it("읽기 전용 연도는 요청 컨트롤을 모두 숨기고 데이터는 보여준다", async () => {
     renderPage(makeCtx({ readOnlyReason: "closed" }), ["approve", "reject"], [req(1)]);
+    const panel = () => screen.getByRole("tabpanel");
+    const noControls = () => {
+      expect(within(panel()).queryByRole("button")).not.toBeInTheDocument();
+      expect(within(panel()).queryByRole("textbox")).not.toBeInTheDocument();
+      expect(within(panel()).queryByRole("spinbutton")).not.toBeInTheDocument();
+    };
+    noControls();
+    openTab("지출 항목");
     expect(await screen.findByText("행사비")).toBeInTheDocument();
-    expect(screen.getByText("MT")).toBeInTheDocument();
-    expect(screen.getByText("항목 추가: 지출 · 회의비")).toBeInTheDocument();
-    expect(screen.queryByRole("button")).not.toBeInTheDocument();
-    expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
-    expect(screen.queryByRole("spinbutton")).not.toBeInTheDocument();
+    noControls();
     expect(screen.getByText("행사비").closest("li")).toHaveAttribute("draggable", "false");
     expect(screen.queryByText("순서 변경은 PC 버전에서 해 주세요.")).not.toBeInTheDocument();
+    openTab("행사");
+    expect(screen.getByText("MT")).toBeInTheDocument();
+    noControls();
+    openTab("변경 요청");
+    expect(screen.getByText("항목 추가: 지출 · 회의비")).toBeInTheDocument();
+    noControls();
   });
 
   it("대기 중 요청 행은 requestActions의 버튼만 보여준다", async () => {
-    renderPage(makeCtx(), ["approve", "cancel"], [req(1), req(2, { status: "approved" })]);
+    renderPage(makeCtx(), ["approve", "cancel"], [req(1), req(2, { status: "approved" })], "변경 요청");
     expect(await screen.findByRole("button", { name: "승인" })).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "요청 취소" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "반려" })).not.toBeInTheDocument();
@@ -118,7 +191,7 @@ describe("SettingsPage", () => {
   it("반려는 공백 사유면 비활성이고, 불러온 요청 원본으로 호출한다", async () => {
     const user = userEvent.setup();
     const r = req(1);
-    renderPage(makeCtx(), ["reject"], [r]);
+    renderPage(makeCtx(), ["reject"], [r], "변경 요청");
     const reject = await screen.findByRole("button", { name: "반려" });
     const reason = screen.getByLabelText("반려 사유");
     await user.type(reason, "   ");
@@ -132,7 +205,7 @@ describe("SettingsPage", () => {
   it("승인되어 반영되면 ctx.reload를 부른다", async () => {
     const user = userEvent.setup();
     vi.mocked(signRequest).mockResolvedValue("approved");
-    const ctx = renderPage(makeCtx(), ["approve"], [req(1)]);
+    const ctx = renderPage(makeCtx(), ["approve"], [req(1)], "변경 요청");
     await user.click(await screen.findByRole("button", { name: "승인" }));
     expect(signRequest).toHaveBeenCalledWith(expect.objectContaining({ id: 1 }));
     expect(ctx.reload).toHaveBeenCalledTimes(1);
@@ -140,7 +213,7 @@ describe("SettingsPage", () => {
   });
 
   it("항목을 끌어 놓으면 숨긴 항목까지 새 순서로 바로 저장하고 알린다", async () => {
-    renderPage();
+    renderPage(makeCtx(), [], [], "지출 항목");
     await screen.findByText("간식비");
     expect(names("지출 항목")).toEqual(["행사비", "간식비"]);
     drag("간식비", "행사비");
@@ -151,7 +224,7 @@ describe("SettingsPage", () => {
 
   it("순서 저장이 실패하면 원래 순서로 돌리고 오류를 보여준다", async () => {
     vi.mocked(reorderCategories).mockRejectedValue(new Error("항목 목록이 바뀌었습니다. 화면을 새로고침해 주세요"));
-    renderPage();
+    renderPage(makeCtx(), [], [], "지출 항목");
     await screen.findByText("간식비");
     drag("간식비", "행사비");
     expect(await screen.findByRole("alert")).toHaveTextContent("항목 목록이 바뀌었습니다");
@@ -166,6 +239,7 @@ describe("SettingsPage", () => {
     const { rerender } = render(<MemoryRouter><SettingsPage ctx={ctx} /></MemoryRouter>);
     vi.mocked(listRequests).mockResolvedValue({ requests: [], names: new Map() });
     vi.mocked(requestActions).mockResolvedValue([]);
+    openTab("지출 항목");
     await screen.findByText("간식비");
     drag("간식비", "행사비");
     vi.mocked(listCategories).mockResolvedValue([cat(7, "expense", "B학과 항목")]);
@@ -177,16 +251,18 @@ describe("SettingsPage", () => {
   });
 
   it("행사 목록은 끌 수 없고, 폰에서는 PC 버전 안내를 보여준다", async () => {
-    renderPage();
+    renderPage(makeCtx(), [], [], "행사");
     await screen.findByText("MT");
     expect(screen.getByText("MT").closest("li")).toHaveAttribute("draggable", "false");
+    expect(screen.queryByText("순서 변경은 PC 버전에서 해 주세요.")).toBeNull(); // 수입·지출 항목만
+    openTab("지출 항목");
     expect(screen.getByText("간식비").closest("li")).toHaveAttribute("draggable", "true");
-    expect(screen.getAllByText("순서 변경은 PC 버전에서 해 주세요.")).toHaveLength(2); // 수입·지출 항목만
+    expect(screen.getByText("순서 변경은 PC 버전에서 해 주세요.")).toBeInTheDocument();
   });
 
   it("아직 승인 대기면 ctx.reload를 부르지 않는다", async () => {
     const user = userEvent.setup();
-    const ctx = renderPage(makeCtx(), ["confirm"], [req(1, { status: "confirming" })]);
+    const ctx = renderPage(makeCtx(), ["confirm"], [req(1, { status: "confirming" })], "변경 요청");
     await user.click(await screen.findByRole("button", { name: "확인" }));
     expect(signRequest).toHaveBeenCalled();
     expect(ctx.reload).not.toHaveBeenCalled();
@@ -194,7 +270,7 @@ describe("SettingsPage", () => {
 
   it("요청 취소는 window.confirm을 통과해야 한다", async () => {
     const user = userEvent.setup();
-    renderPage(makeCtx(), ["cancel"], [req(1)]);
+    renderPage(makeCtx(), ["cancel"], [req(1)], "변경 요청");
     const cancel = await screen.findByRole("button", { name: "요청 취소" });
     vi.spyOn(window, "confirm").mockReturnValueOnce(false);
     await user.click(cancel);
@@ -207,7 +283,7 @@ describe("SettingsPage", () => {
   it("requestChange의 한국어 오류를 보여준다", async () => {
     const user = userEvent.setup();
     vi.mocked(requestChange).mockRejectedValue(new Error("이미 있는 항목 이름입니다."));
-    renderPage();
+    renderPage(makeCtx(), [], [], "수입 항목");
     const list = await screen.findByRole("region", { name: "수입 항목" });
     await user.type(within(list).getByRole("textbox"), "회비");
     await user.click(within(list).getByRole("button", { name: "추가 요청" }));
@@ -218,6 +294,7 @@ describe("SettingsPage", () => {
     const ctx = makeCtx();
     vi.mocked(listRequests).mockResolvedValue({ requests: [], names: new Map() });
     const { rerender } = render(<MemoryRouter><SettingsPage ctx={ctx} /></MemoryRouter>);
+    openTab("행사");
     await screen.findByText("MT");
     rerender(<MemoryRouter><SettingsPage ctx={{ ...ctx, year: year(1, 2025) }} /></MemoryRouter>);
     await screen.findByText("MT");
