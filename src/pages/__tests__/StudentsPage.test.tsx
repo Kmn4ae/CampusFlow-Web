@@ -82,6 +82,10 @@ describe("StudentsPage", () => {
     const preview = screen.getByRole("region", { name: "미리보기" });
     expect(preview).toHaveTextContent("추가 1명 · 변경 0명 · 상태 확인 필요로 바뀜 1명");
     expect(screen.getByRole("radio", { name: /앞 4자리/ })).toBeChecked();
+    expect(preview).toHaveTextContent("새 학생 회비 기준: 2026 1명");
+    fireEvent.click(screen.getByRole("radio", { name: /앞 2자리/ })); // a wrong choice shows at once
+    expect(preview).toHaveTextContent("새 학생 회비 기준: 2020 1명");
+    fireEvent.click(screen.getByRole("radio", { name: /앞 4자리/ }));
     fireEvent.click(within(preview).getByRole("button", { name: "반영" }));
     expect(confirm).toHaveBeenCalled();
     expect(importRoster).not.toHaveBeenCalled();

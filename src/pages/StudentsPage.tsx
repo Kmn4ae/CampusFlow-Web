@@ -6,6 +6,7 @@ import { importRoster, ledgerErrorMessage, loadFeeData, requestChange, updateStu
 import {
   BASIS_LABELS,
   PAY_STATE_LABELS,
+  cohortOf,
   STUDENT_STATUS_LABELS,
   feeSummary,
   guessStatus,
@@ -317,6 +318,12 @@ function ImportTab({ students, orgId, busy, act }: { students: Student[]; orgId:
     status: hasStatus ? statusOf(r.status) : defaultStatus,
   }));
   const preview = rows.length > 0 ? previewRoster(students, rosterRows, cohortDigits) : null;
+  // A new student's cohort is fixed on 반영 (later only one request per student): shown so a wrong digit count stands out
+  const newCohorts = new Map<number, number>();
+  for (const r of preview?.added ?? []) {
+    const c = cohortOf(r.student_no, cohortDigits);
+    newCohorts.set(c, (newCohorts.get(c) ?? 0) + 1);
+  }
 
   function apply() {
     if (!preview) return;
@@ -388,8 +395,19 @@ function ImportTab({ students, orgId, busy, act }: { students: Student[]; orgId:
               한 학년만 올리면 다른 학년의 재학·휴학 학생이 모두 '상태 확인 필요'가 됩니다. 학과 전체 명단인지 확인해 주세요.
             </p>
           )}
+          {newCohorts.size > 0 && (
+            <p>
+              새 학생 회비 기준:{" "}
+              {[...newCohorts].sort(([a], [b]) => a - b).map(([c, n]) => `${c} ${n}명`).join(" · ")}
+            </p>
+          )}
           <Problems errors={preview.errors} />
-          <PreviewList title="추가" items={preview.added.map((r) => `${r.student_no} ${r.name} · ${STUDENT_STATUS_LABELS[r.status]}`)} />
+          <PreviewList
+            title="추가"
+            items={preview.added.map(
+              (r) => `${r.student_no} ${r.name} · ${STUDENT_STATUS_LABELS[r.status]} · 회비 기준 ${cohortOf(r.student_no, cohortDigits)}`,
+            )}
+          />
           <PreviewList
             title="변경"
             items={preview.changed.map(

@@ -201,7 +201,8 @@ export default function TransactionDetailPage({ ctx }: { ctx: OrgContextValue })
           영수증 합계 {formatWon(tx.evidence_total)}과 거래 금액 {formatWon(tx.amount)}이 다릅니다.
         </p>
       )}
-      {links && (links.links.length > 0 || categories.some((c) => c.id === tx.category_id && c.student_fee)) && (
+      {/* A void row (취소 요청) never has links: "없습니다" there would read as if the original had none */}
+      {links && tx.action === "record" && (links.links.length > 0 || categories.some((c) => c.id === tx.category_id && c.student_fee)) && (
         <section className="max-w-lg space-y-1 text-sm">
           <h3 className="font-medium text-slate-900">연결된 학생</h3>
           {links.links.length === 0 ? (
