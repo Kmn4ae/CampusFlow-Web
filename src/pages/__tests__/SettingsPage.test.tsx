@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Link, MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -312,6 +312,31 @@ describe("SettingsPage", () => {
   it("학생 요청은 명단을 읽을 수 있을 때 이름(학번)으로 보여준다", async () => {
     vi.mocked(requestStudentNames).mockResolvedValue(new Map([[9, "김가나(2026000009)"]]));
     renderPage(makeCtx(), [], [req(1, { kind: "student_cohort", payload: { student_id: 9, cohort: 2025 } })], "변경 요청");
-    expect(await screen.findByText("회비 기준 연도 변경: 김가나(2026000009) → 2025학번")).toBeInTheDocument();
+    expect(await screen.findByText("회비 기준 연도 변경: 김가나(2026000009) → 2025년도")).toBeInTheDocument();
+  });
+
+  it("과거 납부 요청은 명단 열람 가능 임원에게만 펼쳐 보는 상세 목록(이름·학번·금액·근거·메모)을 보여준다", async () => {
+    vi.mocked(requestStudentNames).mockResolvedValue(new Map([[9, "김가나(2023000009)"]]));
+    const legacyReq = req(1, {
+      kind: "legacy_payments",
+      payload: {
+        rows: [
+          { student_id: 9, amount: 100000, basis: "excel" },
+          { student_id: 10, amount: -10000, basis: "none" },
+        ],
+        note: "초기 정산",
+      },
+    });
+    renderPage(makeCtx({ canReadRoster: true }), [], [legacyReq], "변경 요청");
+    expect(await screen.findByText("명단 상세 보기 (2명)")).toBeInTheDocument();
+    expect(screen.getByText("김가나(2023000009)")).toBeInTheDocument();
+    expect(screen.getByText("학생 #10")).toBeInTheDocument();
+    expect(screen.getByText("100,000원 · 기존 엑셀")).toBeInTheDocument();
+    expect(screen.getByText("-10,000원 · 근거 없음(초기 조정)")).toBeInTheDocument();
+    expect(screen.getByText("메모: 초기 정산")).toBeInTheDocument();
+    cleanup();
+    renderPage(makeCtx({ canReadRoster: false }), [], [legacyReq], "변경 요청");
+    await screen.findByText("과거 납부: 2명 · 합계 90,000원");
+    expect(screen.queryByText(/명단 상세 보기/)).not.toBeInTheDocument();
   });
 });

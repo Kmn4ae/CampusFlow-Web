@@ -22,6 +22,8 @@ describe("parseTable", () => {
     expect(parseTable("\n \r\n학번\t이름\n2026000001\t김가나")).toEqual([["학번", "이름"], ["2026000001", "김가나"]]);
     // A tab inside a quoted CSV cell does not
     expect(parseTable('"a\tb",c\n1,2')).toEqual([["a\tb", "c"], ["1", "2"]]);
+    // Whitespace-separated lines without tabs or commas (e.g. hand-typed roster)
+    expect(parseTable("202312345 김가나\n202412345 이다라")).toEqual([["202312345", "김가나"], ["202412345", "이다라"]]);
   });
 });
 

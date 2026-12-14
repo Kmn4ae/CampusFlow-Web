@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { cohortOf, feeSummary, guessStatus, previewLegacy, previewRoster, remaining, studentFees } from "../fees";
+import { checkPaymentAgainstCohort, cohortLabel, cohortOf, feeSummary, guessStatus, parseCohortInput, previewLegacy, previewRoster, remaining, studentFees } from "../fees";
 import type { CohortFee, Student, StudentPayment, StudentStatus, Transaction } from "../../types/ledger";
 
 const st = (id: number, student_no: string, status: StudentStatus = "enrolled", cohort = 2024, name = `학생${id}`): Student => ({
@@ -100,7 +100,7 @@ describe("previewRoster", () => {
       "1번째 줄: 학번은 숫자 4~15자리여야 합니다.",
       "2번째 줄: 이름은 1~50자여야 합니다.",
       "3번째 줄: 학번이 앞줄과 겹칩니다.",
-      "4번째 줄: 학번 앞 4자리가 입학년도(2000~2100)가 아닙니다. 2자리를 골라 보세요.",
+      "4번째 줄: 학번에서 입학년도(2000~2100)를 읽을 수 없습니다.",
       "5번째 줄: 이름은 1~50자여야 합니다.",
     ]);
     expect(previewRoster(current, [], 2).errors).toEqual(["명단은 1~5000명이어야 합니다."]);
@@ -143,7 +143,7 @@ describe("previewLegacy", () => {
       { student_id: 3, amount: -50000, basis: "bank" },
     ]);
     expect(p.errors).toEqual([
-      "3번째 줄: 금액이 비어 있고 2023학번 회비 기준도 없습니다.",
+      "3번째 줄: 금액이 비어 있고 2023년도 회비 기준도 없습니다.",
       "4번째 줄: 명단에 없는 학번입니다.",
       "5번째 줄: 같은 학생이 앞줄에 있습니다.",
       "6번째 줄: 같은 학생이 앞줄에 있습니다.",
@@ -151,5 +151,45 @@ describe("previewLegacy", () => {
     expect(previewLegacy(students, [], [{ student_no: "2024000001", amount: "0" }], "none").errors).toEqual([
       "1번째 줄: 금액은 0이 아닌 정수(1억 원 이하)여야 합니다.",
     ]);
+  });
+
+  it("reports cohort-fee mismatches when pasted amount differs from the student's cohort fee", () => {
+    const students = [st(1, "2023000001", "enrolled", 2023), st(2, "2024000002", "enrolled", 2024)];
+    const p = previewLegacy(
+      students,
+      [fee(2023, 100000), fee(2024, 150000)],
+      [
+        { student_no: "2023000001", amount: "100000" }, // exact match
+        { student_no: "2024000002", amount: "120000" }, // 30,000 short
+      ],
+      "excel",
+    );
+    expect(p.errors).toEqual([]);
+    expect(p.mismatches).toEqual([{ student: students[1], amount: 120000, due: 150000, diff: -30000 }]);
+  });
+});
+
+describe("parseCohortInput · cohortLabel · checkPaymentAgainstCohort", () => {
+  it("parses both 2-digit and 4-digit cohort years and formats readable labels", () => {
+    expect(parseCohortInput("23")).toBe(2023);
+    expect(parseCohortInput("2024")).toBe(2024);
+    expect(parseCohortInput("1999")).toBeNull();
+    expect(parseCohortInput("202")).toBeNull();
+    expect(cohortLabel(2023)).toBe("2023년도");
+  });
+
+  it("checks a deposit amount against the student's cohort fee", () => {
+    expect(checkPaymentAgainstCohort({ due: 100000, paid: 0, state: "unpaid" }, 100000)).toEqual({
+      status: "match", due: 100000, after: 100000, diff: 0,
+    });
+    expect(checkPaymentAgainstCohort({ due: 100000, paid: 30000, state: "partial" }, 50000)).toEqual({
+      status: "short", due: 100000, after: 80000, diff: 20000,
+    });
+    expect(checkPaymentAgainstCohort({ due: 100000, paid: 80000, state: "partial" }, 40000)).toEqual({
+      status: "over", due: 100000, after: 120000, diff: 20000,
+    });
+    expect(checkPaymentAgainstCohort({ due: null, paid: 0, state: "no_fee" }, 100000)).toEqual({
+      status: "no_fee", due: null, after: 100000, diff: 0,
+    });
   });
 });

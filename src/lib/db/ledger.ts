@@ -409,9 +409,21 @@ export async function loadFeeData(orgId: number): Promise<FeeData> {
   return { students, fees, payments, entries };
 }
 
-/** "이름(학번)" of the students named in student_cohort requests (for describeRequest); empty when there are none. */
+/** "이름(학번)" of the students named in student_cohort and legacy_payments requests; empty when there are none. */
 export async function requestStudentNames(requests: ChangeRequest[]): Promise<Map<number, string>> {
-  const ids = requests.filter((r) => r.kind === "student_cohort").map((r) => Number(r.payload.student_id));
-  const students = await studentsByIds(ids);
+  const ids: number[] = [];
+  for (const r of requests) {
+    if (r.kind === "student_cohort") {
+      ids.push(Number(r.payload.student_id));
+    } else if (r.kind === "legacy_payments" && Array.isArray(r.payload.rows)) {
+      for (const row of r.payload.rows as { student_id?: unknown }[]) {
+        if (row.student_id != null) ids.push(Number(row.student_id));
+      }
+    }
+  }
+  if (ids.length === 0) return new Map();
+  // The paged roster, not studentsByIds: a legacy list of thousands of ids would overflow the request URL
+  const wanted = new Set(ids);
+  const students = (await listStudents(requests[0].org_id)).filter((s) => wanted.has(s.id));
   return new Map(students.map((s) => [s.id, `${s.name}(${s.student_no})`]));
 }

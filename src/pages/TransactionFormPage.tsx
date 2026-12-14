@@ -29,6 +29,7 @@ import type {
   EvidenceInput,
   FeeData,
   LedgerEvent,
+  Student,
   StudentPayment,
   Transaction,
   TransactionDetail,
@@ -131,10 +132,13 @@ function TransactionForm({ ctx, year, data, editing }: { ctx: OrgContextValue; y
   const [memo, setMemo] = useState(tx?.memo ?? "");
   const [links, setLinks] = useState<LinkDraft[]>(data.links.map((l) => ({ student_id: l.student_id, amount: String(l.amount) })));
   const fee = data.fee;
-  const fees = useMemo(
-    () => (fee ? studentFees(fee.students, fee.fees, fee.payments, new Set(fee.entries.map((e) => e.id))) : new Map()),
-    [fee],
-  );
+  // The approved row this one replaces: its links stop counting once this is approved, so they are not "already paid"
+  const replacedId = editing ? (tx?.replaces_id ?? null) : (tx?.id ?? null);
+  const fees = useMemo(() => {
+    if (!fee) return new Map();
+    const payments = fee.payments.filter((p) => p.transaction_id == null || p.transaction_id !== replacedId);
+    return studentFees(fee.students, fee.fees, payments, new Set(fee.entries.map((e) => e.id)));
+  }, [fee, replacedId]);
   const [savedId, setSavedId] = useState<number | null>(null); // a failed submit must not create a second draft on retry
   const [evidence, setEvidence] = useState<Evidence>(
     tx?.evidence_path ? { kind: "keep", path: tx.evidence_path, total: tx.evidence_total } : NO_EVIDENCE,
@@ -148,6 +152,15 @@ function TransactionForm({ ctx, year, data, editing }: { ctx: OrgContextValue; y
   const [reading, setReading] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [feeEvidenceOpen, setFeeEvidenceOpen] = useState(false); // 학생회비: the optional attachment stays folded
+  const [confirming, setConfirming] = useState(false); // 학생회비 제출 확인
+  const submitButton = useRef<HTMLButtonElement>(null);
+  const wasConfirming = useRef(false);
+  useEffect(() => {
+    // Back to the button that opened the dialog (the form is inert while it is open)
+    if (wasConfirming.current && !confirming) submitButton.current?.focus();
+    wasConfirming.current = confirming;
+  }, [confirming]);
   // A save that finishes after the user left must not pull them back to its detail page
   const active = useRef(true);
   useEffect(() => {
@@ -168,10 +181,13 @@ function TransactionForm({ ctx, year, data, editing }: { ctx: OrgContextValue; y
   // Only 학생회비 income rows take links; on any other row save_draft drops them, so nothing is sent
   const isFee = kind === "income" && data.categories.some((c) => String(c.id) === categoryId && c.student_fee);
   const linkError = isFee && fee ? checkLinks(links, amountResult.value).error : null;
+  // 학생회비 deposits come by bank transfer: no receipt, event or depositor; the summary names no student (the ledger
+  // is read beyond the roster's readers), and who paid is in the links
+  const feeSummaryText = `학생회비 납부${links.length > 0 ? ` (${links.length}명)` : ""}`;
   const valid =
     linkError == null &&
     amountResult.value != null &&
-    summary.trim() !== "" &&
+    (isFee || summary.trim() !== "") &&
     (carryover || (categoryId !== "" && actualDate >= range.starts_on && actualDate <= range.ends_on));
 
   async function pickFile(file: File | undefined) {
@@ -184,6 +200,11 @@ function TransactionForm({ ctx, year, data, editing }: { ctx: OrgContextValue; y
     }
     picked.current = file;
     setEvidence({ kind: "new", file, fingerprint: "", total: null });
+    if (isFee) {
+      setFileNote(null); // a transfer capture: no OCR, so no receipt server needed
+      setReading(false); // an earlier file's OCR may still be running: its finally no longer clears this
+      return;
+    }
     setFileNote("영수증을 읽는 중…");
     setReading(true);
     try {
@@ -262,11 +283,11 @@ function TransactionForm({ ctx, year, data, editing }: { ctx: OrgContextValue; y
       category_id: carryover ? null : Number(categoryId),
       occurred_on: actualDate,
       amount: amountResult.value,
-      summary,
-      counterparty,
+      summary: isFee ? feeSummaryText : summary,
+      counterparty: isFee ? "" : counterparty,
       memo,
       prior_year_correction: !carryover && correction,
-      event_id: carryover || eventId === "" ? null : Number(eventId),
+      event_id: carryover || isFee || eventId === "" ? null : Number(eventId),
     };
     setBusy(true);
     setError(null);
@@ -300,135 +321,236 @@ function TransactionForm({ ctx, year, data, editing }: { ctx: OrgContextValue; y
   const events = data.events.filter((e) => !e.hidden || e.id === tx?.event_id);
 
   return (
-    <form
-      className="max-w-lg space-y-3"
-      onSubmit={(e) => {
-        e.preventDefault();
-        void save(false);
-      }}
-    >
-      <h2 className="text-xl font-semibold text-slate-900">
-        {editing ? "거래 수정" : tx ? "거래 수정본 작성" : "거래 작성"}
-      </h2>
-      <label className="block text-sm">
-        종류
-        <select className={field} value={kind} disabled={tx != null && (!editing || tx.replaces_id != null)} onChange={(e) => { setKind(e.target.value as TransactionKind); setCategoryId(""); }}>
-          {kinds.map((k) => (
-            <option key={k} value={k}>{KIND_LABELS[k]}</option>
-          ))}
-        </select>
-      </label>
-      {!carryover && (
-        <div className="space-y-1 text-sm">
-          {/* The whole card is the file input's label, so a click anywhere opens the picker */}
-          <label
-            className={`flex flex-col items-center gap-1 rounded-lg border-2 border-dashed border-slate-300 bg-slate-50 p-4 text-center focus-within:ring-2 focus-within:ring-slate-900 ${
-              busy ? "opacity-50" : "cursor-pointer hover:border-slate-500 hover:bg-white"
-            }`}
-          >
-            <Upload className="h-6 w-6 text-slate-500" aria-hidden />
-            <span className="rounded-md bg-slate-900 px-3 py-1.5 font-medium text-white">영수증·증빙 파일 선택</span>
-            <span className="text-xs text-slate-500">
-              영수증을 올리면 금액·날짜·지급처가 자동으로 채워집니다 · 사진·PDF, 10MB 이하
-            </span>
-            <input
-              key={fileKey}
-              type="file"
-              accept={ALLOWED_EXTENSIONS.join(",")}
-              className="sr-only"
-              disabled={busy}
-              onChange={(e) => void pickFile(e.target.files?.[0])}
-            />
+    <>
+      <form
+        className="max-w-lg space-y-3"
+        inert={confirming}
+        onSubmit={(e) => {
+          e.preventDefault();
+          void save(false);
+        }}
+      >
+        <h2 className="text-xl font-semibold text-slate-900">
+          {editing ? "거래 수정" : tx ? "거래 수정본 작성" : "거래 작성"}
+        </h2>
+        <label className="block text-sm">
+          종류
+          <select className={field} value={kind} disabled={tx != null && (!editing || tx.replaces_id != null)} onChange={(e) => { setKind(e.target.value as TransactionKind); setCategoryId(""); }}>
+            {kinds.map((k) => (
+              <option key={k} value={k}>{KIND_LABELS[k]}</option>
+            ))}
+          </select>
+        </label>
+        {!carryover && (
+          <div className="space-y-1 text-sm">
+            {isFee ? (
+              feeEvidenceOpen || evidence.kind !== "none" ? (
+                <label className="block">
+                  거래 내역·증빙
+                  <input
+                    key={fileKey}
+                    type="file"
+                    accept={ALLOWED_EXTENSIONS.join(",")}
+                    className={field}
+                    disabled={busy}
+                    onChange={(e) => void pickFile(e.target.files?.[0])}
+                  />
+                </label>
+              ) : (
+                <button type="button" onClick={() => setFeeEvidenceOpen(true)} className="text-slate-600 underline">
+                  + 거래 내역·증빙 첨부 (선택)
+                </button>
+              )
+            ) : (
+            /* The whole card is the file input's label, so a click anywhere opens the picker */
+            <label
+              className={`flex flex-col items-center gap-1 rounded-lg border-2 border-dashed border-slate-300 bg-slate-50 p-4 text-center focus-within:ring-2 focus-within:ring-slate-900 ${
+                busy ? "opacity-50" : "cursor-pointer hover:border-slate-500 hover:bg-white"
+              }`}
+            >
+              <Upload className="h-6 w-6 text-slate-500" aria-hidden />
+              <span className="rounded-md bg-slate-900 px-3 py-1.5 font-medium text-white">영수증·증빙 파일 선택</span>
+              <span className="text-xs text-slate-500">
+                영수증을 올리면 금액·날짜·지급처가 자동으로 채워집니다 · 사진·PDF, 10MB 이하
+              </span>
+              <input
+                key={fileKey}
+                type="file"
+                accept={ALLOWED_EXTENSIONS.join(",")}
+                className="sr-only"
+                disabled={busy}
+                onChange={(e) => void pickFile(e.target.files?.[0])}
+              />
+            </label>
+            )}
+            {evidence.kind === "keep" && (
+              <>
+                <p className="text-slate-600">{editing ? "붙어 있는 증빙" : "원본 거래의 증빙을 그대로 붙입니다"}</p>
+                <EvidenceView path={evidence.path} />
+              </>
+            )}
+            {evidence.kind === "new" && <p className="text-slate-600">새 증빙: {evidence.file.name}</p>}
+            {evidence.kind !== "none" && (
+              <button type="button" onClick={removeEvidence} disabled={busy} className="text-slate-600 underline disabled:opacity-50">
+                증빙 떼기
+              </button>
+            )}
+            {fileNote && <p role="status" className="text-amber-700">{fileNote}</p>}
+            {mismatch && (
+              <p role="status" className="text-amber-700">
+                영수증 합계 {formatWon(evidenceTotal)}과 금액이 다릅니다. 그대로 저장할 수 있습니다.
+              </p>
+            )}
+          </div>
+        )}
+        {!carryover && (
+          <label className="block text-sm">
+            항목
+            <select className={field} value={categoryId} onChange={(e) => setCategoryId(e.target.value)}>
+              <option value="">선택</option>
+              {categories.map((c) => (
+                <option key={c.id} value={c.id}>{c.name}</option>
+              ))}
+            </select>
           </label>
-          {evidence.kind === "keep" && (
-            <>
-              <p className="text-slate-600">{editing ? "붙어 있는 증빙" : "원본 거래의 증빙을 그대로 붙입니다"}</p>
-              <EvidenceView path={evidence.path} />
-            </>
-          )}
-          {evidence.kind === "new" && <p className="text-slate-600">새 증빙: {evidence.file.name}</p>}
-          {evidence.kind !== "none" && (
-            <button type="button" onClick={removeEvidence} disabled={busy} className="text-slate-600 underline disabled:opacity-50">
-              증빙 떼기
-            </button>
-          )}
-          {fileNote && <p role="status" className="text-amber-700">{fileNote}</p>}
-          {mismatch && (
-            <p role="status" className="text-amber-700">
-              영수증 합계 {formatWon(evidenceTotal)}과 금액이 다릅니다. 그대로 저장할 수 있습니다.
-            </p>
-          )}
+        )}
+        {isFee && fee && (
+          <PaymentLinksField students={fee.students} fees={fees} links={links} txAmount={amountResult.value} disabled={busy} onChange={setLinks} />
+        )}
+        {!carryover && !isFee && events.length > 0 && (eventOpen ? (
+          <label className="block text-sm">
+            행사
+            <select className={field} value={eventId} onChange={(e) => setEventId(e.target.value)}>
+              <option value="">선택 안 함</option>
+              {events.map((e) => (
+                <option key={e.id} value={e.id}>{e.name}</option>
+              ))}
+            </select>
+          </label>
+        ) : (
+          <button type="button" onClick={() => setEventOpen(true)} className="text-sm text-slate-600 underline">
+            + 행사 연결
+          </button>
+        ))}
+        {!carryover && prior && (
+          <label className="flex items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={correction}
+              onChange={(e) => { setCorrection(e.target.checked); setDate(e.target.checked ? prior.ends_on : today()); setDateTouched(true); }}
+            />
+            전년도 정정
+          </label>
+        )}
+        <label className="block text-sm">
+          날짜
+          <input type="date" className={field} value={actualDate} disabled={carryover} min={range.starts_on} max={range.ends_on} onChange={(e) => { setDate(e.target.value); setDateTouched(true); }} />
+        </label>
+        <label className="block text-sm">
+          금액
+          <input inputMode="numeric" className={field} value={amount} onChange={(e) => setAmount(e.target.value)} />
+        </label>
+        {amount !== "" && amountResult.error && <p role="alert" className="text-sm text-red-600">{amountResult.error}</p>}
+        {!isFee && (
+          <>
+            <label className="block text-sm">
+              적요
+              <input className={field} value={summary} onChange={(e) => setSummary(e.target.value)} />
+            </label>
+            <label className="block text-sm">
+              {counterpartyLabel(kind)}
+              <input className={field} value={counterparty} onChange={(e) => setCounterparty(e.target.value)} />
+            </label>
+          </>
+        )}
+        <label className="block text-sm">
+          메모
+          <textarea className={field} value={memo} onChange={(e) => setMemo(e.target.value)} />
+        </label>
+        {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
+        <div className="flex gap-2">
+          <button type="submit" disabled={!valid || busy || reading} className="rounded border border-slate-300 px-3 py-1.5 text-sm disabled:opacity-50">
+            임시저장
+          </button>
+          <button
+            ref={submitButton}
+            type="button"
+            disabled={!valid || busy || reading}
+            onClick={() => (isFee ? setConfirming(true) : void save(true))}
+            className="rounded bg-slate-900 px-3 py-1.5 text-sm text-white disabled:opacity-50"
+          >
+            저장 후 제출
+          </button>
         </div>
+      </form>
+      {confirming && amountResult.value != null && (
+        <FeeSubmitDialog
+          date={actualDate}
+          amount={amountResult.value}
+          links={links}
+          students={fee?.students ?? []}
+          busy={busy}
+          onCancel={() => setConfirming(false)}
+          onConfirm={() => void save(true).finally(() => setConfirming(false))}
+        />
       )}
-      {!carryover && (
-        <label className="block text-sm">
-          항목
-          <select className={field} value={categoryId} onChange={(e) => setCategoryId(e.target.value)}>
-            <option value="">선택</option>
-            {categories.map((c) => (
-              <option key={c.id} value={c.id}>{c.name}</option>
-            ))}
-          </select>
-        </label>
-      )}
-      {isFee && fee && (
-        <PaymentLinksField students={fee.students} fees={fees} links={links} txAmount={amountResult.value} disabled={busy} onChange={setLinks} />
-      )}
-      {!carryover && events.length > 0 && (eventOpen ? (
-        <label className="block text-sm">
-          행사
-          <select className={field} value={eventId} onChange={(e) => setEventId(e.target.value)}>
-            <option value="">선택 안 함</option>
-            {events.map((e) => (
-              <option key={e.id} value={e.id}>{e.name}</option>
-            ))}
-          </select>
-        </label>
-      ) : (
-        <button type="button" onClick={() => setEventOpen(true)} className="text-sm text-slate-600 underline">
-          + 행사 연결
-        </button>
-      ))}
-      {!carryover && prior && (
-        <label className="flex items-center gap-2 text-sm">
-          <input
-            type="checkbox"
-            checked={correction}
-            onChange={(e) => { setCorrection(e.target.checked); setDate(e.target.checked ? prior.ends_on : today()); setDateTouched(true); }}
-          />
-          전년도 정정
-        </label>
-      )}
-      <label className="block text-sm">
-        날짜
-        <input type="date" className={field} value={actualDate} disabled={carryover} min={range.starts_on} max={range.ends_on} onChange={(e) => { setDate(e.target.value); setDateTouched(true); }} />
-      </label>
-      <label className="block text-sm">
-        금액
-        <input inputMode="numeric" className={field} value={amount} onChange={(e) => setAmount(e.target.value)} />
-      </label>
-      {amount !== "" && amountResult.error && <p role="alert" className="text-sm text-red-600">{amountResult.error}</p>}
-      <label className="block text-sm">
-        적요
-        <input className={field} value={summary} onChange={(e) => setSummary(e.target.value)} />
-      </label>
-      <label className="block text-sm">
-        {counterpartyLabel(kind)}
-        <input className={field} value={counterparty} onChange={(e) => setCounterparty(e.target.value)} />
-      </label>
-      <label className="block text-sm">
-        메모
-        <textarea className={field} value={memo} onChange={(e) => setMemo(e.target.value)} />
-      </label>
-      {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
-      <div className="flex gap-2">
-        <button type="submit" disabled={!valid || busy || reading} className="rounded border border-slate-300 px-3 py-1.5 text-sm disabled:opacity-50">
-          임시저장
-        </button>
-        <button type="button" disabled={!valid || busy || reading} onClick={() => void save(true)} className="rounded bg-slate-900 px-3 py-1.5 text-sm text-white disabled:opacity-50">
-          저장 후 제출
-        </button>
+    </>
+  );
+}
+
+/** 학생회비 제출 확인: the deposit and who it is linked to, before it goes to the approvers. */
+function FeeSubmitDialog(props: {
+  date: string;
+  amount: number;
+  links: LinkDraft[];
+  students: Student[];
+  busy: boolean;
+  onCancel(): void;
+  onConfirm(): void;
+}) {
+  const { busy, onCancel } = props;
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !busy) onCancel();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [busy, onCancel]);
+  const byId = new Map(props.students.map((s) => [s.id, s]));
+  const linked = props.links.reduce((a, l) => a + Number(l.amount), 0);
+  const rest = props.amount - linked;
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
+      <div role="dialog" aria-modal="true" aria-labelledby="fee-submit-title" className="w-full max-w-md space-y-3 rounded-lg bg-white p-4 text-sm shadow-lg">
+        <h3 id="fee-submit-title" className="text-base font-semibold text-slate-900">학생회비 제출 확인</h3>
+        <p>
+          {props.date} · {formatWon(props.amount)}
+        </p>
+        {props.links.length > 0 ? (
+          <ul aria-label="연결된 학생" className="max-h-60 space-y-0.5 overflow-y-auto rounded border border-slate-200 p-2 text-slate-600">
+            {props.links.map((l) => {
+              const s = byId.get(l.student_id);
+              return (
+                <li key={l.student_id} className="flex justify-between gap-2">
+                  <span>{s ? `${s.name} (${s.student_no})` : `학생 #${l.student_id}`}</span>
+                  <span>{formatWon(Number(l.amount))}</span>
+                </li>
+              );
+            })}
+          </ul>
+        ) : (
+          <p className="text-slate-600">연결된 학생이 없습니다.</p>
+        )}
+        {props.links.length > 0 && rest > 0 && <p className="text-amber-700">미연결 {formatWon(rest)}</p>}
+        <div className="flex justify-end gap-2">
+          <button type="button" autoFocus disabled={busy} onClick={onCancel} className="rounded border border-slate-300 px-3 py-1.5 disabled:opacity-50">
+            취소
+          </button>
+          <button type="button" disabled={busy} onClick={props.onConfirm} className="rounded bg-slate-900 px-3 py-1.5 text-white disabled:opacity-50">
+            제출
+          </button>
+        </div>
       </div>
-    </form>
+    </div>
   );
 }

@@ -6,13 +6,16 @@ import { importRoster, ledgerErrorMessage, loadFeeData, requestChange, updateStu
 import {
   BASIS_LABELS,
   PAY_STATE_LABELS,
+  cohortLabel,
   cohortOf,
+  parseCohortInput,
   STUDENT_STATUS_LABELS,
   feeSummary,
   guessStatus,
   previewLegacy,
   previewRoster,
   studentFees,
+  type PayState,
   type StudentFee,
 } from "../lib/fees";
 import { formatWon, parseAmount } from "../lib/ledgerFormat";
@@ -54,16 +57,26 @@ export default function StudentsPage({ ctx }: { ctx: OrgContextValue }) {
   const [error, setError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [loading, setLoading] = useState(false);
   const [tick, setTick] = useState(0);
   const roster = ctx.canReadRoster;
 
   useEffect(() => {
     if (orgId == null || !roster) return;
     let stale = false;
+    setLoading(true);
     setError(null);
     loadFeeData(orgId).then(
-      (d) => !stale && setData(d),
-      () => !stale && setError("학생 명단을 불러오지 못했습니다."),
+      (d) => {
+        if (stale) return;
+        setData(d);
+        setLoading(false);
+      },
+      () => {
+        if (stale) return;
+        setError("학생 명단을 불러오지 못했습니다.");
+        setLoading(false);
+      },
     );
     return () => {
       stale = true;
@@ -93,6 +106,8 @@ export default function StudentsPage({ ctx }: { ctx: OrgContextValue }) {
     let ok = true;
     try {
       notify(await fn());
+      // Keep write controls locked until the refreshed roster arrives (avoid previewing against a stale snapshot)
+      setLoading(true);
       setTick((t) => t + 1);
     } catch (e) {
       setActionError(ledgerErrorMessage(e as Error));
@@ -141,14 +156,21 @@ export default function StudentsPage({ ctx }: { ctx: OrgContextValue }) {
       </div>
       {actionError && <p role="alert" className="text-sm text-red-600">{actionError}</p>}
       <div role="tabpanel" id="students-panel" aria-labelledby={`students-tab-${tab}`} className="space-y-3">
-        {error && <p role="alert" className="text-red-600">{error}</p>}
+        {error && (
+          <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-red-600">
+            <span>{error}</span>
+            <button type="button" className={btn} disabled={loading} onClick={() => setTick((t) => t + 1)}>
+              명단 다시 불러오기
+            </button>
+          </div>
+        )}
         {!error && !data && <p className="text-slate-500">불러오는 중…</p>}
         {data && tab === "roster" && (
           <RosterTab students={data.students} fees={fees} writable={writable} busy={busy} act={act} yearId={yearId} />
         )}
         {data && tab === "import" &&
           (writable ? (
-            <ImportTab students={data.students} orgId={orgId!} busy={busy} act={act} />
+            <ImportTab students={data.students} orgId={orgId!} busy={busy || loading || error != null} act={act} />
           ) : (
             <p className="text-sm text-slate-500">명단은 진행 중인 연도의 임원만 올릴 수 있습니다.</p>
           ))}
@@ -168,6 +190,15 @@ export default function StudentsPage({ ctx }: { ctx: OrgContextValue }) {
 
 // ---- 명단 ----
 
+const PAY_STATES = Object.keys(PAY_STATE_LABELS) as PayState[];
+
+function payStatusText(f: StudentFee | undefined): string {
+  if (!f) return "";
+  if (f.state === "partial" && f.due != null) return `${PAY_STATE_LABELS.partial} (−${formatWon(f.due - f.paid)})`;
+  if (f.state === "over" && f.due != null) return `${PAY_STATE_LABELS.over} (+${formatWon(f.paid - f.due)})`;
+  return PAY_STATE_LABELS[f.state];
+}
+
 function RosterTab(props: {
   students: Student[];
   fees: Map<number, StudentFee>;
@@ -178,19 +209,37 @@ function RosterTab(props: {
 }) {
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState<StudentStatus | "">("");
+  const [cohortFilter, setCohortFilter] = useState("");
+  const [payFilter, setPayFilter] = useState<PayState | "mismatch" | "">("");
   const [editing, setEditing] = useState<number | null>(null);
+  const cohorts = [...new Set(props.students.map((s) => s.cohort))].sort((a, b) => a - b);
   const q = query.trim();
-  const shown = props.students.filter(
-    (s) => (status === "" || s.status === status) && (q === "" || s.student_no.startsWith(q) || s.name.includes(q)),
-  );
+  const shown = props.students.filter((s) => {
+    if (status !== "" && s.status !== status) return false;
+    if (cohortFilter !== "" && String(s.cohort) !== cohortFilter) return false;
+    if (payFilter !== "") {
+      const st = props.fees.get(s.id)?.state;
+      if (payFilter === "mismatch" ? st !== "partial" && st !== "over" : st !== payFilter) return false;
+    }
+    return q === "" || s.student_no.startsWith(q) || s.name.includes(q);
+  });
   if (props.students.length === 0) return <p className="text-sm text-slate-500">아직 명단이 없습니다. '명단 올리기'에서 올려 주세요.</p>;
   return (
     <div className="space-y-2">
       <div className="flex flex-wrap gap-2 text-sm">
         <input aria-label="학번·이름 검색" placeholder="학번·이름 검색" className={input} value={query} onChange={(e) => setQuery(e.target.value)} />
+        <select aria-label="입학년도 필터" className={input} value={cohortFilter} onChange={(e) => setCohortFilter(e.target.value)}>
+          <option value="">모든 연도</option>
+          {cohorts.map((c) => <option key={c} value={c}>{cohortLabel(c)}</option>)}
+        </select>
         <select aria-label="학적 상태" className={input} value={status} onChange={(e) => setStatus(e.target.value as StudentStatus | "")}>
           <option value="">모든 상태</option>
           {STATUSES.map((s) => <option key={s} value={s}>{STUDENT_STATUS_LABELS[s]}</option>)}
+        </select>
+        <select aria-label="납부 상태" className={input} value={payFilter} onChange={(e) => setPayFilter(e.target.value as PayState | "mismatch" | "")}>
+          <option value="">모든 납부 상태</option>
+          <option value="mismatch">금액 불일치(부분·초과)</option>
+          {PAY_STATES.map((p) => <option key={p} value={p}>{PAY_STATE_LABELS[p]}</option>)}
         </select>
         <span className="self-center text-slate-500">{shown.length}명</span>
       </div>
@@ -209,20 +258,28 @@ function RosterTab(props: {
         <tbody>
           {shown.map((s) => {
             const f = props.fees.get(s.id);
+            const payCls =
+              f?.state === "paid"
+                ? "text-emerald-700"
+                : f?.state === "partial"
+                  ? "text-amber-700"
+                  : f?.state === "over"
+                    ? "text-rose-700"
+                    : "";
             return props.writable && editing === s.id ? (
               <EditRow key={s.id} s={s} {...props} onClose={() => setEditing(null)} />
             ) : (
               <tr key={s.id}>
                 <td className="border border-slate-200 px-2 py-1">{s.student_no}</td>
                 <td className="border border-slate-200 px-2 py-1">{s.name}</td>
-                <td className="border border-slate-200 px-2 py-1">{s.cohort}</td>
+                <td className="border border-slate-200 px-2 py-1">{cohortLabel(s.cohort)}</td>
                 <td className={`border border-slate-200 px-2 py-1 ${s.status === "unknown" ? "text-amber-700" : ""}`}>
                   {STUDENT_STATUS_LABELS[s.status]}
                 </td>
                 <td className="border border-slate-200 px-2 py-1">
                   {formatWon(f?.paid ?? 0)} / {f?.due == null ? "-" : formatWon(f.due)}
                 </td>
-                <td className="border border-slate-200 px-2 py-1">{f ? PAY_STATE_LABELS[f.state] : ""}</td>
+                <td className={`border border-slate-200 px-2 py-1 ${payCls}`}>{payStatusText(f)}</td>
                 {props.writable && (
                   <td className="border border-slate-200 px-2 py-1">
                     <button type="button" className={btn} disabled={props.busy} onClick={() => setEditing(s.id)}>수정</button>
@@ -244,7 +301,7 @@ function EditRow(props: { s: Student; busy: boolean; act: Act; yearId: number | 
   const [name, setName] = useState(s.name);
   const [status, setStatus] = useState<StudentStatus>(s.status);
   const [cohort, setCohort] = useState(String(s.cohort));
-  const cohortValue = /^\d{4}$/.test(cohort) ? Number(cohort) : null;
+  const cohortValue = parseCohortInput(cohort);
   return (
     <tr>
       <td colSpan={7} className="border border-slate-200 bg-slate-50 px-2 py-2">
@@ -296,32 +353,29 @@ function EditRow(props: { s: Student; busy: boolean; act: Act; yearId: number | 
 // ---- 명단 올리기 ----
 
 const ROSTER_COLUMNS: ColumnSpec[] = [
-  { key: "student_no", label: "학번", guess: /학번/ },
+  { key: "student_no", label: "학번", guess: /학번/, guessValue: /^\d{4,15}$/ },
   { key: "name", label: "이름", guess: /이름|성명/ },
-  { key: "status", label: "학적 상태", optional: true, guess: /학적|상태/ },
+  { key: "status", label: "학적 상태", optional: true, guess: /학적|상태/, guessValue: /재학|휴학|졸업|제적|자퇴|퇴학/ },
 ];
 
 function ImportTab({ students, orgId, busy, act }: { students: Student[]; orgId: number; busy: boolean; act: Act }) {
   const [rows, setRows] = useState<Record<string, string>[]>([]);
   const [inputKey, setInputKey] = useState(0); // a new, empty table after 반영
-  const [digits, setDigits] = useState<2 | 4 | null>(null); // null = guessed from the first 학번
   const [defaultStatus, setDefaultStatus] = useState<StudentStatus>("enrolled");
   const [mapping, setMapping] = useState<Record<string, StudentStatus>>({});
   const hasStatus = rows.some((r) => r.status !== "");
   const values = hasStatus ? [...new Set(rows.map((r) => r.status))] : [];
   const statusOf = (v: string) => mapping[v] ?? guessStatus(v);
-  const first = rows[0]?.student_no ?? "";
-  const cohortDigits = digits ?? (first.startsWith("20") && first.length >= 8 ? 4 : 2);
   const rosterRows: RosterRow[] = rows.map((r) => ({
     student_no: r.student_no,
     name: r.name,
     status: hasStatus ? statusOf(r.status) : defaultStatus,
   }));
-  const preview = rows.length > 0 ? previewRoster(students, rosterRows, cohortDigits) : null;
-  // A new student's cohort is fixed on 반영 (later only one request per student): shown so a wrong digit count stands out
+  const preview = rows.length > 0 ? previewRoster(students, rosterRows, 4) : null;
+  // The department's 학번 starts with the 4-digit year (2023… → 2023년도; previewRoster flags any prefix outside 2000~2100)
   const newCohorts = new Map<number, number>();
   for (const r of preview?.added ?? []) {
-    const c = cohortOf(r.student_no, cohortDigits);
+    const c = cohortOf(r.student_no, 4);
     newCohorts.set(c, (newCohorts.get(c) ?? 0) + 1);
   }
 
@@ -329,7 +383,7 @@ function ImportTab({ students, orgId, busy, act }: { students: Student[]; orgId:
     if (!preview) return;
     if (preview.unknown.length > 0 && !window.confirm(`파일에 없는 재학·휴학 학생 ${preview.unknown.length}명이 '상태 확인 필요'로 바뀝니다. 반영할까요?`)) return;
     void act(async () => {
-      const r = await importRoster(orgId, rosterRows, cohortDigits);
+      const r = await importRoster(orgId, rosterRows, 4);
       return `명단을 반영했습니다. 추가 ${r.added}명 · 변경 ${r.updated}명 · 상태 확인 필요 ${r.unknown}명`;
     }).then((ok) => {
       if (!ok) return;
@@ -341,24 +395,9 @@ function ImportTab({ students, orgId, busy, act }: { students: Student[]; orgId:
 
   return (
     <div className="max-w-3xl space-y-3 text-sm">
-      <p className="text-slate-600">
-        학과 명단 전체를 올립니다. 학번 기준으로 새 학생은 추가하고, 이름·학적은 갱신합니다. 파일에 없는 재학·휴학 학생은 '상태 확인 필요'가
-        되고, 지워지는 학생은 없습니다.
-      </p>
       <TableInput key={inputKey} columns={ROSTER_COLUMNS} disabled={busy} onRows={setRows} />
       {rows.length > 0 && (
         <div className="space-y-2">
-          <fieldset className="flex flex-wrap items-center gap-3">
-            <legend className="mb-1">새 학생의 회비 기준 연도</legend>
-            <label className="flex items-center gap-1">
-              <input type="radio" checked={cohortDigits === 2} onChange={() => setDigits(2)} />
-              학번 앞 2자리 (21… → 2021)
-            </label>
-            <label className="flex items-center gap-1">
-              <input type="radio" checked={cohortDigits === 4} onChange={() => setDigits(4)} />
-              학번 앞 4자리 (2021… → 2021)
-            </label>
-          </fieldset>
           {hasStatus ? (
             <fieldset className="space-y-1">
               <legend className="mb-1">학적 상태 값 짝짓기</legend>
@@ -398,14 +437,14 @@ function ImportTab({ students, orgId, busy, act }: { students: Student[]; orgId:
           {newCohorts.size > 0 && (
             <p>
               새 학생 회비 기준:{" "}
-              {[...newCohorts].sort(([a], [b]) => a - b).map(([c, n]) => `${c} ${n}명`).join(" · ")}
+              {[...newCohorts].sort(([a], [b]) => a - b).map(([c, n]) => `${cohortLabel(c)} ${n}명`).join(" · ")}
             </p>
           )}
           <Problems errors={preview.errors} />
           <PreviewList
             title="추가"
             items={preview.added.map(
-              (r) => `${r.student_no} ${r.name} · ${STUDENT_STATUS_LABELS[r.status]} · 회비 기준 ${cohortOf(r.student_no, cohortDigits)}`,
+              (r) => `${r.student_no} ${r.name} · ${STUDENT_STATUS_LABELS[r.status]} · ${cohortLabel(cohortOf(r.student_no, 4))}`,
             )}
           />
           <PreviewList
@@ -444,7 +483,7 @@ function FeesTab(props: { students: Student[]; fees: CohortFee[]; writable: bool
   const [cohort, setCohort] = useState("");
   const [amount, setAmount] = useState("");
   const amountResult = parseAmount(amount, "income");
-  const cohortValue = /^\d{4}$/.test(cohort) && Number(cohort) >= 2000 && Number(cohort) <= 2100 ? Number(cohort) : null;
+  const cohortValue = parseCohortInput(cohort);
   const set = new Set(props.fees.map((f) => f.cohort));
   const missing = [...new Set(props.students.map((s) => s.cohort))].filter((c) => !set.has(c)).sort();
   return (
@@ -452,21 +491,50 @@ function FeesTab(props: { students: Student[]; fees: CohortFee[]; writable: bool
       <table className="w-full border-collapse text-left">
         <thead className="bg-slate-50 text-slate-500">
           <tr>
-            <th className="border border-slate-200 px-2 py-1">학번</th>
+            <th className="border border-slate-200 px-2 py-1">입학년도</th>
             <th className="border border-slate-200 px-2 py-1">회비</th>
+            {props.writable && <th className="border border-slate-200 px-2 py-1" />}
           </tr>
         </thead>
         <tbody>
           {props.fees.map((f) => (
             <tr key={f.id}>
-              <td className="border border-slate-200 px-2 py-1">{f.cohort}</td>
+              <td className="border border-slate-200 px-2 py-1">{cohortLabel(f.cohort)}</td>
               <td className="border border-slate-200 px-2 py-1">{formatWon(f.amount)}</td>
+              {props.writable && (
+                <td className="border border-slate-200 px-2 py-1">
+                  <button
+                    type="button"
+                    className={btn}
+                    onClick={() => {
+                      setCohort(String(f.cohort));
+                      setAmount(String(f.amount));
+                    }}
+                  >
+                    수정
+                  </button>
+                </td>
+              )}
             </tr>
           ))}
           {missing.map((c) => (
             <tr key={`m${c}`}>
-              <td className="border border-slate-200 px-2 py-1">{c}</td>
+              <td className="border border-slate-200 px-2 py-1">{cohortLabel(c)}</td>
               <td className="border border-slate-200 px-2 py-1 text-amber-700">기준 없음</td>
+              {props.writable && (
+                <td className="border border-slate-200 px-2 py-1">
+                  <button
+                    type="button"
+                    className={btn}
+                    onClick={() => {
+                      setCohort(String(c));
+                      setAmount("");
+                    }}
+                  >
+                    기준 설정
+                  </button>
+                </td>
+              )}
             </tr>
           ))}
         </tbody>
@@ -488,8 +556,13 @@ function FeesTab(props: { students: Student[]; fees: CohortFee[]; writable: bool
           }}
         >
           <label>
-            학번(입학년도)
-            <input inputMode="numeric" className={`${input} ml-1 w-20`} value={cohort} onChange={(e) => setCohort(e.target.value.trim())} />
+            입학년도
+            <input
+              inputMode="numeric"
+              className={`${input} ml-1 w-28`}
+              value={cohort}
+              onChange={(e) => setCohort(e.target.value.trim())}
+            />
           </label>
           <label>
             회비
@@ -498,6 +571,9 @@ function FeesTab(props: { students: Student[]; fees: CohortFee[]; writable: bool
           <button type="submit" className={btn} disabled={props.busy || cohortValue == null || amountResult.value == null}>
             변경 요청
           </button>
+          {cohortValue != null && /^\d{2}$/.test(cohort) && (
+            <span className="self-center text-xs text-slate-500">→ {cohortLabel(cohortValue)}로 저장</span>
+          )}
           {amount !== "" && amountResult.error && <p role="alert" className="w-full text-red-600">{amountResult.error}</p>}
         </form>
       )}
@@ -508,8 +584,8 @@ function FeesTab(props: { students: Student[]; fees: CohortFee[]; writable: bool
 // ---- 과거 납부 (앱 이전에 낸 회비: 장부 수입이 아니라 변경 요청으로 기록) ----
 
 const LEGACY_COLUMNS: ColumnSpec[] = [
-  { key: "student_no", label: "학번", guess: /학번/ },
-  { key: "amount", label: "금액", optional: true, guess: /금액|납부/ },
+  { key: "student_no", label: "학번", guess: /학번/, guessValue: /^\d{4,15}$/ },
+  { key: "amount", label: "금액", optional: true, guess: /금액|납부/, guessValue: /^-?[\d,\s원]+$/ },
 ];
 const BASES = Object.keys(BASIS_LABELS) as LegacyBasis[];
 
@@ -538,10 +614,6 @@ function LegacyTab({ students, fees, busy, act, yearId }: { students: Student[];
 
   return (
     <div className="max-w-3xl space-y-3 text-sm">
-      <p className="text-slate-600">
-        앱을 쓰기 전에 낸 학생회비를 기록합니다. 올해 장부 수입에는 들어가지 않습니다(이미 이월금에 들어 있음). 금액 열이 없거나 비어 있으면
-        그 학번의 회비 기준으로, 음수는 조정으로 기록됩니다.
-      </p>
       <TableInput key={inputKey} columns={LEGACY_COLUMNS} disabled={busy} onRows={setRows} />
       <label className="block">
         근거
@@ -559,6 +631,21 @@ function LegacyTab({ students, fees, busy, act, yearId }: { students: Student[];
           <p>
             {preview.rows.length}명 · 합계 {formatWon(sum)}
           </p>
+          {preview.mismatches.length > 0 && (
+            <div role="status" className="rounded border border-amber-200 bg-amber-50 p-2 text-xs text-amber-800">
+              <p className="font-medium">
+                학번 기준 회비와 다른 금액이 {preview.mismatches.length}건 있습니다. 부분 납부·초과 납부·조정이라면 그대로 요청할 수 있습니다.
+              </p>
+              <PreviewList
+                title="학번 기준 불일치 내역"
+                items={preview.mismatches.map(({ student: s, amount: amt, due, diff }) =>
+                  due == null
+                    ? `${s.student_no} ${s.name} (${cohortLabel(s.cohort)}) · 입력 ${formatWon(amt)} (회비 기준 없음)`
+                    : `${s.student_no} ${s.name} (${cohortLabel(s.cohort)}) · 입력 ${formatWon(amt)} / 기준 ${formatWon(due)} (${diff! > 0 ? "+" : "−"}${formatWon(Math.abs(diff!))})`,
+                )}
+              />
+            </div>
+          )}
           <Problems errors={preview.errors} />
           <button type="button" className={primary} disabled={busy || preview.errors.length > 0} onClick={submit}>
             변경 요청

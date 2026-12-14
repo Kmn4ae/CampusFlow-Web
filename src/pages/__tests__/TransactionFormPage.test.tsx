@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -203,7 +203,7 @@ describe("TransactionFormPage", () => {
     expect(category).toHaveValue("3");
   });
 
-  it("저장 후 제출은 저장한 id로 제출한다", async () => {
+  it("저장 후 제출은 저장한 id로 제출한다(학생회비가 아니면 확인 창 없음)", async () => {
     const user = userEvent.setup();
     renderPage();
     await fill(user, "2000");
@@ -460,8 +460,8 @@ describe("학생 연결 (학생회비 수입)", () => {
     await user.selectOptions(screen.getByLabelText("종류"), "income");
     await user.selectOptions(screen.getByLabelText("항목"), "4");
     await user.type(screen.getByLabelText("금액"), amount);
-    await user.type(screen.getByLabelText("적요"), "학생회비 입금");
   }
+  const dialog = () => screen.getByRole("dialog", { name: "학생회비 제출 확인" });
 
   it("검색해 붙이면 남은 금액이 기본값이고, 저장은 saveDraft → setPaymentLinks → submit 순서다", async () => {
     const user = userEvent.setup();
@@ -470,27 +470,45 @@ describe("학생 연결 (학생회비 수입)", () => {
     await user.type(screen.getByLabelText("학번·이름 검색"), "이다");
     await user.click(screen.getByRole("button", { name: "추가" }));
     expect(screen.getByLabelText("2026000002 이다라 금액")).toHaveValue("200000");
+    expect(screen.getByText("2026년도 기준 300,000원 · 기준 일치(완납)")).toBeInTheDocument();
     await user.type(screen.getByLabelText("학번·이름 검색"), "2026000001");
     await user.click(screen.getByRole("button", { name: "추가" }));
     expect(screen.getByText(/연결 2명 · 500,000원/)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "저장 후 제출" }));
+    await user.click(within(dialog()).getByRole("button", { name: "제출" }));
     expect(await screen.findByText("상세 화면")).toBeInTheDocument();
     expect(setPaymentLinks).toHaveBeenCalledWith(11, [{ student_id: 2, amount: 200000 }, { student_id: 1, amount: 300000 }]);
     const order = [saveDraft, setPaymentLinks, submitTransaction].map((f) => vi.mocked(f).mock.invocationCallOrder.at(-1)!);
     expect(order).toEqual([...order].sort((a, b) => a - b));
   });
 
+  it("학생 연결 금액이 학번 기준 회비와 다르면 부족·초과를 즉시 검증해 보여준다", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await feeRow(user, "500000");
+    await user.type(screen.getByLabelText("학번·이름 검색"), "김가");
+    await user.click(screen.getByRole("button", { name: "추가" }));
+    const amt = screen.getByLabelText("2026000001 김가나 금액");
+    await user.clear(amt);
+    await user.type(amt, "250000");
+    expect(screen.getByText("2026년도 기준 300,000원 · 50,000원 부족(부분 납부)")).toBeInTheDocument();
+    await user.clear(amt);
+    await user.type(amt, "350000");
+    expect(screen.getByText("2026년도 기준 300,000원 · 50,000원 초과(돌려줄 금액)")).toBeInTheDocument();
+  });
+
   it("중복 증빙을 거절해 제출이 멈춰도 학생 연결은 이미 저장되어 있다", async () => {
     vi.mocked(attachEvidence).mockRejectedValueOnce(new Error("이미 장부에 같은 증빙이 있습니다"));
     const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(false);
-    vi.mocked(ocrReceipt).mockResolvedValue(ocr({ total_amount: null }));
     const user = userEvent.setup();
     renderPage();
     await feeRow(user, "300000");
-    await user.upload(screen.getByLabelText(/증빙/), photo());
+    await user.click(screen.getByRole("button", { name: "+ 거래 내역·증빙 첨부 (선택)" }));
+    await user.upload(screen.getByLabelText("거래 내역·증빙"), photo());
     await user.type(screen.getByLabelText("학번·이름 검색"), "김가");
     await user.click(screen.getByRole("button", { name: "추가" }));
     await user.click(screen.getByRole("button", { name: "저장 후 제출" }));
+    await user.click(within(dialog()).getByRole("button", { name: "제출" }));
     expect(await screen.findByText(/증빙은 붙이지 않았습니다/)).toBeInTheDocument();
     expect(setPaymentLinks).toHaveBeenCalledWith(11, [{ student_id: 1, amount: 300000 }]);
     expect(submitTransaction).not.toHaveBeenCalled();
@@ -541,6 +559,90 @@ describe("학생 연결 (학생회비 수입)", () => {
     vi.mocked(listPaymentLinks).mockRejectedValue(new Error("x"));
     renderPage(makeCtx(), "/ledger/new?replaces=7");
     expect(await screen.findByRole("alert")).toHaveTextContent("거래 정보를 불러오지 못했습니다");
+  });
+
+  it("학생회비 수입은 영수증 카드·행사·입금자·적요 칸을 숨기고, 이름 없는 적요와 빈 입금자·행사로 저장한다", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByLabelText("금액");
+    await user.selectOptions(screen.getByLabelText("종류"), "income");
+    await user.selectOptions(screen.getByLabelText("항목"), "5"); // typed under another income first: must not leak
+    await user.type(screen.getByLabelText("입금자·기관명"), "김가나 부모님");
+    await user.click(screen.getByRole("button", { name: "+ 행사 연결" }));
+    await user.selectOptions(screen.getByLabelText("행사"), "5");
+    await user.selectOptions(screen.getByLabelText("항목"), "4");
+    for (const gone of ["적요", "입금자·기관명", "행사"]) expect(screen.queryByLabelText(gone)).not.toBeInTheDocument();
+    expect(screen.queryByText("영수증·증빙 파일 선택")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "+ 행사 연결" })).not.toBeInTheDocument();
+    await user.type(screen.getByLabelText("금액"), "300000");
+    expect(screen.getByRole("button", { name: "저장 후 제출" })).toBeEnabled();
+    await user.type(screen.getByLabelText("학번·이름 검색"), "김가");
+    await user.click(screen.getByRole("button", { name: "추가" }));
+    await user.click(screen.getByRole("button", { name: "임시저장" })); // no dialog for a draft
+    expect(await screen.findByText("상세 화면")).toBeInTheDocument();
+    expect(saveDraft).toHaveBeenCalledWith(
+      expect.objectContaining({ category_id: 4, summary: "학생회비 납부 (1명)", counterparty: "", event_id: null }),
+    );
+  });
+
+  it("학생을 연결하지 않은 학생회비는 '학생회비 납부'로 저장한다", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await feeRow(user, "300000");
+    await user.click(screen.getByRole("button", { name: "임시저장" }));
+    expect(await screen.findByText("상세 화면")).toBeInTheDocument();
+    expect(saveDraft).toHaveBeenCalledWith(expect.objectContaining({ summary: "학생회비 납부" }));
+  });
+
+  it("학생회비 증빙 첨부는 OCR 없이 올려 붙인다", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await feeRow(user, "300000");
+    await user.click(screen.getByRole("button", { name: "+ 거래 내역·증빙 첨부 (선택)" }));
+    await user.upload(screen.getByLabelText("거래 내역·증빙"), photo());
+    expect(screen.getByText("새 증빙: r.jpg")).toBeInTheDocument();
+    expect(screen.queryByText(/합계를 읽지 못했습니다/)).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "임시저장" }));
+    expect(await screen.findByText("상세 화면")).toBeInTheDocument();
+    expect(ocrReceipt).not.toHaveBeenCalled();
+    expect(uploadEvidence).toHaveBeenCalled();
+    expect(attachEvidence).toHaveBeenCalledWith(11, { path: "me/evidence/f.jpg", hash: "hash1", fingerprint: "", total: null });
+  });
+
+  it("저장 후 제출은 확인 창을 띄우고, 취소하면 아무것도 저장하지 않는다", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await feeRow(user, "500000");
+    await user.type(screen.getByLabelText("학번·이름 검색"), "김가");
+    await user.click(screen.getByRole("button", { name: "추가" }));
+    await user.click(screen.getByRole("button", { name: "저장 후 제출" }));
+    expect(dialog()).toHaveAttribute("aria-modal", "true");
+    expect(within(dialog()).getByText("2026-06-15 · 500,000원")).toBeInTheDocument();
+    const list = within(dialog()).getByRole("list", { name: "연결된 학생" });
+    expect(list).toHaveClass("max-h-60", "overflow-y-auto");
+    expect(list).toHaveTextContent("김가나 (2026000001)300,000원");
+    expect(within(dialog()).getByText("미연결 200,000원")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "저장 후 제출", hidden: true }).closest("form")).toHaveAttribute("inert");
+    await user.click(within(dialog()).getByRole("button", { name: "취소" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "저장 후 제출" })).toHaveFocus();
+    await user.click(screen.getByRole("button", { name: "저장 후 제출" }));
+    await user.keyboard("{Escape}");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(saveDraft).not.toHaveBeenCalled();
+    expect(submitTransaction).not.toHaveBeenCalled();
+  });
+
+  it("수정본의 학생 연결은 원본의 승인된 연결을 이미 낸 금액으로 세지 않는다", async () => {
+    const original = { ...approved, kind: "income" as const, category_id: 4, amount: 300000 };
+    vi.mocked(loadTransactionDetail).mockResolvedValue({
+      tx: original, actions: [], signoffs: [], history: [], revisions: [], names: new Map(), isAuthor: true,
+    });
+    const link: StudentPayment = { id: 3, org_id: 1, student_id: 1, source: "ledger", transaction_id: 7, amount: 300000, basis: null, request_id: null, created_at: "" };
+    vi.mocked(listPaymentLinks).mockResolvedValue([link]);
+    vi.mocked(loadFeeData).mockResolvedValue({ ...feeData, payments: [...feeData.payments, link], entries: [original] });
+    renderPage(makeCtx(), "/ledger/new?replaces=7");
+    expect(await screen.findByText("2026년도 기준 300,000원 · 기준 일치(완납)")).toBeInTheDocument();
   });
 
   it("명단을 읽을 수 없으면 명단·연결을 부르지 않는다", async () => {

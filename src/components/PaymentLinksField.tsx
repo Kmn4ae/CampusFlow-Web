@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { formatWon, MAX_AMOUNT } from "../lib/ledgerFormat";
-import { remaining, STUDENT_STATUS_LABELS, type StudentFee } from "../lib/fees";
+import { checkPaymentAgainstCohort, cohortLabel, remaining, STUDENT_STATUS_LABELS, type StudentFee } from "../lib/fees";
 import type { Student } from "../types/ledger";
 
 /** One linked student in the form; amount stays the typed text until saved. */
@@ -61,7 +61,9 @@ export default function PaymentLinksField({
             <li key={s.id} className="flex items-center gap-2 px-2 py-1">
               <span className="flex-1">
                 {s.student_no} {s.name}
-                <span className="ml-1 text-xs text-slate-500">{STUDENT_STATUS_LABELS[s.status]}</span>
+                <span className="ml-1 text-xs text-slate-500">
+                  {cohortLabel(s.cohort)} · {STUDENT_STATUS_LABELS[s.status]}
+                </span>
               </span>
               <button
                 type="button"
@@ -79,23 +81,52 @@ export default function PaymentLinksField({
         </ul>
       )}
       {links.length > 0 && (
-        <ul className="space-y-1" aria-label="연결한 학생">
+        <ul className="space-y-2" aria-label="연결한 학생">
           {links.map((l, i) => {
             const s = byId.get(l.student_id);
             const label = s ? `${s.student_no} ${s.name}` : `학생 #${l.student_id}`;
+            const parsed = /^\d+$/.test(l.amount) ? Number(l.amount) : null;
+            const check = parsed != null && s ? checkPaymentAgainstCohort(fees.get(l.student_id), parsed) : null;
+            const cohortText = s ? cohortLabel(s.cohort) : "";
             return (
-              <li key={l.student_id} className="flex items-center gap-2">
-                <span className="flex-1">{label}</span>
-                <input
-                  aria-label={`${label} 금액`}
-                  inputMode="numeric"
-                  className={`${field} w-32`}
-                  value={l.amount}
-                  onChange={(e) => onChange(links.map((x, j) => (j === i ? { ...x, amount: e.target.value.trim() } : x)))}
-                />
-                <button type="button" className="text-xs text-slate-600 underline" onClick={() => onChange(links.filter((_, j) => j !== i))}>
-                  빼기
-                </button>
+              <li key={l.student_id} className="space-y-0.5">
+                <div className="flex items-center gap-2">
+                  <span className="flex-1">
+                    {label}
+                    {cohortText && <span className="ml-1 text-xs text-slate-500">({cohortText})</span>}
+                  </span>
+                  <input
+                    aria-label={`${label} 금액`}
+                    inputMode="numeric"
+                    className={`${field} w-32`}
+                    value={l.amount}
+                    onChange={(e) => onChange(links.map((x, j) => (j === i ? { ...x, amount: e.target.value.trim() } : x)))}
+                  />
+                  <button type="button" className="text-xs text-slate-600 underline" onClick={() => onChange(links.filter((_, j) => j !== i))}>
+                    빼기
+                  </button>
+                </div>
+                {check && (
+                  <p
+                    className={`text-xs ${
+                      check.status === "match"
+                        ? "text-emerald-700"
+                        : check.status === "short"
+                          ? "text-amber-700"
+                          : check.status === "over"
+                            ? "text-rose-700"
+                            : "text-slate-500"
+                    }`}
+                  >
+                    {check.due == null
+                      ? `${cohortText} 회비 기준 없음`
+                      : check.status === "match"
+                        ? `${cohortText} 기준 ${formatWon(check.due)} · 기준 일치(완납)`
+                        : check.status === "short"
+                          ? `${cohortText} 기준 ${formatWon(check.due)} · ${formatWon(check.diff)} 부족(부분 납부)`
+                          : `${cohortText} 기준 ${formatWon(check.due)} · ${formatWon(check.diff)} 초과(돌려줄 금액)`}
+                  </p>
+                )}
               </li>
             );
           })}

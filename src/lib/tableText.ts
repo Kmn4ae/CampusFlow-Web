@@ -1,10 +1,17 @@
 // Tables the user brings from the department's Excel: a paste (tab-separated) or a CSV file. No dependency:
 // Excel quotes a cell that holds the delimiter, a quote ("") or a line break, in both forms.
 
-/** Rows of cells; tab-separated when the first record has a tab outside quotes, else comma-separated. Empty rows are dropped. */
+/** Rows of cells; tab-separated, comma-separated, or whitespace-separated when neither delimiter appears. Empty rows are dropped. */
 export function parseTable(text: string): string[][] {
   const src = text.replace(/^\uFEFF/, "");
-  const sep = firstRecordHasTab(src) ? "\t" : ",";
+  const delim = detectDelimiter(src);
+  if (delim === " ") {
+    return src
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .filter((line) => line !== "")
+      .map((line) => line.split(/\s+/));
+  }
   const rows: string[][] = [];
   let row: string[] = [];
   let cell = "";
@@ -18,7 +25,7 @@ export function parseTable(text: string): string[][] {
         i++;
       } else quoted = false;
     } else if (c === '"' && cell === "") quoted = true;
-    else if (c === sep) {
+    else if (c === delim) {
       row.push(cell);
       cell = "";
     } else if (c === "\n" || c === "\r") {
@@ -35,23 +42,28 @@ export function parseTable(text: string): string[][] {
 }
 
 /**
- * A tab outside quotes in the first non-empty record (a header cell may hold a quoted line break;
- * blank lines copied above the table are skipped).
+ * Pick tab if the first non-empty record has a tab outside quotes, else comma if any comma appears outside quotes,
+ * else whitespace (for hand-typed lines like "202312345 홍길동").
  */
-function firstRecordHasTab(src: string): boolean {
+function detectDelimiter(src: string): "\t" | "," | " " {
   let quoted = false;
   let started = false;
+  let inFirst = true;
+  let hasComma = false;
+  let hasSpace = false;
   for (const c of src) {
     if (c === '"') quoted = !quoted; // "" inside a quoted cell flips twice: no change
     else if (quoted) continue;
-    else if (c === "\t") return true;
+    else if (c === "\t" && inFirst) return "\t";
+    else if (c === ",") hasComma = true;
     else if (c === "\n" || c === "\r") {
-      if (started) return false;
+      if (started) inFirst = false;
       continue;
-    }
+    } else if (c === " " && started && inFirst) hasSpace = true;
     if (c.trim() !== "") started = true;
   }
-  return false;
+  if (hasComma) return ",";
+  return hasSpace ? " " : ",";
 }
 
 /** A CSV file's text: UTF-8 when valid, else EUC-KR (CP949, what Korean Excel saves as plain "CSV"). */

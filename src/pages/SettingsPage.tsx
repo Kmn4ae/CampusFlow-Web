@@ -15,8 +15,9 @@ import {
   requestStudentNames,
   signRequest,
 } from "../lib/db/ledger";
-import { REQUEST_ACTION_LABELS, REQUEST_STATUS_LABELS, describeRequest, isBlankReason, permissionLabel } from "../lib/ledgerFormat";
-import type { Category, ChangeRequest, ChangeRequestKind, LedgerEvent, RequestAction } from "../types/ledger";
+import { BASIS_LABELS } from "../lib/fees";
+import { REQUEST_ACTION_LABELS, REQUEST_STATUS_LABELS, describeRequest, formatWon, isBlankReason, permissionLabel } from "../lib/ledgerFormat";
+import type { Category, ChangeRequest, ChangeRequestKind, LedgerEvent, LegacyBasis, RequestAction } from "../types/ledger";
 import type { OrgContextValue } from "../types/org";
 
 interface Loaded {
@@ -138,12 +139,43 @@ function ItemList(props: {
   );
 }
 
+function LegacyDetails({ payload, students }: { payload: Record<string, unknown>; students: Map<number, string> }) {
+  const rows = Array.isArray(payload.rows)
+    ? (payload.rows as { student_id?: unknown; amount?: unknown; basis?: unknown }[])
+    : [];
+  const note = typeof payload.note === "string" && payload.note.trim() ? payload.note.trim() : "";
+  if (rows.length === 0 && !note) return null;
+  return (
+    <details className="mt-1 text-xs text-slate-700">
+      <summary className="cursor-pointer text-slate-600 underline">명단 상세 보기 ({rows.length}명)</summary>
+      {note && <p className="mt-1 text-slate-600">메모: {note}</p>}
+      <ul className="mt-1 max-h-60 space-y-0.5 overflow-y-auto rounded border border-slate-200 bg-slate-50 p-2">
+        {rows.map((row, idx) => {
+          const sid = Number(row.student_id);
+          const who = students.get(sid) ?? `학생 #${sid}`;
+          const basis = BASIS_LABELS[row.basis as LegacyBasis] ?? String(row.basis ?? "");
+          return (
+            <li key={`${sid}-${idx}`} className="flex flex-wrap justify-between gap-2">
+              <span>{who}</span>
+              <span className="text-slate-600">
+                {formatWon(Number(row.amount ?? 0))} · {basis}
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+    </details>
+  );
+}
+
 function RequestRow(props: {
   r: ChangeRequest;
   text: string;
   author: string;
   actions: RequestAction[];
   busy: boolean;
+  canReadRoster: boolean;
+  students: Map<number, string>;
   run(a: RequestAction, reason: string): void;
 }) {
   const { r, actions } = props;
@@ -151,7 +183,12 @@ function RequestRow(props: {
   return (
     <tr className="border-t border-slate-100 align-top">
       <td className="py-1">{r.created_at.slice(0, 10)}</td>
-      <td className="py-1">{props.text}</td>
+      <td className="py-1">
+        {props.text}
+        {props.canReadRoster && r.kind === "legacy_payments" && (
+          <LegacyDetails payload={r.payload} students={props.students} />
+        )}
+      </td>
       <td className="py-1">{props.author}</td>
       <td className="py-1">
         {REQUEST_STATUS_LABELS[r.status]}
@@ -418,6 +455,8 @@ export default function SettingsPage({ ctx }: { ctx: OrgContextValue }) {
                         author={data.names.get(r.author_id) ?? "이름 미등록"}
                         actions={writable ? (data.actions.get(r.id) ?? []) : []}
                         busy={busy}
+                        canReadRoster={roster}
+                        students={data.students}
                         run={(a, reason) => run(r, a, reason)}
                       />
                     ))}

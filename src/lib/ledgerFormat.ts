@@ -206,9 +206,9 @@ export function describeRequest(
     case "cabinet_name":
       return `집행부 이름 변경: ${name || "(없음)"}`;
     case "cohort_fee":
-      return `회비 기준: ${p.cohort}학번 · ${formatWon(Number(p.amount))}`;
+      return `회비 기준: ${p.cohort}년도 · ${formatWon(Number(p.amount))}`;
     case "student_cohort":
-      return `회비 기준 연도 변경: ${studentNames.get(Number(p.student_id)) ?? `학생 #${p.student_id}`} → ${p.cohort}학번`;
+      return `회비 기준 연도 변경: ${studentNames.get(Number(p.student_id)) ?? `학생 #${p.student_id}`} → ${p.cohort}년도`;
     case "legacy_payments": {
       const rows = Array.isArray(p.rows) ? (p.rows as { amount?: unknown }[]) : [];
       const sum = rows.reduce((a, r) => a + Number(r.amount ?? 0), 0);

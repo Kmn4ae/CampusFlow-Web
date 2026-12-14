@@ -17,6 +17,7 @@ import {
   saveDraft,
   signTransaction,
   importRoster,
+  requestStudentNames,
   listFeeEntries,
   setPaymentLinks,
   updateStudent,
@@ -93,6 +94,22 @@ describe("writes", () => {
     expect(supabase.rpc).toHaveBeenCalledWith("set_payment_links", { p_id: 7, p_links: [] });
     await setPaymentLinks(7, [{ student_id: 3, amount: 1000, extra: 1 } as never]);
     expect(supabase.rpc).toHaveBeenCalledWith("set_payment_links", { p_id: 7, p_links: [{ student_id: 3, amount: 1000 }] });
+  });
+
+  it("requestStudentNames reads the paged roster (no id list in the URL) and names only requested students", async () => {
+    results.students = { data: null, error: null, all: [
+      { id: 1, name: "김가나", student_no: "2026000001" },
+      { id: 2, name: "이다라", student_no: "2026000002" },
+      { id: 3, name: "박마바", student_no: "2026000003" },
+    ] };
+    const req = (kind: string, payload: unknown) => ({ org_id: 1, kind, payload }) as never;
+    const names = await requestStudentNames([
+      req("legacy_payments", { rows: [{ student_id: 1, amount: 1, basis: "excel" }] }),
+      req("student_cohort", { student_id: 3, cohort: 2025 }),
+    ]);
+    expect([...names]).toEqual([[1, "김가나(2026000001)"], [3, "박마바(2026000003)"]]);
+    expect(calls.some((c) => c.ops.some(([op]) => op === "in"))).toBe(false);
+    await expect(requestStudentNames([req("org_name", { name: "x" })])).resolves.toEqual(new Map());
   });
 
   it("listFeeEntries reads approved 학생회비 deposits of every year (no year filter)", async () => {

@@ -59,6 +59,37 @@ export function studentFees(
 /** What is still owed (0 when paid up or over), null when the cohort has no fee. */
 export const remaining = (f: StudentFee | undefined): number | null => (f?.due == null ? null : Math.max(f.due - f.paid, 0));
 
+/** Parse a cohort year typed as 2 digits ("23" → 2023) or 4 digits ("2023" → 2023), valid in 2000..2100. */
+export function parseCohortInput(text: string): number | null {
+  const s = text.trim();
+  if (/^\d{2}$/.test(s)) return 2000 + Number(s);
+  if (/^\d{4}$/.test(s)) {
+    const n = Number(s);
+    return n >= 2000 && n <= 2100 ? n : null;
+  }
+  return null;
+}
+
+/** Human-readable cohort year label (e.g. "2023년도"). */
+export const cohortLabel = (cohort: number): string => `${cohort}년도`;
+
+export interface PaymentCheck {
+  status: "no_fee" | "match" | "short" | "over";
+  due: number | null;
+  after: number;
+  diff: number; // positive shortage for "short", positive excess for "over", 0 otherwise
+}
+
+/** Compare a student's paid total (including an in-progress deposit amount) against their cohort's fee. */
+export function checkPaymentAgainstCohort(fee: StudentFee | undefined, addAmount: number): PaymentCheck {
+  const after = (fee?.paid ?? 0) + addAmount;
+  const due = fee?.due ?? null;
+  if (due == null) return { status: "no_fee", due: null, after, diff: 0 };
+  if (after === due) return { status: "match", due, after, diff: 0 };
+  if (after < due) return { status: "short", due, after, diff: due - after };
+  return { status: "over", due, after, diff: after - due };
+}
+
 export interface FeeSummary {
   due: number; // 받아야 할 금액: 재학·휴학 students' fees
   received: number; // 받은 금액 from them, also from those whose cohort has no fee yet
@@ -106,8 +137,8 @@ export function feeSummary(
 export const STUDENT_NO = /^[0-9]{4,15}$/;
 export const MAX_ROSTER_ROWS = 5000;
 
-/** 회비 기준 연도 of a new 학번: the first 2 digits (21… = 2021) or 4 digits (2021…). */
-export const cohortOf = (studentNo: string, digits: 2 | 4): number =>
+/** 회비 기준 연도 of a new 학번: its leading 4-digit year (2023… → 2023, the short 학번 "23" being digits 3~4), or 20 + the leading 2 digits. */
+export const cohortOf = (studentNo: string, digits: 2 | 4 = 4): number =>
   digits === 4 ? Number(studentNo.slice(0, 4)) : 2000 + Number(studentNo.slice(0, 2));
 
 /** First guess for a status value of the department's file; the screen lets the user change each mapping. */
@@ -139,7 +170,7 @@ export function previewRoster(current: Student[], rows: RosterRow[], digits: 2 |
     if (!STUDENT_NO.test(r.student_no)) errors.push(`${line}: 학번은 숫자 4~15자리여야 합니다.`);
     else if (seen.has(r.student_no)) errors.push(`${line}: 학번이 앞줄과 겹칩니다.`);
     else if (!known && digits === 4 && (cohortOf(r.student_no, 4) < 2000 || cohortOf(r.student_no, 4) > 2100)) {
-      errors.push(`${line}: 학번 앞 4자리가 입학년도(2000~2100)가 아닙니다. 2자리를 골라 보세요.`);
+      errors.push(`${line}: 학번에서 입학년도(2000~2100)를 읽을 수 없습니다.`);
     }
     const len = [...r.name].length;
     if (len < 1 || len > 50) errors.push(`${line}: 이름은 1~50자여야 합니다.`);
@@ -159,19 +190,27 @@ export interface LegacyRow {
   basis: LegacyBasis;
 }
 
+export interface LegacyMismatch {
+  student: Student;
+  amount: number;
+  due: number | null;
+  diff: number | null; // amount - due (negative = short, positive = over), null when no cohort fee
+}
+
 /** Pasted 학번 + 금액 (blank = that cohort's fee) → request rows; any error blocks the request. */
 export function previewLegacy(
   students: Student[],
   fees: CohortFee[],
   input: { student_no: string; amount: string }[],
   basis: LegacyBasis,
-): { rows: LegacyRow[]; errors: string[] } {
+): { rows: LegacyRow[]; errors: string[]; mismatches: LegacyMismatch[] } {
   const errors: string[] = [];
   if (input.length === 0 || input.length > MAX_ROSTER_ROWS) errors.push(`과거 납부 목록은 1~${MAX_ROSTER_ROWS}명이어야 합니다.`);
   const byNo = new Map(students.map((s) => [s.student_no, s]));
   const feeOf = new Map(fees.map((f) => [f.cohort, f.amount]));
   const seen = new Set<number>();
   const rows: LegacyRow[] = [];
+  const mismatches: LegacyMismatch[] = [];
   input.forEach((r, i) => {
     const line = `${i + 1}번째 줄`;
     const s = byNo.get(r.student_no);
@@ -179,12 +218,16 @@ export function previewLegacy(
     if (seen.has(s.id)) return void errors.push(`${line}: 같은 학생이 앞줄에 있습니다.`);
     seen.add(s.id);
     const text = r.amount.replace(/[,\s원]/g, "");
-    const amount = text === "" ? (feeOf.get(s.cohort) ?? null) : /^-?\d+$/.test(text) ? Number(text) : NaN;
-    if (amount == null) return void errors.push(`${line}: 금액이 비어 있고 ${s.cohort}학번 회비 기준도 없습니다.`);
+    const due = feeOf.get(s.cohort) ?? null;
+    const amount = text === "" ? due : /^-?\d+$/.test(text) ? Number(text) : NaN;
+    if (amount == null) return void errors.push(`${line}: 금액이 비어 있고 ${cohortLabel(s.cohort)} 회비 기준도 없습니다.`);
     if (!Number.isInteger(amount) || amount === 0 || Math.abs(amount) > MAX_AMOUNT) {
       return void errors.push(`${line}: 금액은 0이 아닌 정수(1억 원 이하)여야 합니다.`);
     }
     rows.push({ student_id: s.id, amount, basis });
+    if (due == null || amount !== due) {
+      mismatches.push({ student: s, amount, due, diff: due == null ? null : amount - due });
+    }
   });
-  return { rows, errors };
+  return { rows, errors, mismatches };
 }

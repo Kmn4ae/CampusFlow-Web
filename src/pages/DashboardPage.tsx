@@ -36,7 +36,7 @@ export default function DashboardPage({ ctx }: { ctx: OrgContextValue }) {
     setFeeError(false);
     loadFeeData(orgId).then(
       (d) => {
-        if (stale || d.students.length === 0) return;
+        if (stale) return;
         const byStudent = studentFees(d.students, d.fees, d.payments, new Set(d.entries.map((e) => e.id)));
         setFee(feeSummary(d.students, byStudent, d.entries, d.payments));
       },

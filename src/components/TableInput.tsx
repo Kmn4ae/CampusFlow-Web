@@ -6,6 +6,36 @@ export interface ColumnSpec {
   label: string;
   optional?: boolean; // may stay "선택 안 함" (its value is then "")
   guess: RegExp; // matched against the header row to preselect the column
+  guessValue?: RegExp; // matched against the first data row when no header row is present
+}
+
+function looksLikeHeader(row: string[], columns: ColumnSpec[]): boolean {
+  return row.some((cell) => columns.some((c) => c.guess.test(cell.trim())));
+}
+
+function guessColumns(head: string[], columns: ColumnSpec[], header: boolean): number[] {
+  if (header) return columns.map((c) => head.findIndex((h) => c.guess.test(h)));
+  const used = new Set<number>();
+  const out = columns.map(() => -1);
+  // 1) Columns with explicit value patterns (e.g., 학번, 학적 상태, 금액)
+  columns.forEach((c, ci) => {
+    if (!c.guessValue) return;
+    const found = head.findIndex((cell, i) => !used.has(i) && c.guessValue!.test(cell.trim()));
+    if (found >= 0) {
+      out[ci] = found;
+      used.add(found);
+    }
+  });
+  // 2) Remaining required columns (e.g., 이름) take the first unused column
+  columns.forEach((c, ci) => {
+    if (out[ci] >= 0 || c.optional) return;
+    const found = head.findIndex((_, i) => !used.has(i));
+    if (found >= 0) {
+      out[ci] = found;
+      used.add(found);
+    }
+  });
+  return out;
 }
 
 /**
@@ -24,14 +54,16 @@ export default function TableInput({
 }) {
   const [text, setText] = useState("");
   const [fileNote, setFileNote] = useState<string | null>(null);
-  const [header, setHeader] = useState(true);
+  const [headerOverride, setHeaderOverride] = useState<boolean | null>(null);
   const reads = useRef(0); // a file read that finishes after newer input must not replace it
   const table = useMemo(() => parseTable(text), [text]);
   const width = Math.max(0, ...table.map((r) => r.length));
   const head = table[0] ?? [];
+  const header = headerOverride ?? (table.length > 0 && looksLikeHeader(head, columns));
   const [picks, setPicks] = useState<Record<string, number>>({});
-  // A column the user has not picked: the header cell that looks like it, when the first row is a header
-  const idx = columns.map((c) => picks[c.key] ?? (header ? head.findIndex((h) => c.guess.test(h)) : -1));
+  const guessed = useMemo(() => guessColumns(head, columns, header), [head, columns, header]);
+  // A column the user has not picked uses header or value auto-detection
+  const idx = columns.map((c, i) => picks[c.key] ?? guessed[i]);
   const idxKey = idx.join(",");
   const rows = useMemo(() => {
     const body = header ? table.slice(1) : table;
@@ -48,6 +80,7 @@ export default function TableInput({
       const decoded = decodeText(await file.arrayBuffer());
       if (read !== reads.current) return;
       setText(decoded);
+      setHeaderOverride(null);
       setPicks({});
     } catch {
       if (read === reads.current) setFileNote("파일을 읽지 못했습니다. 엑셀에서 'CSV'로 저장한 파일인지 확인해 주세요.");
@@ -66,6 +99,7 @@ export default function TableInput({
           onChange={(e) => {
             reads.current++;
             setText(e.target.value);
+            setHeaderOverride(null);
             setPicks({});
           }}
         />
@@ -78,7 +112,7 @@ export default function TableInput({
       {table.length > 0 && (
         <div className="space-y-2 rounded border border-slate-200 bg-slate-50 p-2">
           <label className="flex items-center gap-2">
-            <input type="checkbox" checked={header} onChange={(e) => setHeader(e.target.checked)} />
+            <input type="checkbox" checked={header} onChange={(e) => setHeaderOverride(e.target.checked)} />
             첫 줄은 열 이름
           </label>
           <div className="flex flex-wrap gap-3">
@@ -99,7 +133,7 @@ export default function TableInput({
             ))}
           </div>
           <p className="text-xs text-slate-500">
-            {(header ? table.length - 1 : table.length)}줄 · 고른 열만 서버로 보냅니다(전화번호 등 다른 열은 보내지 않음).
+            {(header ? table.length - 1 : table.length)}줄
           </p>
         </div>
       )}

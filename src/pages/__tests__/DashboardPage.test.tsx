@@ -140,4 +140,17 @@ describe("DashboardPage", () => {
     expect(screen.queryByRole("region", { name: "학생회비" })).not.toBeInTheDocument();
     expect(loadFeeData).not.toHaveBeenCalled();
   });
+
+  it("명단이 비어 있어도 승인된 미연결 학생회비 입금과 학생·회비 링크를 보여준다", async () => {
+    vi.mocked(loadFeeData).mockResolvedValue({
+      students: [],
+      fees: [],
+      payments: [],
+      entries: [tx(10, "income", 200000)],
+    });
+    renderDash();
+    const card = await screen.findByRole("region", { name: "학생회비" });
+    expect(within(card).getByText("미연결 입금").nextSibling).toHaveTextContent("200,000원");
+    expect(within(card).getByRole("link", { name: "학생·회비 보기" })).toHaveAttribute("href", "/students");
+  });
 });
