@@ -24,7 +24,10 @@ export function checkLinks(links: LinkDraft[], txAmount: number | null): { error
   return { error: null, sum };
 }
 
-/** 학생 연결 on a 학생회비 income row: search by 학번 or name, amount defaults to what the student still owes. */
+/**
+ * 학생 연결 on a 학생회비 income row: search by 학번 or name. A new link's amount starts empty (typed from the bank
+ * record, so a default cannot hide one student's over- and another's under-payment); what is owed is shown beside it.
+ */
 export default function PaymentLinksField({
   students,
   fees,
@@ -69,8 +72,7 @@ export default function PaymentLinksField({
                 type="button"
                 className="rounded border border-slate-300 px-2 py-0.5 text-xs"
                 onClick={() => {
-                  const owed = remaining(fees.get(s.id));
-                  onChange([...links, { student_id: s.id, amount: owed ? String(owed) : "" }]);
+                  onChange([...links, { student_id: s.id, amount: "" }]);
                   setQuery("");
                 }}
               >
@@ -88,6 +90,10 @@ export default function PaymentLinksField({
             const parsed = /^\d+$/.test(l.amount) ? Number(l.amount) : null;
             const check = parsed != null && s ? checkPaymentAgainstCohort(fees.get(l.student_id), parsed) : null;
             const cohortText = s ? cohortLabel(s.cohort) : "";
+            const f = fees.get(l.student_id);
+            const owed = remaining(f);
+            const reference =
+              f?.due == null ? "회비 기준 없음" : owed! > 0 ? `남은 금액 ${formatWon(owed!)}` : `기준 ${formatWon(f.due)}`;
             return (
               <li key={l.student_id} className="space-y-0.5">
                 <div className="flex items-center gap-2">
@@ -106,6 +112,11 @@ export default function PaymentLinksField({
                     빼기
                   </button>
                 </div>
+                {!check && s && (
+                  <p className="text-xs text-slate-500">
+                    {cohortText} · {reference}
+                  </p>
+                )}
                 {check && (
                   <p
                     className={`text-xs ${

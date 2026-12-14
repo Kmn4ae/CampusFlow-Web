@@ -22,7 +22,7 @@ import { KIND_LABELS, canWriteCarryover, counterpartyLabel, formatWon, parseAmou
 import { notify } from "../components/Toast";
 import EvidenceView from "../components/EvidenceView";
 import PaymentLinksField, { checkLinks, type LinkDraft } from "../components/PaymentLinksField";
-import { studentFees } from "../lib/fees";
+import { checkPaymentAgainstCohort, studentFees, type StudentFee } from "../lib/fees";
 import type {
   Category,
   DraftInput,
@@ -489,6 +489,7 @@ function TransactionForm({ ctx, year, data, editing }: { ctx: OrgContextValue; y
           amount={amountResult.value}
           links={links}
           students={fee?.students ?? []}
+          fees={fees}
           busy={busy}
           onCancel={() => setConfirming(false)}
           onConfirm={() => void save(true).finally(() => setConfirming(false))}
@@ -504,6 +505,7 @@ function FeeSubmitDialog(props: {
   amount: number;
   links: LinkDraft[];
   students: Student[];
+  fees: Map<number, StudentFee>;
   busy: boolean;
   onCancel(): void;
   onConfirm(): void;
@@ -519,6 +521,9 @@ function FeeSubmitDialog(props: {
   const byId = new Map(props.students.map((s) => [s.id, s]));
   const linked = props.links.reduce((a, l) => a + Number(l.amount), 0);
   const rest = props.amount - linked;
+  // Per student, so a +50,000 and a -50,000 that cancel out in the total still show
+  const checks = props.links.map((l) => checkPaymentAgainstCohort(props.fees.get(l.student_id), Number(l.amount)));
+  const off = checks.filter((c) => c.status !== "match").length;
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
       <div role="dialog" aria-modal="true" aria-labelledby="fee-submit-title" className="w-full max-w-md space-y-3 rounded-lg bg-white p-4 text-sm shadow-lg">
@@ -528,12 +533,20 @@ function FeeSubmitDialog(props: {
         </p>
         {props.links.length > 0 ? (
           <ul aria-label="연결된 학생" className="max-h-60 space-y-0.5 overflow-y-auto rounded border border-slate-200 p-2 text-slate-600">
-            {props.links.map((l) => {
+            {props.links.map((l, i) => {
               const s = byId.get(l.student_id);
+              const c = checks[i];
               return (
                 <li key={l.student_id} className="flex justify-between gap-2">
                   <span>{s ? `${s.name} (${s.student_no})` : `학생 #${l.student_id}`}</span>
-                  <span>{formatWon(Number(l.amount))}</span>
+                  <span>
+                    {formatWon(Number(l.amount))}
+                    {c.status !== "match" && (
+                      <span className={`ml-1 rounded px-1 text-xs ${c.status === "over" ? "bg-rose-50 text-rose-700" : "bg-amber-50 text-amber-700"}`}>
+                        {c.status === "no_fee" ? "기준 없음" : `${formatWon(c.diff)} ${c.status === "over" ? "초과" : "부족"}`}
+                      </span>
+                    )}
+                  </span>
                 </li>
               );
             })}
@@ -541,6 +554,7 @@ function FeeSubmitDialog(props: {
         ) : (
           <p className="text-slate-600">연결된 학생이 없습니다.</p>
         )}
+        {off > 0 && <p className="text-amber-700">기준과 다른 금액이 {off}명 있습니다.</p>}
         {props.links.length > 0 && rest > 0 && <p className="text-amber-700">미연결 {formatWon(rest)}</p>}
         <div className="flex justify-end gap-2">
           <button type="button" autoFocus disabled={busy} onClick={onCancel} className="rounded border border-slate-300 px-3 py-1.5 disabled:opacity-50">

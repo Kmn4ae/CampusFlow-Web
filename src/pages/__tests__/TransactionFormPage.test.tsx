@@ -463,23 +463,56 @@ describe("학생 연결 (학생회비 수입)", () => {
   }
   const dialog = () => screen.getByRole("dialog", { name: "학생회비 제출 확인" });
 
-  it("검색해 붙이면 남은 금액이 기본값이고, 저장은 saveDraft → setPaymentLinks → submit 순서다", async () => {
+  it("추가한 학생의 금액은 빈 칸에 참고 금액만 보이고, 초과·부족은 행과 확인 창에 학생별로 남는다", async () => {
     const user = userEvent.setup();
     renderPage();
     await feeRow(user, "500000");
     await user.type(screen.getByLabelText("학번·이름 검색"), "이다");
     await user.click(screen.getByRole("button", { name: "추가" }));
-    expect(screen.getByLabelText("2026000002 이다라 금액")).toHaveValue("200000");
-    expect(screen.getByText("2026년도 기준 300,000원 · 기준 일치(완납)")).toBeInTheDocument();
+    expect(screen.getByLabelText("2026000002 이다라 금액")).toHaveValue(""); // never the owed amount
+    expect(screen.getByText("2026년도 · 남은 금액 200,000원")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "임시저장" })).toBeDisabled();
     await user.type(screen.getByLabelText("학번·이름 검색"), "2026000001");
     await user.click(screen.getByRole("button", { name: "추가" }));
-    expect(screen.getByText(/연결 2명 · 500,000원/)).toBeInTheDocument();
+    // +50,000 and -50,000: the total matches the deposit, each student still shows
+    await user.type(screen.getByLabelText("2026000001 김가나 금액"), "350000");
+    await user.type(screen.getByLabelText("2026000002 이다라 금액"), "150000");
+    expect(screen.getByText("2026년도 기준 300,000원 · 50,000원 초과(돌려줄 금액)")).toBeInTheDocument();
+    expect(screen.getByText("2026년도 기준 300,000원 · 50,000원 부족(부분 납부)")).toBeInTheDocument();
+    expect(screen.getByText(/연결 2명 · 500,000원 · 미연결 0원/)).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "저장 후 제출" }));
+    const list = within(dialog()).getByRole("list", { name: "연결된 학생" });
+    expect(list).toHaveTextContent("이다라 (2026000002)150,000원50,000원 부족");
+    expect(list).toHaveTextContent("김가나 (2026000001)350,000원50,000원 초과");
+    expect(within(dialog()).getByText("기준과 다른 금액이 2명 있습니다.")).toBeInTheDocument();
     await user.click(within(dialog()).getByRole("button", { name: "제출" }));
     expect(await screen.findByText("상세 화면")).toBeInTheDocument();
-    expect(setPaymentLinks).toHaveBeenCalledWith(11, [{ student_id: 2, amount: 200000 }, { student_id: 1, amount: 300000 }]);
+    expect(saveDraft).toHaveBeenCalledWith(expect.objectContaining({ amount: 500000 }));
+    expect(setPaymentLinks).toHaveBeenCalledWith(11, [{ student_id: 2, amount: 150000 }, { student_id: 1, amount: 350000 }]);
     const order = [saveDraft, setPaymentLinks, submitTransaction].map((f) => vi.mocked(f).mock.invocationCallOrder.at(-1)!);
     expect(order).toEqual([...order].sort((a, b) => a - b));
+  });
+
+  it("완납한 학생은 기준 금액을, 기준이 없으면 '회비 기준 없음'을 참고로 보이고, 확인 창은 기준 없음을 표시한다", async () => {
+    vi.mocked(loadFeeData).mockResolvedValue({
+      ...feeData,
+      students: [...feeData.students, { ...stu(3, "2025000003", "박마바"), cohort: 2025 }],
+      payments: [{ ...feeData.payments[0], student_id: 1, amount: 300000 }],
+    });
+    const user = userEvent.setup();
+    renderPage();
+    await feeRow(user, "100000");
+    await user.type(screen.getByLabelText("학번·이름 검색"), "김가");
+    await user.click(screen.getByRole("button", { name: "추가" }));
+    expect(screen.getByText("2026년도 · 기준 300,000원")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "빼기" }));
+    await user.type(screen.getByLabelText("학번·이름 검색"), "박마");
+    await user.click(screen.getByRole("button", { name: "추가" }));
+    expect(screen.getByText("2025년도 · 회비 기준 없음")).toBeInTheDocument();
+    await user.type(screen.getByLabelText("2025000003 박마바 금액"), "100000");
+    await user.click(screen.getByRole("button", { name: "저장 후 제출" }));
+    expect(within(dialog()).getByRole("list", { name: "연결된 학생" })).toHaveTextContent("기준 없음");
+    expect(within(dialog()).getByText("기준과 다른 금액이 1명 있습니다.")).toBeInTheDocument();
   });
 
   it("학생 연결 금액이 학번 기준 회비와 다르면 부족·초과를 즉시 검증해 보여준다", async () => {
@@ -507,6 +540,7 @@ describe("학생 연결 (학생회비 수입)", () => {
     await user.upload(screen.getByLabelText("거래 내역·증빙"), photo());
     await user.type(screen.getByLabelText("학번·이름 검색"), "김가");
     await user.click(screen.getByRole("button", { name: "추가" }));
+    await user.type(screen.getByLabelText("2026000001 김가나 금액"), "300000");
     await user.click(screen.getByRole("button", { name: "저장 후 제출" }));
     await user.click(within(dialog()).getByRole("button", { name: "제출" }));
     expect(await screen.findByText(/증빙은 붙이지 않았습니다/)).toBeInTheDocument();
@@ -521,6 +555,7 @@ describe("학생 연결 (학생회비 수입)", () => {
     await feeRow(user, "100000");
     await user.type(screen.getByLabelText("학번·이름 검색"), "김가");
     await user.click(screen.getByRole("button", { name: "추가" }));
+    await user.type(screen.getByLabelText("2026000001 김가나 금액"), "300000");
     expect(screen.getByRole("alert")).toHaveTextContent("거래 금액보다 큽니다");
     expect(screen.getByRole("button", { name: "임시저장" })).toBeDisabled();
   });
@@ -578,6 +613,7 @@ describe("학생 연결 (학생회비 수입)", () => {
     expect(screen.getByRole("button", { name: "저장 후 제출" })).toBeEnabled();
     await user.type(screen.getByLabelText("학번·이름 검색"), "김가");
     await user.click(screen.getByRole("button", { name: "추가" }));
+    await user.type(screen.getByLabelText("2026000001 김가나 금액"), "300000");
     await user.click(screen.getByRole("button", { name: "임시저장" })); // no dialog for a draft
     expect(await screen.findByText("상세 화면")).toBeInTheDocument();
     expect(saveDraft).toHaveBeenCalledWith(
@@ -615,6 +651,7 @@ describe("학생 연결 (학생회비 수입)", () => {
     await feeRow(user, "500000");
     await user.type(screen.getByLabelText("학번·이름 검색"), "김가");
     await user.click(screen.getByRole("button", { name: "추가" }));
+    await user.type(screen.getByLabelText("2026000001 김가나 금액"), "300000");
     await user.click(screen.getByRole("button", { name: "저장 후 제출" }));
     expect(dialog()).toHaveAttribute("aria-modal", "true");
     expect(within(dialog()).getByText("2026-06-15 · 500,000원")).toBeInTheDocument();
