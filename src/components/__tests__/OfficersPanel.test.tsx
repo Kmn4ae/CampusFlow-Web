@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { loadWarningCounts } from "../../lib/db/ledger";
 import { listYearOfficers } from "../../lib/db/org";
 import { makeCtx, officer, role, year } from "../../test/orgFixtures";
-import OfficersPage from "../OfficersPage";
+import OfficersPanel from "../OfficersPanel";
 
 vi.mock("../../lib/db/org");
 vi.mock("../../lib/db/ledger");
@@ -14,14 +14,14 @@ beforeEach(() => {
   vi.mocked(loadWarningCounts).mockReset().mockResolvedValue(new Map());
 });
 
-describe("OfficersPage", () => {
+describe("OfficersPanel", () => {
   it("활성 임원과 회수 이력을 나누어 보여주고 이름이 없으면 폴백한다", async () => {
     vi.mocked(listYearOfficers).mockResolvedValue([
       officer(1, r, "김총무"),
       officer(2, role(2, "학회장"), null, { appointed_via: "consent" }),
       officer(3, r, null, { status: "revoked", revoked_at: "2026-05-02T00:00:00Z", revoked_reason: "사임" }),
     ]);
-    render(<OfficersPage ctx={makeCtx()} />);
+    render(<OfficersPanel ctx={makeCtx()} />);
     expect(await screen.findByText("김총무")).toBeInTheDocument();
     expect(screen.getByText("운영자")).toBeInTheDocument();
     expect(screen.getByText("동의")).toBeInTheDocument();
@@ -35,7 +35,7 @@ describe("OfficersPage", () => {
   it("활성 임원별 지연 경고 수를 보여주고 조회 실패해도 표는 유지한다", async () => {
     vi.mocked(listYearOfficers).mockResolvedValue([officer(1, r, "김총무"), officer(2, role(2, "학회장"), "이학회")]);
     vi.mocked(loadWarningCounts).mockResolvedValue(new Map([[1, 3]]));
-    const { unmount } = render(<OfficersPage ctx={makeCtx()} />);
+    const { unmount } = render(<OfficersPanel ctx={makeCtx()} />);
     const row = async (n: string) => (await screen.findByText(n)).closest("tr") as HTMLElement;
     await waitFor(async () => expect(within(await row("김총무")).getByText("3")).toBeInTheDocument());
     expect(within(await row("이학회")).getByText("0")).toBeInTheDocument();
@@ -43,14 +43,14 @@ describe("OfficersPage", () => {
     unmount();
 
     vi.mocked(loadWarningCounts).mockImplementation(() => Promise.reject(new Error("boom")));
-    render(<OfficersPage ctx={makeCtx()} />);
+    render(<OfficersPanel ctx={makeCtx()} />);
     expect(await screen.findByRole("alert")).toHaveTextContent("지연 경고를 불러오지 못했습니다.");
     expect(screen.getByText("김총무")).toBeInTheDocument();
   });
 
   it("조회 실패 시 한국어 오류를 보여준다", async () => {
     vi.mocked(listYearOfficers).mockImplementation(() => Promise.reject(new Error("boom")));
-    render(<OfficersPage ctx={makeCtx()} />);
+    render(<OfficersPanel ctx={makeCtx()} />);
     expect(await screen.findByRole("alert")).toHaveTextContent("임원 목록을 불러오지 못했습니다.");
   });
 
@@ -60,8 +60,8 @@ describe("OfficersPage", () => {
       .mockImplementationOnce(() => new Promise((res) => (late = res)))
       .mockResolvedValueOnce([officer(2, r, "새임원")]);
     const ctx = makeCtx();
-    const { rerender } = render(<OfficersPage ctx={ctx} />);
-    rerender(<OfficersPage ctx={{ ...ctx, year: year(1, 2025) }} />);
+    const { rerender } = render(<OfficersPanel ctx={ctx} />);
+    rerender(<OfficersPanel ctx={{ ...ctx, year: year(1, 2025) }} />);
     expect(await screen.findByText("새임원")).toBeInTheDocument();
     late([officer(1, r, "옛임원")]);
     await Promise.resolve();

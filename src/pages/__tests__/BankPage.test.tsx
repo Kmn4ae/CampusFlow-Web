@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -129,11 +129,11 @@ describe("가져오기", () => {
   const pdf = new File(["x"], "거래내역.pdf", { type: "application/pdf" });
   const openImport = async () => {
     renderPage();
-    await userEvent.click(screen.getByRole("tab", { name: "가져오기" }));
+    await userEvent.click(screen.getByRole("button", { name: "+ KB PDF 가져오기" }));
   };
   const upload = (f = pdf) => userEvent.upload(screen.getByLabelText("거래내역 PDF"), f);
 
-  it("PDF를 읽어 미리보고, 가져오면 대조 탭으로 간다. 암호 칸은 비운다", async () => {
+  it("PDF를 읽어 미리보고, 가져오면 접히고 목록을 다시 읽는다. 암호 칸은 비운다", async () => {
     vi.mocked(parseKbPdf).mockResolvedValue([parsed("2026-06-16 10:00:00", 0, 300000, 1300000), parsed("2026-06-17 09:00:00", 5500, 0, 1294500)]);
     await openImport();
     await upload();
@@ -148,7 +148,10 @@ describe("가져오기", () => {
     await userEvent.click(screen.getByRole("button", { name: "2건 가져오기" }));
     expect(importBankRows).toHaveBeenCalledWith(1, expect.arrayContaining([expect.objectContaining({ balance: 1300000 })]), false);
     expect(notify).toHaveBeenCalledWith("2건을 가져왔습니다.");
-    expect(await screen.findByRole("tab", { name: "대조", selected: true })).toBeInTheDocument();
+    // Folded again, and the list is read once more with the new rows
+    await waitFor(() => expect(screen.queryByRole("region", { name: "KB PDF 가져오기" })).not.toBeInTheDocument());
+    expect(screen.getByRole("button", { name: "+ KB PDF 가져오기" })).toHaveAttribute("aria-expanded", "false");
+    await waitFor(() => expect(listBankRows).toHaveBeenCalledTimes(2));
   });
 
   it("파일을 고른 뒤에도 입력 칸은 그대로이고, 취소하면 비워진다", async () => {
@@ -230,8 +233,52 @@ describe("가져오기", () => {
 
   it("읽기 전용 연도에서는 가져오기 화면이 없다", async () => {
     renderPage(makeCtx({ readOnlyReason: "closed" }));
-    await userEvent.click(screen.getByRole("tab", { name: "가져오기" }));
-    expect(screen.getByText(/열린 연도의 임원만/)).toBeInTheDocument();
+    expect(await screen.findByText("증빙 필요 0건")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "+ KB PDF 가져오기" })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("거래내역 PDF")).not.toBeInTheDocument();
+  });
+
+  it("가져오기 오류가 나면 펼친 채로 두고, 닫으면 읽던 미리보기를 버린다", async () => {
+    vi.mocked(parseKbPdf).mockResolvedValue([parsed("2026-06-16 10:00:00", 0, 300000, 1300000)]);
+    vi.mocked(importBankRows).mockRejectedValue(new Error("3번째 줄의 거래일시가 올바르지 않습니다"));
+    await openImport();
+    await upload();
+    await userEvent.click(screen.getByRole("button", { name: "PDF 읽기" }));
+    await userEvent.click(await screen.findByRole("button", { name: "1건 가져오기" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("3번째 줄");
+    expect(screen.getByRole("region", { name: "KB PDF 가져오기" })).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "가져오기 닫기" }));
+    expect(screen.queryByRole("region", { name: "KB PDF 가져오기" })).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "+ KB PDF 가져오기" }));
+    expect(screen.queryByRole("region", { name: "가져오기 미리보기" })).not.toBeInTheDocument();
+  });
+  it("가져오는 도중 패널을 닫았다 다시 열어도, 먼저 시작한 저장이 끝나며 새 패널을 닫지 않는다", async () => {
+    vi.mocked(parseKbPdf).mockResolvedValue([parsed("2026-06-16 10:00:00", 0, 300000, 1300000)]);
+    let finish!: (r: { added: number; skipped: number }) => void;
+    vi.mocked(importBankRows).mockReturnValue(new Promise((r) => (finish = r)));
+    await openImport();
+    await upload();
+    await userEvent.click(screen.getByRole("button", { name: "PDF 읽기" }));
+    await userEvent.click(await screen.findByRole("button", { name: "1건 가져오기" }));
+    await userEvent.click(screen.getByRole("button", { name: "가져오기 닫기" })); // the save keeps running
+    await userEvent.click(screen.getByRole("button", { name: "+ KB PDF 가져오기" }));
+    await upload(new File(["y"], "다른.pdf", { type: "application/pdf" }));
+    await act(async () => finish({ added: 1, skipped: 0 }));
+    expect(notify).toHaveBeenCalledWith("1건을 가져왔습니다.");
+    await waitFor(() => expect(listBankRows).toHaveBeenCalledTimes(2)); // the list is refreshed ...
+    expect(screen.getByRole("region", { name: "KB PDF 가져오기" })).toBeInTheDocument(); // ... the new panel stays
+    expect(screen.getByLabelText<HTMLInputElement>("거래내역 PDF").files?.[0]?.name).toBe("다른.pdf");
+  });
+});
+
+describe("화면 구성", () => {
+  it("탭 없이 대조 목록이 바로 보이고, 가져오기는 접혀 있으며, 장부로 돌아가는 링크가 있다", async () => {
+    renderPage();
+    expect(screen.queryByRole("tab")).not.toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "← 장부" })).toHaveAttribute("href", "/ledger");
+    expect(screen.getByRole("heading", { name: "은행 대조" })).toBeInTheDocument();
+    expect(await screen.findByText("증빙 필요 0건")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "+ KB PDF 가져오기" })).toHaveAttribute("aria-expanded", "false");
     expect(screen.queryByLabelText("거래내역 PDF")).not.toBeInTheDocument();
   });
 });

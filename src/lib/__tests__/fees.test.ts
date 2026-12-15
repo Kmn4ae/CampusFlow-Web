@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { checkPaymentAgainstCohort, cohortLabel, cohortOf, feeSummary, guessStatus, parseCohortInput, previewLegacy, previewRoster, remaining, studentFees } from "../fees";
+import { checkPaymentAgainstCohort, cohortLabel, cohortOf, feeSummary, guessStatus, parseCohortInput, previewLegacy, previewRoster, remaining, rosterAlerts, studentFees } from "../fees";
 import type { CohortFee, Student, StudentPayment, StudentStatus, Transaction } from "../../types/ledger";
 
 const st = (id: number, student_no: string, status: StudentStatus = "enrolled", cohort = 2024, name = `학생${id}`): Student => ({
@@ -191,5 +191,23 @@ describe("parseCohortInput · cohortLabel · checkPaymentAgainstCohort", () => {
     expect(checkPaymentAgainstCohort({ due: null, paid: 0, state: "no_fee" }, 100000)).toEqual({
       status: "no_fee", due: null, after: 100000, diff: 0,
     });
+  });
+});
+
+describe("rosterAlerts", () => {
+  it("counts 미납 among 재학·휴학, 금액 불일치 in any status, and 상태 확인 필요", () => {
+    const students = [
+      st(1, "2024000001"), // paid in full
+      st(2, "2024000002"), // unpaid
+      st(3, "2024000003", "leave"), // unpaid
+      st(4, "2024000004", "graduated"), // unpaid but not owing: not counted
+      st(5, "2024000005", "unknown"), // unpaid, 상태 확인 필요: only in unknown
+      st(6, "2024000006"), // partial
+      st(7, "2024000007", "graduated"), // over
+      st(8, "2023000008", "enrolled", 2023), // no fee standard
+    ];
+    const payments = [legacy(1, 300000), legacy(6, 100000), legacy(7, 400000)];
+    const fees = studentFees(students, [fee(2024, 300000)], payments, new Set());
+    expect(rosterAlerts(students, fees)).toEqual({ total: 8, unpaid: 2, mismatch: 2, unknown: 1 });
   });
 });

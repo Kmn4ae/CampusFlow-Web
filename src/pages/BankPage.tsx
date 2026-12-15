@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router";
 import { notify } from "../components/Toast";
 import { fileError, parseKbPdf } from "../lib/api";
@@ -9,12 +9,6 @@ import { formatWon } from "../lib/ledgerFormat";
 import type { BankRow, ParsedBankRow } from "../types/bank";
 import type { Transaction } from "../types/ledger";
 import type { OrgContextValue } from "../types/org";
-
-const TABS = [
-  ["match", "대조"],
-  ["import", "가져오기"],
-] as const;
-type Tab = (typeof TABS)[number][0];
 
 const FILTERS = [
   ["all", "전체"],
@@ -36,7 +30,7 @@ const num = `${td} text-right tabular-nums`;
 const pdfError = (f: File): string | null => (f.name.toLowerCase().endsWith(".pdf") ? fileError(f) : "PDF 파일만 올릴 수 있습니다.");
 const errorText = (e: unknown) => (e instanceof Error ? e.message : "요청을 처리하지 못했습니다. 잠시 후 다시 시도해 주세요.");
 
-function ImportTab({ ctx, onImported }: { ctx: OrgContextValue; onImported(): void }) {
+function ImportPanel({ ctx, onImported }: { ctx: OrgContextValue; onImported(): void }) {
   const orgId = ctx.organization?.id;
   const [file, setFile] = useState<File | null>(null);
   const [password, setPassword] = useState("");
@@ -44,8 +38,6 @@ function ImportTab({ ctx, onImported }: { ctx: OrgContextValue; onImported(): vo
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [inputKey, setInputKey] = useState(0); // a new key empties the file field: only on cancel, never on picking
-
-  if (ctx.readOnlyReason) return <p className="text-sm text-slate-600">열린 연도의 임원만 거래내역을 가져올 수 있습니다.</p>;
 
   const pick = (f: File | null) => {
     setFile(f);
@@ -254,7 +246,7 @@ function MatchTab({ ctx, tick, onChanged }: { ctx: OrgContextValue; tick: number
       </div>
       {actionError && <p role="alert" className="text-sm text-red-600">{actionError}</p>}
       {data.rows.length === 0 ? (
-        <p className="text-sm text-slate-500">이 연도에 가져온 거래내역이 없습니다. '가져오기' 탭에서 PDF를 올려 주세요.</p>
+        <p className="text-sm text-slate-500">이 연도에 가져온 거래내역이 없습니다. '+ KB PDF 가져오기'로 PDF를 올려 주세요.</p>
       ) : shown.length === 0 ? (
         <p className="text-sm text-slate-500">해당하는 거래가 없습니다.</p>
       ) : (
@@ -344,59 +336,39 @@ function MatchTab({ ctx, tick, onChanged }: { ctx: OrgContextValue; tick: number
   );
 }
 
+/** 은행 대조 (/ledger/bank): the year's bank rows against the ledger. Importing a statement is a toggle above the
+ * list that folds again once the rows are saved. */
 export default function BankPage({ ctx }: { ctx: OrgContextValue }) {
-  const [tab, setTab] = useState<Tab>("match");
+  const [importing, setImporting] = useState(false);
   const [tick, setTick] = useState(0);
+  const opened = useRef(0); // which opening of the panel is showing: a save that finishes late closes only its own
   if (!ctx.canReadRoster) return <p className="text-slate-500">은행 거래내역은 현재·차기 임원만 볼 수 있습니다.</p>;
   return (
     <div className="space-y-4">
-      <h2 className="text-xl font-semibold text-slate-900">은행 대조</h2>
-      <div
-        role="tablist"
-        aria-label="은행 대조"
-        className="flex gap-1 overflow-x-auto border-b border-slate-200"
-        onKeyDown={(e) => {
-          const i = TABS.findIndex(([id]) => id === tab);
-          const next = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: TABS.length - 1 }[e.key];
-          if (next == null) return;
-          e.preventDefault();
-          const id = TABS[(next + TABS.length) % TABS.length][0];
-          setTab(id);
-          document.getElementById(`bank-tab-${id}`)?.focus();
-        }}
-      >
-        {TABS.map(([id, label]) => (
-          <button
-            key={id}
-            type="button"
-            role="tab"
-            id={`bank-tab-${id}`}
-            aria-selected={tab === id}
-            tabIndex={tab === id ? 0 : -1}
-            aria-controls="bank-panel"
-            onClick={() => setTab(id)}
-            className={`-mb-px shrink-0 whitespace-nowrap border-b-2 px-3 py-2 text-sm font-medium ${
-              tab === id ? "border-slate-900 text-slate-900" : "border-transparent text-slate-500 hover:text-slate-900"
-            }`}
-          >
-            {label}
+      <Link to="/ledger" className="inline-block text-sm text-slate-600 underline">← 장부</Link>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 className="text-xl font-semibold text-slate-900">은행 대조</h2>
+        {!ctx.readOnlyReason && (
+          <button type="button" className={primary} aria-expanded={importing} onClick={() => {
+              if (!importing) opened.current++;
+              setImporting((v) => !v);
+            }}>
+            {importing ? "가져오기 닫기" : "+ KB PDF 가져오기"}
           </button>
-        ))}
-      </div>
-      <div role="tabpanel" id="bank-panel" aria-labelledby={`bank-tab-${tab}`}>
-        {tab === "match" ? (
-          <MatchTab ctx={ctx} tick={tick} onChanged={() => setTick((t) => t + 1)} />
-        ) : (
-          <ImportTab
-            ctx={ctx}
-            onImported={() => {
-              setTick((t) => t + 1);
-              setTab("match");
-            }}
-          />
         )}
       </div>
+      {importing && !ctx.readOnlyReason && (
+        <section aria-label="KB PDF 가져오기" className="rounded border border-slate-200 bg-white p-4">
+          <ImportPanel
+            ctx={ctx}
+            onImported={((mine) => () => {
+              setTick((t) => t + 1);
+              if (mine === opened.current) setImporting(false);
+            })(opened.current)}
+          />
+        </section>
+      )}
+      <MatchTab ctx={ctx} tick={tick} onChanged={() => setTick((t) => t + 1)} />
     </div>
   );
 }
-

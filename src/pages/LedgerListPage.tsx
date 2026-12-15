@@ -1,6 +1,8 @@
 import { useEffect, useState } from "react";
+import { Plus } from "lucide-react";
 import { Link, useNavigate } from "react-router";
 import BalanceSummary from "../components/BalanceSummary";
+import { useEvidenceNeeded } from "../hooks/useEvidenceNeeded";
 import { listCategories, listEvents, listLedgerEntries, listTransactions } from "../lib/db/ledger";
 import { KIND_LABELS, STATUS_LABELS, formatWon, ledgerTotals } from "../lib/ledgerFormat";
 import type { Category, LedgerEvent, Transaction } from "../types/ledger";
@@ -18,6 +20,7 @@ export default function LedgerListPage({ ctx }: { ctx: OrgContextValue }) {
   const yearId = year?.id;
   const orgId = organization?.id;
   const navigate = useNavigate();
+  const evidence = useEvidenceNeeded(ctx);
   const [data, setData] = useState<Loaded | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [kind, setKind] = useState("");
@@ -57,13 +60,29 @@ export default function LedgerListPage({ ctx }: { ctx: OrgContextValue }) {
 
   return (
     <div className="space-y-4">
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-xl font-semibold text-slate-900">장부</h2>
-        {!readOnlyReason && (
-          <Link to="/ledger/new" className="rounded bg-slate-900 px-3 py-1.5 text-sm text-white">
-            거래 작성
-          </Link>
-        )}
+        <div className="flex flex-wrap items-center gap-2">
+          {/* Bank rows and the roster's fees are read by the same officers (can_read_roster) */}
+          {ctx.canReadRoster && (
+            <Link to="/ledger/bank" className="rounded border border-slate-300 px-3 py-1.5 text-sm text-slate-900 hover:bg-slate-50">
+              은행 대조
+              {evidence != null && evidence > 0 && (
+                <span aria-label={`증빙 필요 ${evidence}건`} className="ml-2 rounded-full bg-red-600 px-1.5 text-xs text-white">{evidence}</span>
+              )}
+            </Link>
+          )}
+          {ctx.canReadRoster && (
+            <Link to="/ledger/fees" className="rounded border border-slate-300 px-3 py-1.5 text-sm text-slate-900 hover:bg-slate-50">
+              회비 설정
+            </Link>
+          )}
+          {!readOnlyReason && (
+            <Link to="/ledger/new" className="inline-flex items-center gap-1 rounded bg-slate-900 px-3 py-1.5 text-sm text-white">
+              <Plus className="h-4 w-4" aria-hidden /> 거래 작성
+            </Link>
+          )}
+        </div>
       </div>
       <BalanceSummary totals={ledgerTotals(data.entries)} />
       <div className="flex flex-wrap gap-2">

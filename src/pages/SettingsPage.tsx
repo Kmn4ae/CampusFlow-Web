@@ -1,32 +1,17 @@
 import { GripVertical } from "lucide-react";
 import { useEffect, useState, type FormEvent } from "react";
-import { useLocation } from "react-router";
+import { Navigate, useLocation } from "react-router";
+import OfficersPanel from "../components/OfficersPanel";
 import { notify } from "../components/Toast";
-import {
-  cancelRequest,
-  ledgerErrorMessage,
-  listCategories,
-  listEvents,
-  listRequests,
-  rejectRequest,
-  reorderCategories,
-  requestActions,
-  requestChange,
-  requestStudentNames,
-  signRequest,
-} from "../lib/db/ledger";
-import { BASIS_LABELS } from "../lib/fees";
-import { REQUEST_ACTION_LABELS, REQUEST_STATUS_LABELS, describeRequest, formatWon, isBlankReason, permissionLabel } from "../lib/ledgerFormat";
-import type { Category, ChangeRequest, ChangeRequestKind, LedgerEvent, LegacyBasis, RequestAction } from "../types/ledger";
+import { ledgerErrorMessage, listCategories, listEvents, reorderCategories, requestChange } from "../lib/db/ledger";
+import { isBlankReason, permissionLabel } from "../lib/ledgerFormat";
+import type { Category, ChangeRequestKind, LedgerEvent } from "../types/ledger";
+import { REQUESTED } from "../components/FeeTabs";
 import type { OrgContextValue } from "../types/org";
 
 interface Loaded {
   categories: Category[];
   events: LedgerEvent[];
-  requests: ChangeRequest[];
-  names: Map<string, string>;
-  actions: Map<number, RequestAction[]>;
-  students: Map<number, string>; // "이름(학번)" for student requests; empty without roster access
 }
 
 const btn = "rounded border border-slate-300 px-2 py-1 text-xs disabled:opacity-50";
@@ -139,100 +124,20 @@ function ItemList(props: {
   );
 }
 
-function LegacyDetails({ payload, students }: { payload: Record<string, unknown>; students: Map<number, string> }) {
-  const rows = Array.isArray(payload.rows)
-    ? (payload.rows as { student_id?: unknown; amount?: unknown; basis?: unknown }[])
-    : [];
-  const note = typeof payload.note === "string" && payload.note.trim() ? payload.note.trim() : "";
-  if (rows.length === 0 && !note) return null;
-  return (
-    <details className="mt-1 text-xs text-slate-700">
-      <summary className="cursor-pointer text-slate-600 underline">명단 상세 보기 ({rows.length}명)</summary>
-      {note && <p className="mt-1 text-slate-600">메모: {note}</p>}
-      <ul className="mt-1 max-h-60 space-y-0.5 overflow-y-auto rounded border border-slate-200 bg-slate-50 p-2">
-        {rows.map((row, idx) => {
-          const sid = Number(row.student_id);
-          const who = students.get(sid) ?? `학생 #${sid}`;
-          const basis = BASIS_LABELS[row.basis as LegacyBasis] ?? String(row.basis ?? "");
-          return (
-            <li key={`${sid}-${idx}`} className="flex flex-wrap justify-between gap-2">
-              <span>{who}</span>
-              <span className="text-slate-600">
-                {formatWon(Number(row.amount ?? 0))} · {basis}
-              </span>
-            </li>
-          );
-        })}
-      </ul>
-    </details>
-  );
-}
-
-function RequestRow(props: {
-  r: ChangeRequest;
-  text: string;
-  author: string;
-  actions: RequestAction[];
-  busy: boolean;
-  canReadRoster: boolean;
-  students: Map<number, string>;
-  run(a: RequestAction, reason: string): void;
-}) {
-  const { r, actions } = props;
-  const [reason, setReason] = useState("");
-  return (
-    <tr className="border-t border-slate-100 align-top">
-      <td className="py-1">{r.created_at.slice(0, 10)}</td>
-      <td className="py-1">
-        {props.text}
-        {props.canReadRoster && r.kind === "legacy_payments" && (
-          <LegacyDetails payload={r.payload} students={props.students} />
-        )}
-      </td>
-      <td className="py-1">{props.author}</td>
-      <td className="py-1">
-        {REQUEST_STATUS_LABELS[r.status]}
-        {r.rejected_reason && <span className="block text-xs text-red-600">반려 사유: {r.rejected_reason}</span>}
-      </td>
-      <td className="py-1">
-        {actions.includes("reject") && (
-          <input aria-label="반려 사유" className={`${input} mr-2`} value={reason} onChange={(e) => setReason(e.target.value)} />
-        )}
-        <span className="inline-flex gap-1">
-          {actions.map((a) => (
-            <button
-              key={a}
-              type="button"
-              className={btn}
-              disabled={props.busy || (a === "reject" && isBlankReason(reason))}
-              onClick={() => props.run(a, reason)}
-            >
-              {REQUEST_ACTION_LABELS[a]}
-            </button>
-          ))}
-        </span>
-      </td>
-    </tr>
-  );
-}
-
 const TABS = [
   ["basic", "기본 설정"],
-  ["income", "수입 항목"],
-  ["expense", "지출 항목"],
-  ["events", "행사"],
-  ["requests", "변경 요청"],
-  ["roles", "역할"],
+  ["items", "항목·행사"],
+  ["officers", "임원·역할"],
 ] as const;
 type Tab = (typeof TABS)[number][0];
 
 export default function SettingsPage({ ctx }: { ctx: OrgContextValue }) {
   const { organization, roles, year } = ctx;
   const location = useLocation();
-  const [tab, setTab] = useState<Tab>(location.hash === "#requests" ? "requests" : "basic");
-  // Links to /settings#requests (승인함, 알림 서랍) open that tab, also when this page is already showing
+  const [tab, setTab] = useState<Tab>(location.hash === "#officers" ? "officers" : "basic");
+  // Links to /settings#officers (the old 임원 address) open that tab, also when this page is already showing
   useEffect(() => {
-    if (location.hash === "#requests") setTab("requests");
+    if (location.hash === "#officers") setTab("officers");
   }, [location.hash, location.key]);
   const orgId = organization?.id;
   const yearId = year?.id;
@@ -241,29 +146,19 @@ export default function SettingsPage({ ctx }: { ctx: OrgContextValue }) {
   const [actionError, setActionError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [tick, setTick] = useState(0);
-  const roster = ctx.canReadRoster;
 
   useEffect(() => {
     if (orgId == null || yearId == null) return;
     let stale = false;
     setError(null);
-    Promise.all([listCategories(orgId), listEvents(yearId), listRequests(yearId)])
-      .then(async ([categories, events, { requests, names }]) => {
-        const pending = requests.filter((r) => r.status === "confirming" || r.status === "approving");
-        const [lists, students] = await Promise.all([
-          Promise.all(pending.map((r) => requestActions(r.id))),
-          roster ? requestStudentNames(requests) : new Map<number, string>(),
-        ]);
-        return { categories, events, requests, names, actions: new Map(pending.map((r, i) => [r.id, lists[i]])), students };
-      })
-      .then(
-        (d) => !stale && setData(d),
-        () => !stale && setError("설정 정보를 불러오지 못했습니다."),
-      );
+    Promise.all([listCategories(orgId), listEvents(yearId)]).then(
+      ([categories, events]) => !stale && setData({ categories, events }),
+      () => !stale && setError("설정 정보를 불러오지 못했습니다."),
+    );
     return () => {
       stale = true;
     };
-  }, [orgId, yearId, tick, roster]);
+  }, [orgId, yearId, tick]);
 
   // Org or year changed: drop the previous rows so their buttons cannot act on the new scope.
   useEffect(() => {
@@ -271,6 +166,8 @@ export default function SettingsPage({ ctx }: { ctx: OrgContextValue }) {
     setActionError(null);
   }, [orgId, yearId]);
 
+  // The change requests moved to 승인 요청: old links to /settings#requests land there
+  if (location.hash === "#requests") return <Navigate to="/inbox" replace />;
   if (!organization) return <p className="text-slate-500">선택된 학과가 없습니다.</p>;
 
   const writable = !ctx.readOnlyReason && year != null;
@@ -293,22 +190,8 @@ export default function SettingsPage({ ctx }: { ctx: OrgContextValue }) {
   const ask = (kind: ChangeRequestKind, payload: Record<string, unknown>) =>
     act(async () => {
       await requestChange(yearId!, kind, payload);
-      return "변경 요청을 등록했습니다.";
+      return REQUESTED;
     });
-
-  function run(r: ChangeRequest, a: RequestAction, reason: string) {
-    if (a === "cancel" && !window.confirm("이 요청을 취소할까요?")) return;
-    void act(async () => {
-      const done = `${REQUEST_ACTION_LABELS[a]}했습니다.`;
-      if (a === "reject") await rejectRequest(r, reason);
-      else if (a === "cancel") await cancelRequest(r.id);
-      else if ((await signRequest(r)) === "approved") {
-        ctx.reload();
-        return `${done} 변경이 반영되었습니다.`;
-      }
-      return done;
-    });
-  }
 
   // Shown in the new order at once; put back if the save fails, unless the screen has moved on (another org or year).
   function reorder(kind: "income" | "expense", ids: number[]) {
@@ -325,8 +208,6 @@ export default function SettingsPage({ ctx }: { ctx: OrgContextValue }) {
     }).then((ok) => !ok && setData((d) => (d === moved ? before : d)));
   }
 
-  const catNames = new Map((data?.categories ?? []).map((c) => [c.id, c.name]));
-  const eventNames = new Map((data?.events ?? []).map((e) => [e.id, e.name]));
   const row = { writable, busy };
   const catList = (kind: "income" | "expense", title: string) => (
     <ItemList
@@ -338,9 +219,6 @@ export default function SettingsPage({ ctx }: { ctx: OrgContextValue }) {
       onReorder={(ids) => reorder(kind, ids)}
     />
   );
-
-  const waiting = (data?.requests ?? []).filter((r) => r.status === "confirming" || r.status === "approving").length;
-  const needsData = tab !== "basic" && tab !== "roles";
 
   return (
     <div className="space-y-4">
@@ -375,9 +253,6 @@ export default function SettingsPage({ ctx }: { ctx: OrgContextValue }) {
             }`}
           >
             {label}
-            {id === "requests" && waiting > 0 && (
-              <span className="ml-1.5 rounded-full bg-red-600 px-1.5 text-xs text-white">{waiting}</span>
-            )}
           </button>
         ))}
       </div>
@@ -399,72 +274,48 @@ export default function SettingsPage({ ctx }: { ctx: OrgContextValue }) {
             )}
           </dl>
         )}
-        {tab === "roles" && (
-          <table className="w-full text-left text-sm">
-            <thead className="text-slate-500">
-              <tr>
-                <th className="py-1">역할</th>
-                <th className="py-1">권한</th>
-              </tr>
-            </thead>
-            <tbody>
-              {roles.map((r) => (
-                <tr key={r.id} className="border-t border-slate-100">
-                  <td className="py-1">{r.name}</td>
-                  <td className="py-1">{permissionLabel(r)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-        {needsData &&
+        {tab === "items" &&
           (error ? (
             <p role="alert" className="text-red-600">{error}</p>
           ) : !data ? (
             year && <p className="text-slate-500">불러오는 중…</p>
           ) : (
-            <>
-              {tab === "income" && catList("income", "수입 항목")}
-              {tab === "expense" && catList("expense", "지출 항목")}
-              {tab === "events" && (
-                <ItemList
-                  title={`${year?.year}년 행사`}
-                  items={data.events}
-                  {...row}
-                  onAdd={(name) => ask("event_add", { name })}
-                  onToggle={(id, hidden) => void ask(hidden ? "event_show" : "event_hide", { id })}
-                />
-              )}
-              {tab === "requests" && (
-                <table className="w-full text-left text-sm">
-                  <thead className="text-slate-500">
-                    <tr>
-                      <th className="py-1">날짜</th>
-                      <th className="py-1">내용</th>
-                      <th className="py-1">작성자</th>
-                      <th className="py-1">상태</th>
-                      <th className="py-1" />
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {data.requests.map((r) => (
-                      <RequestRow
-                        key={r.id}
-                        r={r}
-                        text={describeRequest(r, catNames, eventNames, data.students)}
-                        author={data.names.get(r.author_id) ?? "이름 미등록"}
-                        actions={writable ? (data.actions.get(r.id) ?? []) : []}
-                        busy={busy}
-                        canReadRoster={roster}
-                        students={data.students}
-                        run={(a, reason) => run(r, a, reason)}
-                      />
-                    ))}
-                  </tbody>
-                </table>
-              )}
-            </>
+            <div className="space-y-6">
+              {catList("income", "수입 항목")}
+              {catList("expense", "지출 항목")}
+              <ItemList
+                title={`${year?.year}년 행사`}
+                items={data.events}
+                {...row}
+                onAdd={(name) => ask("event_add", { name })}
+                onToggle={(id, hidden) => void ask(hidden ? "event_show" : "event_hide", { id })}
+              />
+            </div>
           ))}
+        {tab === "officers" && (
+          <div className="space-y-6">
+            <OfficersPanel ctx={ctx} />
+            <section aria-label="역할">
+              <h3 className="mb-2 font-medium text-slate-900">역할</h3>
+              <table className="w-full text-left text-sm">
+                <thead className="text-slate-500">
+                  <tr>
+                    <th className="py-1">역할</th>
+                    <th className="py-1">권한</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {roles.map((r) => (
+                    <tr key={r.id} className="border-t border-slate-100">
+                      <td className="py-1">{r.name}</td>
+                      <td className="py-1">{permissionLabel(r)}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </section>
+          </div>
+        )}
       </div>
     </div>
   );

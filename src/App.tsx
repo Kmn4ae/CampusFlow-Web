@@ -6,7 +6,6 @@ import LoginView from "./components/LoginView";
 import NoOrgView from "./components/NoOrgView";
 import Layout from "./components/Layout";
 import DashboardPage from "./pages/DashboardPage";
-import OfficersPage from "./pages/OfficersPage";
 import SettingsPage from "./pages/SettingsPage";
 import LedgerListPage from "./pages/LedgerListPage";
 import TransactionFormPage from "./pages/TransactionFormPage";
@@ -14,6 +13,7 @@ import TransactionDetailPage from "./pages/TransactionDetailPage";
 import InboxPage from "./pages/InboxPage";
 import StudentsPage from "./pages/StudentsPage";
 import BankPage from "./pages/BankPage";
+import FeesPage from "./pages/FeesPage";
 
 function Spinner() {
   return (
@@ -47,13 +47,16 @@ function SignedIn({ userId, email, onSignOut }: { userId: string; email: string;
       <Route element={<Layout ctx={ctx} email={email} onSignOut={onSignOut} />}>
         <Route index element={<DashboardPage ctx={ctx} />} />
         <Route path="ledger" element={<LedgerListPage ctx={ctx} />} />
+        <Route path="ledger/bank" element={<BankPage ctx={ctx} />} />
+        <Route path="ledger/fees" element={<FeesPage ctx={ctx} />} />
         <Route path="ledger/new" element={<TransactionFormPage ctx={ctx} />} />
         <Route path="ledger/:id" element={<TransactionDetailPage ctx={ctx} />} />
         <Route path="ledger/:id/edit" element={<TransactionFormPage ctx={ctx} />} />
         <Route path="inbox" element={<InboxPage ctx={ctx} />} />
         <Route path="students" element={<StudentsPage ctx={ctx} />} />
-        <Route path="bank" element={<BankPage ctx={ctx} />} />
-        <Route path="officers" element={<OfficersPage ctx={ctx} />} />
+        {/* Old addresses (bookmarks, links) */}
+        <Route path="bank" element={<Navigate to="/ledger/bank" replace />} />
+        <Route path="officers" element={<Navigate to="/settings#officers" replace />} />
         <Route path="settings" element={<SettingsPage ctx={ctx} />} />
         {/* Layout keeps the receipts screen mounted so its upload queue survives navigation */}
         <Route path="receipts" element={null} />
