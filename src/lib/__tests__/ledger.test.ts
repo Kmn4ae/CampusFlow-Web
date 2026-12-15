@@ -16,6 +16,11 @@ import {
   rejectTransaction,
   saveDraft,
   signTransaction,
+  importRoster,
+  requestStudentNames,
+  listFeeEntries,
+  setPaymentLinks,
+  updateStudent,
 } from "../db/ledger";
 import { supabase } from "../supabase";
 
@@ -77,6 +82,43 @@ describe("ledgerErrorMessage", () => {
 });
 
 describe("writes", () => {
+  it("3계단 RPCs: p_rows as given with the digit count, raw updated_at, and [] (never null) to clear links", async () => {
+    rpcResults.import_roster = { data: { added: 1, updated: 0, unknown: 2 }, error: null };
+    const rows = [{ student_no: "2026000001", name: "김가나", status: "enrolled" as const }];
+    await expect(importRoster(1, rows, 4)).resolves.toEqual({ added: 1, updated: 0, unknown: 2 });
+    expect(supabase.rpc).toHaveBeenCalledWith("import_roster", { p_org: 1, p_rows: rows, p_cohort_digits: 4 });
+    const raw = "2026-12-13T01:02:03.456789+00:00";
+    await updateStudent({ id: 3, updated_at: raw }, "김가나", "leave");
+    expect(supabase.rpc).toHaveBeenCalledWith("update_student", { p_id: 3, p_name: "김가나", p_status: "leave", p_expected_updated_at: raw });
+    await setPaymentLinks(7, []);
+    expect(supabase.rpc).toHaveBeenCalledWith("set_payment_links", { p_id: 7, p_links: [] });
+    await setPaymentLinks(7, [{ student_id: 3, amount: 1000, extra: 1 } as never]);
+    expect(supabase.rpc).toHaveBeenCalledWith("set_payment_links", { p_id: 7, p_links: [{ student_id: 3, amount: 1000 }] });
+  });
+
+  it("requestStudentNames reads the paged roster (no id list in the URL) and names only requested students", async () => {
+    results.students = { data: null, error: null, all: [
+      { id: 1, name: "김가나", student_no: "2026000001" },
+      { id: 2, name: "이다라", student_no: "2026000002" },
+      { id: 3, name: "박마바", student_no: "2026000003" },
+    ] };
+    const req = (kind: string, payload: unknown) => ({ org_id: 1, kind, payload }) as never;
+    const names = await requestStudentNames([
+      req("legacy_payments", { rows: [{ student_id: 1, amount: 1, basis: "excel" }] }),
+      req("student_cohort", { student_id: 3, cohort: 2025 }),
+    ]);
+    expect([...names]).toEqual([[1, "김가나(2026000001)"], [3, "박마바(2026000003)"]]);
+    expect(calls.some((c) => c.ops.some(([op]) => op === "in"))).toBe(false);
+    await expect(requestStudentNames([req("org_name", { name: "x" })])).resolves.toEqual(new Map());
+  });
+
+  it("listFeeEntries reads approved 학생회비 deposits of every year (no year filter)", async () => {
+    results.ledger_entries = { data: null, error: null, all: [{ id: 1 }, { id: 2 }] };
+    await expect(listFeeEntries(1, 4)).resolves.toEqual([{ id: 1 }, { id: 2 }]);
+    const eqs = calls[0].ops.filter(([op]) => op === "eq").map(([, a]) => a);
+    expect(eqs).toEqual([["org_id", 1], ["kind", "income"], ["category_id", 4]]);
+  });
+
   it("sends updated_at back as the exact string the DB returned", async () => {
     const raw = "2026-12-11T13:51:18.123456+00:00";
     rpcResults.sign_transaction = { data: "approving", error: null };

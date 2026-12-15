@@ -12,10 +12,12 @@ import {
   reorderCategories,
   requestActions,
   requestChange,
+  requestStudentNames,
   signRequest,
 } from "../lib/db/ledger";
-import { REQUEST_ACTION_LABELS, REQUEST_STATUS_LABELS, describeRequest, isBlankReason, permissionLabel } from "../lib/ledgerFormat";
-import type { Category, ChangeRequest, ChangeRequestKind, LedgerEvent, RequestAction } from "../types/ledger";
+import { BASIS_LABELS } from "../lib/fees";
+import { REQUEST_ACTION_LABELS, REQUEST_STATUS_LABELS, describeRequest, formatWon, isBlankReason, permissionLabel } from "../lib/ledgerFormat";
+import type { Category, ChangeRequest, ChangeRequestKind, LedgerEvent, LegacyBasis, RequestAction } from "../types/ledger";
 import type { OrgContextValue } from "../types/org";
 
 interface Loaded {
@@ -24,6 +26,7 @@ interface Loaded {
   requests: ChangeRequest[];
   names: Map<string, string>;
   actions: Map<number, RequestAction[]>;
+  students: Map<number, string>; // "이름(학번)" for student requests; empty without roster access
 }
 
 const btn = "rounded border border-slate-300 px-2 py-1 text-xs disabled:opacity-50";
@@ -71,7 +74,7 @@ function SettingRow(props: {
 // Categories also reorder by dragging (mouse only: phones are told to use the PC version).
 function ItemList(props: {
   title: string;
-  items: { id: number; name: string; hidden: boolean }[];
+  items: { id: number; name: string; hidden: boolean; student_fee?: boolean }[];
   writable: boolean;
   busy: boolean;
   onAdd(name: string): Promise<boolean>;
@@ -116,7 +119,8 @@ function ItemList(props: {
             {canDrag && <GripVertical className="hidden h-4 w-4 cursor-grab text-slate-400 md:block" aria-hidden />}
             <span className={i.hidden ? "text-slate-400" : ""}>{i.name}</span>
             {i.hidden && <span className="text-xs text-slate-500">(숨김)</span>}
-            {props.writable && (
+            {/* 학생회비 holds the student links: the DB refuses to hide it */}
+            {props.writable && !(i.student_fee && !i.hidden) && (
               <button type="button" className={btn} disabled={props.busy} onClick={() => props.onToggle(i.id, i.hidden)}>
                 {i.hidden ? "다시 보이기" : "숨기기"}
               </button>
@@ -135,12 +139,43 @@ function ItemList(props: {
   );
 }
 
+function LegacyDetails({ payload, students }: { payload: Record<string, unknown>; students: Map<number, string> }) {
+  const rows = Array.isArray(payload.rows)
+    ? (payload.rows as { student_id?: unknown; amount?: unknown; basis?: unknown }[])
+    : [];
+  const note = typeof payload.note === "string" && payload.note.trim() ? payload.note.trim() : "";
+  if (rows.length === 0 && !note) return null;
+  return (
+    <details className="mt-1 text-xs text-slate-700">
+      <summary className="cursor-pointer text-slate-600 underline">명단 상세 보기 ({rows.length}명)</summary>
+      {note && <p className="mt-1 text-slate-600">메모: {note}</p>}
+      <ul className="mt-1 max-h-60 space-y-0.5 overflow-y-auto rounded border border-slate-200 bg-slate-50 p-2">
+        {rows.map((row, idx) => {
+          const sid = Number(row.student_id);
+          const who = students.get(sid) ?? `학생 #${sid}`;
+          const basis = BASIS_LABELS[row.basis as LegacyBasis] ?? String(row.basis ?? "");
+          return (
+            <li key={`${sid}-${idx}`} className="flex flex-wrap justify-between gap-2">
+              <span>{who}</span>
+              <span className="text-slate-600">
+                {formatWon(Number(row.amount ?? 0))} · {basis}
+              </span>
+            </li>
+          );
+        })}
+      </ul>
+    </details>
+  );
+}
+
 function RequestRow(props: {
   r: ChangeRequest;
   text: string;
   author: string;
   actions: RequestAction[];
   busy: boolean;
+  canReadRoster: boolean;
+  students: Map<number, string>;
   run(a: RequestAction, reason: string): void;
 }) {
   const { r, actions } = props;
@@ -148,7 +183,12 @@ function RequestRow(props: {
   return (
     <tr className="border-t border-slate-100 align-top">
       <td className="py-1">{r.created_at.slice(0, 10)}</td>
-      <td className="py-1">{props.text}</td>
+      <td className="py-1">
+        {props.text}
+        {props.canReadRoster && r.kind === "legacy_payments" && (
+          <LegacyDetails payload={r.payload} students={props.students} />
+        )}
+      </td>
       <td className="py-1">{props.author}</td>
       <td className="py-1">
         {REQUEST_STATUS_LABELS[r.status]}
@@ -201,6 +241,7 @@ export default function SettingsPage({ ctx }: { ctx: OrgContextValue }) {
   const [actionError, setActionError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [tick, setTick] = useState(0);
+  const roster = ctx.canReadRoster;
 
   useEffect(() => {
     if (orgId == null || yearId == null) return;
@@ -209,8 +250,11 @@ export default function SettingsPage({ ctx }: { ctx: OrgContextValue }) {
     Promise.all([listCategories(orgId), listEvents(yearId), listRequests(yearId)])
       .then(async ([categories, events, { requests, names }]) => {
         const pending = requests.filter((r) => r.status === "confirming" || r.status === "approving");
-        const lists = await Promise.all(pending.map((r) => requestActions(r.id)));
-        return { categories, events, requests, names, actions: new Map(pending.map((r, i) => [r.id, lists[i]])) };
+        const [lists, students] = await Promise.all([
+          Promise.all(pending.map((r) => requestActions(r.id))),
+          roster ? requestStudentNames(requests) : new Map<number, string>(),
+        ]);
+        return { categories, events, requests, names, actions: new Map(pending.map((r, i) => [r.id, lists[i]])), students };
       })
       .then(
         (d) => !stale && setData(d),
@@ -219,7 +263,7 @@ export default function SettingsPage({ ctx }: { ctx: OrgContextValue }) {
     return () => {
       stale = true;
     };
-  }, [orgId, yearId, tick]);
+  }, [orgId, yearId, tick, roster]);
 
   // Org or year changed: drop the previous rows so their buttons cannot act on the new scope.
   useEffect(() => {
@@ -407,10 +451,12 @@ export default function SettingsPage({ ctx }: { ctx: OrgContextValue }) {
                       <RequestRow
                         key={r.id}
                         r={r}
-                        text={describeRequest(r, catNames, eventNames)}
+                        text={describeRequest(r, catNames, eventNames, data.students)}
                         author={data.names.get(r.author_id) ?? "이름 미등록"}
                         actions={writable ? (data.actions.get(r.id) ?? []) : []}
                         busy={busy}
+                        canReadRoster={roster}
+                        students={data.students}
                         run={(a, reason) => run(r, a, reason)}
                       />
                     ))}

@@ -22,7 +22,7 @@ const treasurer = role(1, "총무", { can_confirm: true });
 export const makeCtx = (over: Partial<OrgContextValue> = {}): OrgContextValue => ({
   loading: false, error: null, organizations: [org], organization: org,
   years: [year(2, 2026, { cabinet_name: "도약" }), year(1, 2025)], year: year(2, 2026, { cabinet_name: "도약" }),
-  roles: [treasurer, role(2, "학회장", { can_approve: true })], myRoles: [treasurer], readOnlyReason: null,
+  roles: [treasurer, role(2, "학회장", { can_approve: true })], myRoles: [treasurer], readOnlyReason: null, canReadRoster: true,
   selectOrganization: vi.fn(), selectYear: vi.fn(), reload: vi.fn(),
   ...over,
 });

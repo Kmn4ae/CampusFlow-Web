@@ -1,5 +1,5 @@
 // 1:1 with CampusFlow-Engine supabase/migrations/20261212_ledger_approval.sql, 20261213_change_requests.sql
-// and 20261215_evidence.sql.
+// 20261215_evidence.sql and 20261216_students_fees.sql.
 // snake_case = DB columns.
 // timestamptz columns stay the raw strings PostgREST returns: sign/reject must send updated_at back unchanged.
 
@@ -35,6 +35,7 @@ export interface Category {
   sort_order: number;
   hidden: boolean;
   created_at: string;
+  student_fee: boolean; // the one income category '학생회비' whose rows may be linked to students; it cannot be hidden
 }
 
 export interface Transaction {
@@ -96,7 +97,11 @@ export type ChangeRequestKind =
   | "event_show" // payload { id }
   | "org_name" // payload { name }
   | "overdue_days" // payload { days: 1..14 }
-  | "cabinet_name"; // payload { name } ('' clears), the request's year
+  | "cabinet_name" // payload { name } ('' clears), the request's year
+  // Student requests: the DB accepts exactly these keys (past officers of the year could read them before 3계단)
+  | "cohort_fee" // payload { cohort: 2000..2100, amount: 1..100,000,000 }
+  | "student_cohort" // payload { student_id, cohort }
+  | "legacy_payments"; // payload { rows: [{ student_id, amount (nonzero, ±1억), basis }] (1..5000), note?: string (≤200) }
 
 export type ChangeRequestStatus = "confirming" | "approving" | "approved" | "rejected" | "cancelled";
 
@@ -138,11 +143,70 @@ export interface AuditLogEntry {
   id: number;
   table_name: string;
   row_id: number;
-  op: "INSERT" | "UPDATE";
+  op: "INSERT" | "UPDATE" | "DELETE"; // DELETE: a draft's student link removed (student_payments)
   old_row: Record<string, unknown> | null; // null on INSERT
   new_row: Record<string, unknown> | null;
   actor: string | null; // null = operator (service_role)
   created_at: string;
+}
+
+// ---- 3계단 학생 명단·학생회비 (organization-wide; RLS: officers of an open or pending year only) ----
+
+export type StudentStatus = "enrolled" | "leave" | "graduated" | "withdrawn" | "unknown"; // unknown = 상태 확인 필요
+
+export interface Student {
+  id: number; // the internal number requests and links use; 학번 may change
+  org_id: number;
+  student_no: string; // 학번, 4..15 digits
+  name: string;
+  status: StudentStatus;
+  cohort: number; // 회비 기준 연도, read from the 학번 on import; changes only by a student_cohort request
+  created_at: string;
+  updated_at: string; // raw string; pass unchanged as p_expected_updated_at
+}
+
+export interface CohortFee {
+  id: number;
+  org_id: number;
+  cohort: number;
+  amount: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export type LegacyBasis = "excel" | "bank" | "none"; // 기존 엑셀 / 통장 내역 / 근거 없음(초기 조정)
+
+/** ledger: part of a 학생회비 income row (counts once that row is approved); legacy: paid before the app (no ledger row). */
+export interface StudentPayment {
+  id: number;
+  org_id: number;
+  student_id: number;
+  source: "ledger" | "legacy";
+  transaction_id: number | null; // ledger only
+  amount: number; // ledger > 0; legacy nonzero (negative = adjustment)
+  basis: LegacyBasis | null; // legacy only
+  request_id: number | null; // legacy only: the approved request that added it
+  created_at: string;
+}
+
+/** One row of import_roster's p_rows; nothing else from the department's file is sent. */
+export interface RosterRow {
+  student_no: string;
+  name: string;
+  status: StudentStatus;
+}
+
+/** loadFeeData: the roster, fees, every payment row and the approved 학생회비 deposits of all years. */
+export interface FeeData {
+  students: Student[];
+  fees: CohortFee[];
+  payments: StudentPayment[];
+  entries: Transaction[];
+}
+
+export interface PaymentLink {
+  student_id: number;
+  amount: number;
 }
 
 // ---- UI contract (src/lib/db/ledger.ts, src/lib/ledgerFormat.ts → pages) ----

@@ -84,6 +84,9 @@ export interface OrgContextValue {
   roles: OrgRole[]; // roles of the selected org, sort_order ascending
   myRoles: OrgRole[]; // my active roles in the selected year (concurrent office = several)
   readOnlyReason: ReadOnlyReason | null;
+  // Officer of an open or pending year of the org (DB private.can_read_roster): the roster, payments and student
+  // requests are readable. Per org, not per selected year; writing still follows readOnlyReason (open year only).
+  canReadRoster: boolean;
   selectOrganization(id: number): void; // also resets the year to that org's default
   selectYear(id: number): void;
   reload(): void;

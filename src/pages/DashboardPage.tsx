@@ -1,8 +1,10 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router";
 import BalanceSummary from "../components/BalanceSummary";
+import FeeSummaryView from "../components/FeeSummaryView";
+import { feeSummary, studentFees, type FeeSummary } from "../lib/fees";
 import LedgerDetail, { type Metric } from "../components/LedgerDetail";
-import { listCategories, listLedgerEntries, myInbox, myRequestInbox } from "../lib/db/ledger";
+import { listCategories, listLedgerEntries, loadFeeData, myInbox, myRequestInbox } from "../lib/db/ledger";
 import { ledgerTotals } from "../lib/ledgerFormat";
 import type { Category, LedgerTotals, Transaction } from "../types/ledger";
 import { READ_ONLY_LABELS, type FiscalYearStatus, type OrgContextValue } from "../types/org";
@@ -21,6 +23,29 @@ export default function DashboardPage({ ctx }: { ctx: OrgContextValue }) {
   } | null>(null);
   const [ledgerError, setLedgerError] = useState(false);
   const [metric, setMetric] = useState<Metric | null>(null); // the card whose chart is open
+  const [fee, setFee] = useState<FeeSummary | null>(null);
+  const [feeError, setFeeError] = useState(false);
+  const roster = ctx.canReadRoster;
+
+  // 학생회비 is organization-wide (a student pays once): only for whoever can read the roster, and apart from the
+  // ledger so a failure here leaves the balance cards alone
+  useEffect(() => {
+    if (orgId == null || !roster) return;
+    let stale = false;
+    setFee(null);
+    setFeeError(false);
+    loadFeeData(orgId).then(
+      (d) => {
+        if (stale) return;
+        const byStudent = studentFees(d.students, d.fees, d.payments, new Set(d.entries.map((e) => e.id)));
+        setFee(feeSummary(d.students, byStudent, d.entries, d.payments));
+      },
+      () => !stale && setFeeError(true),
+    );
+    return () => {
+      stale = true;
+    };
+  }, [orgId, roster]);
 
   useEffect(() => {
     if (yearId == null || orgId == null) return;
@@ -68,6 +93,16 @@ export default function DashboardPage({ ctx }: { ctx: OrgContextValue }) {
           </div>
         )}
       </section>
+      {roster && feeError && <p role="alert" className="text-sm text-red-600">학생회비 정보를 불러오지 못했습니다.</p>}
+      {roster && fee && (
+        <section aria-label="학생회비" className="space-y-2">
+          <h3 className="font-medium text-slate-900">학생회비</h3>
+          <FeeSummaryView summary={fee} />
+          <Link to="/students" className="inline-block text-sm font-medium text-slate-900 underline">
+            학생·회비 보기
+          </Link>
+        </section>
+      )}
     </div>
   );
 }

@@ -10,7 +10,7 @@ import LedgerListPage from "../LedgerListPage";
 vi.mock("../../lib/db/ledger");
 
 const cat = (id: number, kind: "income" | "expense", name: string): Category => ({
-  id, org_id: 1, kind, name, sort_order: id, hidden: false, created_at: "",
+  id, org_id: 1, kind, name, sort_order: id, hidden: false, created_at: "", student_fee: false,
 });
 const tx = (id: number, over: Partial<Transaction>): Transaction => ({
   id, org_id: 1, fiscal_year_id: 2, kind: "expense", category_id: 2, occurred_on: "2026-04-01", amount: 1000,

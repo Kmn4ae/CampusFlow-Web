@@ -61,13 +61,19 @@ describe("Layout", () => {
     expect(onSignOut).toHaveBeenCalledOnce();
   });
 
-  it("메뉴 여섯 개를 순서대로 보여주고 /ledger/* 에서 장부가 활성이다", () => {
+  it("메뉴를 순서대로 보여주고 /ledger/* 에서 장부가 활성이다", () => {
     renderLayout(makeCtx(), "/ledger/5");
     const links = within(screen.getByRole("navigation")).getAllByRole("link");
-    expect(links.map((a) => a.textContent)).toEqual(["대시보드", "장부", "승인함", "임원", "설정"]);
-    expect(links.map((a) => a.getAttribute("href"))).toEqual(["/", "/ledger", "/inbox", "/officers", "/settings"]);
+    expect(links.map((a) => a.textContent)).toEqual(["대시보드", "장부", "승인함", "학생·회비", "임원", "설정"]);
+    expect(links.map((a) => a.getAttribute("href"))).toEqual(["/", "/ledger", "/inbox", "/students", "/officers", "/settings"]);
     expect(screen.getByRole("link", { name: "장부" })).toHaveAttribute("aria-current", "page");
     expect(screen.getByRole("link", { name: "대시보드" })).not.toHaveAttribute("aria-current");
+  });
+
+  it("명단을 읽을 수 없는 지난 임원에게는 학생·회비 메뉴가 없다", () => {
+    renderLayout(makeCtx({ canReadRoster: false }));
+    const links = within(screen.getByRole("navigation")).getAllByRole("link");
+    expect(links.map((a) => a.textContent)).not.toContain("학생·회비");
   });
 
   it("승인함 메뉴에 거래와 변경 요청의 합을 배지로 보여준다", async () => {

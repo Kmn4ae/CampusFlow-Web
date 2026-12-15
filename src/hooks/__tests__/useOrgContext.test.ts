@@ -55,6 +55,26 @@ describe("useOrgContext", () => {
     expect(result.current.roles.map((r) => r.id)).toEqual([3]);
   });
 
+  it("canReadRoster: an active member of an open or pending year of the org, whichever year is selected", async () => {
+    const roster = async (years: FiscalYear[], myMemberships: Membership[]) => {
+      vi.mocked(loadOrgData).mockResolvedValue({ ...data, years, myMemberships } as never);
+      const { result } = renderHook(() => useOrgContext("u1"));
+      await waitFor(() => expect(result.current.loading).toBe(false));
+      return result;
+    };
+    const open = await roster([fy(10, 2026, "open"), fy(11, 2025, "closed")], [mem(1, 10, 1)]);
+    expect(open.current.canReadRoster).toBe(true);
+    act(() => open.current.selectYear(11)); // browsing a closed year: still readable, writes follow readOnlyReason
+    expect(open.current.canReadRoster).toBe(true);
+    expect(open.current.readOnlyReason).toBe("closed");
+    expect((await roster([fy(12, 2027, "pending"), fy(10, 2026, "open")], [mem(1, 12, 1)])).current.canReadRoster).toBe(true);
+    expect((await roster([fy(10, 2026, "open"), fy(11, 2025, "closed")], [mem(1, 11, 1)])).current.canReadRoster).toBe(false);
+    expect((await roster([fy(10, 2026, "open")], [mem(1, 10, 1, "revoked")])).current.canReadRoster).toBe(false);
+    // An open year of another organization does not count for this one
+    expect((await roster([fy(11, 2025, "closed"), fy(20, 2026, "open", 2)], [mem(1, 11, 1), mem(2, 20, 3)])).current.canReadRoster)
+      .toBe(false);
+  });
+
   it("keeps roles/years references across re-renders (pages refetch on change)", async () => {
     vi.mocked(loadOrgData).mockResolvedValue(data as never);
     const { result, rerender } = renderHook(() => useOrgContext("u1"));
