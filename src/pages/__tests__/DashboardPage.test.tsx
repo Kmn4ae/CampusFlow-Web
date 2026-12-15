@@ -2,8 +2,9 @@ import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { countEvidenceNeeded } from "../../lib/db/bank";
-import { listCategories, listLedgerEntries, loadFeeData, myInbox, myRequestInbox } from "../../lib/db/ledger";
+import { countEvidenceNeeded, listBankRows } from "../../lib/db/bank";
+import { listCategories, listLedgerEntries, listTransactions, loadFeeData, myInbox, myRequestInbox } from "../../lib/db/ledger";
+import type { BankRow } from "../../types/bank";
 import type { Category, ChangeRequest, Transaction } from "../../types/ledger";
 import { makeCtx } from "../../test/orgFixtures";
 import DashboardPage from "../DashboardPage";
@@ -26,6 +27,8 @@ beforeEach(() => {
   vi.mocked(myInbox).mockReset().mockResolvedValue([]);
   vi.mocked(myRequestInbox).mockReset().mockResolvedValue([]);
   vi.mocked(countEvidenceNeeded).mockReset().mockResolvedValue(0);
+  vi.mocked(listBankRows).mockReset();
+  vi.mocked(listTransactions).mockReset();
   vi.mocked(listCategories).mockReset().mockResolvedValue([
     { id: 1, name: "학생회비" } as Category,
     { id: 2, name: "식비" } as Category,
@@ -160,6 +163,20 @@ describe("DashboardPage", () => {
     renderDash();
     expect(await screen.findByRole("link", { name: "증빙 필요 3건" })).toHaveAttribute("href", "/ledger/bank");
     expect(countEvidenceNeeded).toHaveBeenCalledWith(1, "2026-03-01", "2027-02-28");
+  });
+
+  it("입금 확인 필요 건수 링크는 은행 대조로 간다; 확인할 입금이 없으면 줄이 없다", async () => {
+    vi.mocked(listBankRows).mockResolvedValue([{ id: 1, counterparty: "홍길동", remit_memo: "", in_amount: 30000, out_amount: 0, occurred_at: "2026-06-16T01:00:00+00:00", transaction_id: null } as BankRow]);
+    vi.mocked(listTransactions).mockResolvedValue([]);
+    vi.mocked(loadFeeData).mockResolvedValue({ students: [{ id: 1, org_id: 1, name: "홍길동", student_no: "2024000001", status: "enrolled", cohort: 2024, created_at: "", updated_at: "" }], fees: [], payments: [], entries: [] });
+    renderDash();
+    expect(await screen.findByRole("link", { name: "입금 확인 필요 1건" })).toHaveAttribute("href", "/ledger/bank");
+    cleanup();
+    vi.mocked(listBankRows).mockResolvedValue([]);
+    renderDash();
+    expect(await screen.findByRole("link", { name: "승인 요청 대기 0건" })).toBeInTheDocument();
+    await new Promise((r) => setTimeout(r, 400));
+    expect(screen.queryByRole("link", { name: /입금 확인 필요/ })).not.toBeInTheDocument();
   });
 
   it("명단을 읽을 수 없으면 증빙 필요를 조회하지 않고, 조회가 실패해도 나머지는 그대로다", async () => {

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Plus } from "lucide-react";
 import { Link, useNavigate } from "react-router";
 import BalanceSummary from "../components/BalanceSummary";
+import { useDepositReview } from "../hooks/useDeposits";
 import { useEvidenceNeeded } from "../hooks/useEvidenceNeeded";
 import { listCategories, listEvents, listLedgerEntries, listTransactions } from "../lib/db/ledger";
 import { KIND_LABELS, STATUS_LABELS, formatWon, ledgerTotals } from "../lib/ledgerFormat";
@@ -21,6 +22,7 @@ export default function LedgerListPage({ ctx }: { ctx: OrgContextValue }) {
   const orgId = organization?.id;
   const navigate = useNavigate();
   const evidence = useEvidenceNeeded(ctx);
+  const deposits = useDepositReview(ctx);
   const [data, setData] = useState<Loaded | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [kind, setKind] = useState("");
@@ -69,6 +71,9 @@ export default function LedgerListPage({ ctx }: { ctx: OrgContextValue }) {
               은행 대조
               {evidence != null && evidence > 0 && (
                 <span aria-label={`증빙 필요 ${evidence}건`} className="ml-2 rounded-full bg-red-600 px-1.5 text-xs text-white">{evidence}</span>
+              )}
+              {deposits != null && deposits > 0 && (
+                <span aria-label={`입금 확인 필요 ${deposits}건`} className="ml-1 rounded-full bg-amber-600 px-1.5 text-xs text-white">{deposits}</span>
               )}
             </Link>
           )}

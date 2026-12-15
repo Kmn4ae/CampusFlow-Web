@@ -5,10 +5,10 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { notify } from "../../components/Toast";
 import { BankPdfError, parseKbPdf } from "../../lib/api";
 import { importBankRows, linkBankRow, listBankRows, NOT_CONTINUOUS, unlinkBankRow } from "../../lib/db/bank";
-import { listTransactions } from "../../lib/db/ledger";
+import { cancelTransaction, listCategories, listTransactions, loadFeeData, saveDraft, setPaymentLinks, submitTransaction } from "../../lib/db/ledger";
 import { makeCtx } from "../../test/orgFixtures";
 import type { BankRow, ParsedBankRow } from "../../types/bank";
-import type { Transaction } from "../../types/ledger";
+import type { Category, FeeData, Transaction } from "../../types/ledger";
 import BankPage from "../BankPage";
 
 vi.mock("../../components/Toast", () => ({ notify: vi.fn(), default: () => null }));
@@ -307,6 +307,76 @@ describe("가져오기", () => {
     await act(async () => finish([parsed("2026-06-16 10:00:00", 0, 300000, 1300000)]));
     expect(screen.getByLabelText("거래내역 PDF")).toBeEnabled();
     expect(await screen.findByRole("region", { name: "가져오기 미리보기" })).toBeInTheDocument();
+  });
+});
+
+describe("입금 정리", () => {
+  const student = { id: 1, org_id: 1, name: "홍길동", student_no: "2024000001", status: "enrolled", cohort: 2024, created_at: "", updated_at: "" } as const;
+  const feeData = (payments: FeeData["payments"] = []): FeeData => ({
+    students: [student], fees: [{ id: 1, org_id: 1, cohort: 2024, amount: 30000, created_at: "", updated_at: "" }], payments, entries: [],
+  });
+  const deposit = (over: Partial<BankRow> = {}) => bank(1, { out_amount: 0, in_amount: 30000, counterparty: "홍길동 001", ...over });
+
+  beforeEach(() => {
+    vi.mocked(listCategories).mockReset().mockResolvedValue([{ id: 3, student_fee: true } as Category]);
+    vi.mocked(loadFeeData).mockReset().mockResolvedValue(feeData());
+    vi.mocked(saveDraft).mockReset().mockResolvedValue(77);
+    vi.mocked(setPaymentLinks).mockReset().mockResolvedValue();
+    vi.mocked(submitTransaction).mockReset().mockResolvedValue("confirming");
+    vi.mocked(cancelTransaction).mockReset().mockResolvedValue();
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+  });
+
+  it("확실한 입금을 거래로 만들어 제출하고 은행 행과 연결한 뒤 목록을 다시 읽는다", async () => {
+    vi.mocked(listBankRows).mockResolvedValue([deposit()]);
+    renderPage();
+    expect(await screen.findByText("입금 정리 · 확실 1건 · 확인 필요 0건")).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "선택한 1건 만들기" }));
+    await waitFor(() => expect(linkBankRow).toHaveBeenCalledWith(1, 77));
+    expect(setPaymentLinks).toHaveBeenCalledWith(77, [{ student_id: 1, amount: 30000 }]);
+    expect(notify).toHaveBeenCalledWith("1건의 학생회비 거래를 만들어 제출했습니다.");
+    await waitFor(() => expect(listBankRows).toHaveBeenCalledTimes(4)); // panel and list, twice
+  });
+
+  it("연도 밖 입금은 정리 대상이 아니다", async () => {
+    vi.mocked(listBankRows).mockResolvedValue([deposit({ occurred_at: "2026-02-27T01:00:00+00:00" })]);
+    renderPage();
+    await waitFor(() => expect(loadFeeData).toHaveBeenCalled());
+    await new Promise((r) => setTimeout(r, 400));
+    expect(screen.queryByRole("region", { name: "입금 정리" })).not.toBeInTheDocument();
+  });
+
+  it("은행 연결만 실패하면 거래 번호를 알리고, 다시 읽은 목록에서는 다시 만들 수 없고 거래 찾기 후보로 뜬다", async () => {
+    let made = false;
+    const submitted = tx(77, { kind: "income", amount: 30000, summary: "학생회비 납부 (1명)", occurred_on: "2026-06-16", status: "confirming" });
+    vi.mocked(listBankRows).mockResolvedValue([deposit()]);
+    vi.mocked(listTransactions).mockImplementation(async () => (made ? [submitted] : []));
+    vi.mocked(loadFeeData).mockImplementation(async () =>
+      feeData(made ? [{ id: 1, org_id: 1, student_id: 1, source: "ledger", transaction_id: 77, amount: 30000, basis: null, request_id: null, created_at: "" }] : []),
+    );
+    vi.mocked(saveDraft).mockImplementation(async () => ((made = true), 77));
+    vi.mocked(linkBankRow).mockRejectedValue(new Error("연결할 수 없습니다"));
+    renderPage();
+    await userEvent.click(await screen.findByRole("button", { name: "선택한 1건 만들기" }));
+    expect(await screen.findByText(/거래 #77는 제출되었으나 은행 연결에 실패했습니다. '거래 연결'에서 연결해 주세요./)).toBeInTheDocument();
+    expect(cancelTransaction).not.toHaveBeenCalled();
+    // reloaded: the panel no longer offers to make it again, and 거래 찾기 lists the submitted transaction
+    expect(await screen.findByText(/이 학생의 같은 금액 거래가 이미 제출되어 있습니다/)).toBeInTheDocument();
+    expect(screen.getByLabelText("홍길동 001 입금 선택")).toBeDisabled();
+    expect(screen.getByRole("button", { name: "선택한 0건 만들기" })).toBeDisabled();
+    await userEvent.click(screen.getByRole("button", { name: "미연결 입금" }));
+    await userEvent.click(screen.getByRole("button", { name: "거래 찾기" }));
+    expect(screen.getByRole("button", { name: "학생회비 납부 (1명) 연결" })).toBeInTheDocument();
+    expect(saveDraft).toHaveBeenCalledTimes(1);
+  });
+
+  it("읽기 전용 연도에서는 정리 목록을 읽지도 보이지도 않는다", async () => {
+    vi.mocked(listBankRows).mockResolvedValue([deposit()]);
+    renderPage(makeCtx({ readOnlyReason: "closed" }));
+    await screen.findByText("증빙 필요 0건");
+    await new Promise((r) => setTimeout(r, 400));
+    expect(loadFeeData).not.toHaveBeenCalled();
+    expect(screen.queryByRole("region", { name: "입금 정리" })).not.toBeInTheDocument();
   });
 });
 

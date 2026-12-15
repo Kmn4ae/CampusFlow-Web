@@ -1,6 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router";
+import DepositPanel from "../components/DepositPanel";
 import { notify } from "../components/Toast";
+import { useDeposits } from "../hooks/useDeposits";
 import { fileError, parseKbPdf } from "../lib/api";
 import { kstText, needsEvidence, suggestions, summarize } from "../lib/bank";
 import { importBankRows, linkBankRow, listBankRows, NOT_CONTINUOUS, unlinkBankRow } from "../lib/db/bank";
@@ -354,6 +356,7 @@ export default function BankPage({ ctx }: { ctx: OrgContextValue }) {
   const [importing, setImporting] = useState(false);
   const [tick, setTick] = useState(0);
   const opened = useRef(0); // which opening of the panel is showing: a save that finishes late closes only its own
+  const deposits = useDeposits(ctx, tick);
   if (!ctx.canReadRoster) return <p className="text-slate-500">은행 거래내역은 현재·차기 임원만 볼 수 있습니다.</p>;
   return (
     <div className="space-y-4">
@@ -380,6 +383,7 @@ export default function BankPage({ ctx }: { ctx: OrgContextValue }) {
           />
         </section>
       )}
+      <DepositPanel ctx={ctx} matches={deposits} onChanged={() => setTick((t) => t + 1)} />
       <MatchTab ctx={ctx} tick={tick} onChanged={() => setTick((t) => t + 1)} />
     </div>
   );

@@ -2,9 +2,10 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { countEvidenceNeeded } from "../../lib/db/bank";
-import { listCategories, listEvents, listLedgerEntries, listTransactions } from "../../lib/db/ledger";
+import { countEvidenceNeeded, listBankRows } from "../../lib/db/bank";
+import { listCategories, listEvents, listLedgerEntries, listTransactions, loadFeeData } from "../../lib/db/ledger";
 import { makeCtx } from "../../test/orgFixtures";
+import type { BankRow } from "../../types/bank";
 import type { Category, Transaction } from "../../types/ledger";
 import LedgerListPage from "../LedgerListPage";
 
@@ -35,6 +36,8 @@ function renderPage(ctx = makeCtx()) {
 
 beforeEach(() => {
   vi.mocked(countEvidenceNeeded).mockReset().mockResolvedValue(0);
+  vi.mocked(listBankRows).mockReset();
+  vi.mocked(loadFeeData).mockReset();
   vi.mocked(listCategories).mockResolvedValue([cat(1, "income", "회비"), cat(2, "expense", "행사비")]);
   vi.mocked(listEvents).mockResolvedValue([{ id: 5, org_id: 1, fiscal_year_id: 2, name: "MT", hidden: false, created_at: "" }]);
   vi.mocked(listTransactions).mockResolvedValue([
@@ -103,6 +106,14 @@ describe("LedgerListPage", () => {
     expect(await screen.findByLabelText("증빙 필요 3건")).toHaveTextContent("3");
     expect(screen.getByRole("link", { name: "회비 설정" })).toHaveAttribute("href", "/ledger/fees");
     expect(screen.getByRole("link", { name: "거래 작성" })).toHaveAttribute("href", "/ledger/new");
+  });
+
+  it("입금 확인 필요가 있으면 은행 대조에 따로 건수를 단다", async () => {
+    vi.mocked(listBankRows).mockResolvedValue([{ id: 1, counterparty: "홍길동", remit_memo: "", in_amount: 30000, out_amount: 0, occurred_at: "2026-06-16T01:00:00+00:00", transaction_id: null } as BankRow]);
+    vi.mocked(loadFeeData).mockResolvedValue({ students: [{ id: 1, org_id: 1, name: "홍길동", student_no: "2024000001", status: "enrolled", cohort: 2024, created_at: "", updated_at: "" }], fees: [], payments: [], entries: [] });
+    renderPage();
+    expect(await screen.findByLabelText("입금 확인 필요 1건")).toHaveTextContent("1");
+    expect(screen.queryByLabelText(/증빙 필요/)).not.toBeInTheDocument();
   });
 
   it("증빙 필요가 없으면 건수 배지 없이 버튼만 보인다", async () => {
