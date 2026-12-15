@@ -123,6 +123,17 @@ describe("대조", () => {
     expect(screen.getByText(/현재·차기 임원만/)).toBeInTheDocument();
     expect(listBankRows).not.toHaveBeenCalled();
   });
+  it("후보는 선택한 연도 안의 거래만: 전년도 정정 거래는 날짜가 가까워도 나오지 않는다", async () => {
+    vi.mocked(listBankRows).mockResolvedValue([bank(1, { occurred_at: "2026-03-01T01:00:00+00:00" })]); // 2026-03-01 KST, the year's first day
+    vi.mocked(listTransactions).mockResolvedValue([
+      tx(5, { summary: "작년 정정", occurred_on: "2026-02-28", prior_year_correction: true }),
+      tx(6, { summary: "올해 간식", occurred_on: "2026-03-02" }),
+    ]);
+    renderPage();
+    await userEvent.click(await screen.findByRole("button", { name: "거래 찾기" }));
+    expect(screen.getByRole("button", { name: "올해 간식 연결" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "작년 정정 연결" })).not.toBeInTheDocument();
+  });
 });
 
 describe("가져오기", () => {
@@ -197,6 +208,7 @@ describe("가져오기", () => {
     await waitFor(() => expect(importBankRows).toHaveBeenCalledTimes(2));
     expect(vi.mocked(importBankRows).mock.calls.map((c) => c[2])).toEqual([false, true]);
     expect(confirm).toHaveBeenCalledWith(expect.stringContaining("빠진 기간"));
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining("[컴퓨터학과]")); // says which department it saves into
   });
 
   it("확인을 거절하면 다시 보내지 않고 미리보기를 그대로 둔다", async () => {
@@ -268,6 +280,33 @@ describe("가져오기", () => {
     await waitFor(() => expect(listBankRows).toHaveBeenCalledTimes(2)); // the list is refreshed ...
     expect(screen.getByRole("region", { name: "KB PDF 가져오기" })).toBeInTheDocument(); // ... the new panel stays
     expect(screen.getByLabelText<HTMLInputElement>("거래내역 PDF").files?.[0]?.name).toBe("다른.pdf");
+  });
+  it("첫 저장이 이어지지 않음으로 거절되는 사이 패널이 사라졌으면 확인 창도 두 번째 저장도 없다", async () => {
+    vi.mocked(parseKbPdf).mockResolvedValue([parsed("2026-06-16 10:00:00", 0, 300000, 1300000)]);
+    let reject!: (e: Error) => void;
+    vi.mocked(importBankRows).mockReturnValue(new Promise((_, r) => (reject = r)));
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+    const { unmount } = render(<MemoryRouter><BankPage ctx={makeCtx()} /></MemoryRouter>);
+    await userEvent.click(screen.getByRole("button", { name: "+ KB PDF 가져오기" }));
+    await upload();
+    await userEvent.click(screen.getByRole("button", { name: "PDF 읽기" }));
+    await userEvent.click(await screen.findByRole("button", { name: "1건 가져오기" }));
+    unmount(); // another department was chosen / the screen was left
+    await act(async () => reject(new Error(`가져온 내역이 ${NOT_CONTINUOUS}(빠진 기간이 있을 수 있습니다)`)));
+    expect(confirm).not.toHaveBeenCalled();
+    expect(importBankRows).toHaveBeenCalledTimes(1);
+  });
+
+  it("PDF를 읽는 동안에는 파일 칸이 잠겨 있어 다른 파일을 고를 수 없다", async () => {
+    let finish!: (rows: ParsedBankRow[]) => void;
+    vi.mocked(parseKbPdf).mockReturnValue(new Promise((r) => (finish = r)));
+    await openImport();
+    await upload();
+    await userEvent.click(screen.getByRole("button", { name: "PDF 읽기" }));
+    expect(screen.getByLabelText("거래내역 PDF")).toBeDisabled();
+    await act(async () => finish([parsed("2026-06-16 10:00:00", 0, 300000, 1300000)]));
+    expect(screen.getByLabelText("거래내역 PDF")).toBeEnabled();
+    expect(await screen.findByRole("region", { name: "가져오기 미리보기" })).toBeInTheDocument();
   });
 });
 

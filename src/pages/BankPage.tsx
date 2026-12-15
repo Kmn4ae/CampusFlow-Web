@@ -38,6 +38,13 @@ function ImportPanel({ ctx, onImported }: { ctx: OrgContextValue; onImported(): 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [inputKey, setInputKey] = useState(0); // a new key empties the file field: only on cancel, never on picking
+  const active = useRef(true); // false once this panel is gone (another department, another screen)
+  useEffect(() => {
+    active.current = true;
+    return () => {
+      active.current = false;
+    };
+  }, []);
 
   const pick = (f: File | null) => {
     setFile(f);
@@ -72,7 +79,9 @@ function ImportPanel({ ctx, onImported }: { ctx: OrgContextValue; onImported(): 
       } catch (e) {
         const message = errorText(e);
         if (!message.includes(NOT_CONTINUOUS)) throw e;
-        if (!window.confirm(`${message}\n\n그래도 가져올까요? 빠진 기간의 거래는 나중에 따로 가져와야 합니다.`)) return;
+        if (!active.current) return; // gone while the first save ran: no question, no second save
+        const where = ctx.organization?.name ?? "이 학과";
+        if (!window.confirm(`[${where}] ${message}\n\n그래도 가져올까요? 빠진 기간의 거래는 나중에 따로 가져와야 합니다.`)) return;
         result = await importBankRows(orgId, rows, true);
       }
       notify(`${result.added}건을 가져왔습니다${result.skipped > 0 ? ` (이미 있는 ${result.skipped}건은 건너뜀)` : ""}.`);
@@ -98,6 +107,7 @@ function ImportPanel({ ctx, onImported }: { ctx: OrgContextValue; onImported(): 
           <input
             key={inputKey}
             type="file"
+            disabled={busy} // a file picked while the last one is still being read would be shown the old file's rows
             accept=".pdf,application/pdf"
             onChange={(e) => pick(e.target.files?.[0] ?? null)}
             className="mt-1 block text-sm"
@@ -209,6 +219,8 @@ function MatchTab({ ctx, tick, onChanged }: { ctx: OrgContextValue; tick: number
     filter === "all" ? true : filter === "evidence" ? needsEvidence(r) : filter === "deposit" ? r.in_amount > 0 && r.transaction_id == null : r.transaction_id != null,
   );
   const canWrite = !ctx.readOnlyReason;
+  // 전년도 정정 rows are dated before the year: they belong to last year's bank rows, not to this year's
+  const inYear = (t: Transaction) => t.occurred_on >= year.starts_on && t.occurred_on <= year.ends_on;
 
   const act = async (fn: () => Promise<void>, done: string) => {
     setBusy(true);
@@ -262,7 +274,7 @@ function MatchTab({ ctx, tick, onChanged }: { ctx: OrgContextValue; tick: number
             <tbody>
               {shown.map((r) => {
                 const tx = r.transaction_id == null ? null : txById.get(r.transaction_id);
-                const cands = r.transaction_id == null && canWrite && open === r.id ? suggestions(r, data.txs, linked) : [];
+                const cands = r.transaction_id == null && canWrite && open === r.id ? suggestions(r, data.txs.filter(inYear), linked) : [];
                 return (
                   <tr key={r.id} className="align-top">
                     <td className={`${td} whitespace-nowrap`}>{kstText(r.occurred_at)}</td>

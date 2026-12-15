@@ -47,7 +47,8 @@ function SignedIn({ userId, email, onSignOut }: { userId: string; email: string;
       <Route element={<Layout ctx={ctx} email={email} onSignOut={onSignOut} />}>
         <Route index element={<DashboardPage ctx={ctx} />} />
         <Route path="ledger" element={<LedgerListPage ctx={ctx} />} />
-        <Route path="ledger/bank" element={<BankPage ctx={ctx} />} />
+        {/* Keyed by organization: a statement read for one department must never be saved into another */}
+        <Route path="ledger/bank" element={<BankPage key={ctx.organization?.id} ctx={ctx} />} />
         <Route path="ledger/fees" element={<FeesPage ctx={ctx} />} />
         <Route path="ledger/new" element={<TransactionFormPage ctx={ctx} />} />
         <Route path="ledger/:id" element={<TransactionDetailPage ctx={ctx} />} />
