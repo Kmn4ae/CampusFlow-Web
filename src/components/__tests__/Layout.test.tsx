@@ -1,11 +1,12 @@
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { Link, MemoryRouter, Route, Routes } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { countEvidenceNeeded } from "../../lib/db/bank";
-import { LEDGER_CHANGED, listCategories, listEvents, myInbox, myRequestInbox } from "../../lib/db/ledger";
+import { countEvidenceNeeded, listBankRows } from "../../lib/db/bank";
+import { LEDGER_CHANGED, listCategories, listEvents, listTransactions, loadFeeData, myInbox, myRequestInbox } from "../../lib/db/ledger";
 import { makeCtx, org, role } from "../../test/orgFixtures";
+import type { BankRow } from "../../types/bank";
 import type { ChangeRequest, Transaction } from "../../types/ledger";
 import type { OrgContextValue } from "../../types/org";
 import Layout from "../Layout";
@@ -25,6 +26,9 @@ beforeEach(() => {
   vi.mocked(myInbox).mockReset().mockResolvedValue([]);
   vi.mocked(myRequestInbox).mockReset().mockResolvedValue([]);
   vi.mocked(countEvidenceNeeded).mockReset().mockResolvedValue(0);
+  vi.mocked(listBankRows).mockReset();
+  vi.mocked(listTransactions).mockReset();
+  vi.mocked(loadFeeData).mockReset();
   vi.mocked(listCategories).mockResolvedValue([]);
   vi.mocked(listEvents).mockResolvedValue([]);
 });
@@ -283,6 +287,29 @@ describe("Layout", () => {
     expect(listCategories).not.toHaveBeenCalled();
     await userEvent.click(bell);
     expect(drawer).toHaveAttribute("aria-hidden", "true");
+  });
+
+  it("입금 확인 필요는 종 배지에 더해지고 서랍에 한 줄로 나온다; 명단을 못 읽거나 쓸 수 없는 연도면 세지 않는다", async () => {
+    vi.mocked(myInbox).mockResolvedValue([waiting(1)]);
+    vi.mocked(listBankRows).mockResolvedValue([{ id: 1, counterparty: "홍길동", remit_memo: "", in_amount: 30000, out_amount: 0, occurred_at: "2026-06-16T01:00:00+00:00", transaction_id: null } as BankRow]);
+    vi.mocked(listTransactions).mockResolvedValue([]);
+    vi.mocked(loadFeeData).mockResolvedValue({ students: [{ id: 1, org_id: 1, name: "홍길동", student_no: "2024000001", status: "enrolled", cohort: 2024, created_at: "", updated_at: "" }], fees: [], payments: [], entries: [] });
+    renderLayout(makeCtx());
+    const bell = await screen.findByRole("button", { name: "알림 2건" });
+    await userEvent.click(bell);
+    const drawer = document.getElementById("notifications")!;
+    expect(within(drawer).getByRole("link", { name: "입금 확인 필요 1건" })).toHaveAttribute("href", "/ledger/bank");
+    expect(listBankRows).toHaveBeenCalledWith(1, "2026-03-01", "2027-02-28");
+  });
+
+  it("명단을 읽을 수 없거나 쓸 수 없는 연도에서는 입금 확인 필요를 세지 않는다", async () => {
+    for (const ctx of [makeCtx({ canReadRoster: false }), makeCtx({ readOnlyReason: "closed" })]) {
+      renderLayout(ctx);
+      await waitFor(() => expect(myInbox).toHaveBeenCalled());
+      await new Promise((r) => setTimeout(r, 300)); // the count waits 250ms before it loads
+      cleanup();
+    }
+    expect(listBankRows).not.toHaveBeenCalled();
   });
 
   it("서랍에 알릴 것이 없으면 안내만 보인다", async () => {

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, NavLink, Outlet, useLocation, useMatch } from "react-router";
 import { Bell, Menu, LogOut, User } from "lucide-react";
+import { useDepositReview } from "../hooks/useDeposits";
 import { useEvidenceNeeded } from "../hooks/useEvidenceNeeded";
 import { LEDGER_CHANGED, myInbox, myRequestInbox } from "../lib/db/ledger";
 import { permissionLabel } from "../lib/ledgerFormat";
@@ -52,7 +53,9 @@ export default function Layout({
   const pending = waiting.transactions + waiting.requests;
   // 증빙 필요: the year's withdrawals no ledger transaction is paired with yet (a bank import or pairing changes it)
   const evidence = useEvidenceNeeded(ctx, `${pathname}:${writes}`) ?? 0;
-  const alerts = pending + evidence;
+  // 입금 확인 필요: student deposits the bank screen cannot settle by itself (only changes with writes, not with every page)
+  const deposits = useDepositReview(ctx, writes) ?? 0;
+  const alerts = pending + evidence + deposits;
   // One top-bar panel at a time: the notification drawer or my profile. Its button toggles it; a click elsewhere,
   // Esc, or moving to another screen or year closes it.
   const [panel, setPanel] = useState<"notifications" | "profile" | null>(null);
@@ -272,6 +275,13 @@ export default function Layout({
               <li>
                 <Link to="/ledger/bank" className="block px-3 py-2 hover:bg-slate-50">
                   증빙 필요 {evidence}건
+                </Link>
+              </li>
+            )}
+            {deposits > 0 && (
+              <li>
+                <Link to="/ledger/bank" className="block px-3 py-2 hover:bg-slate-50">
+                  입금 확인 필요 {deposits}건
                 </Link>
               </li>
             )}

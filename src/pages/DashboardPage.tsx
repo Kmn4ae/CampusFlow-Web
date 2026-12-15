@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router";
 import BalanceSummary from "../components/BalanceSummary";
+import { useDepositReview } from "../hooks/useDeposits";
 import { useEvidenceNeeded } from "../hooks/useEvidenceNeeded";
 import { useRosterData } from "../hooks/useRosterData";
 import { rosterAlerts } from "../lib/fees";
@@ -26,6 +27,7 @@ export default function DashboardPage({ ctx }: { ctx: OrgContextValue }) {
   const [metric, setMetric] = useState<Metric | null>(null); // the card whose chart is open
   const roster = ctx.canReadRoster;
   const evidence = useEvidenceNeeded(ctx); // 증빙 필요: withdrawals with no paired transaction
+  const deposits = useDepositReview(ctx); // 입금 확인 필요: student deposits that need a look
   // The roster is organization-wide (a student pays once) and loads apart from the ledger, so a failure on either
   // side leaves the other alone. Nothing is loaded without roster access.
   const { data: rosterData, fees, error: rosterError } = useRosterData(ctx);
@@ -83,6 +85,11 @@ export default function DashboardPage({ ctx }: { ctx: OrgContextValue }) {
         {roster && evidence != null && (
           <p>
             <Link to="/ledger/bank" className="font-medium text-slate-900 underline">증빙 필요 {evidence}건</Link>
+          </p>
+        )}
+        {roster && deposits != null && deposits > 0 && (
+          <p>
+            <Link to="/ledger/bank" className="font-medium text-slate-900 underline">입금 확인 필요 {deposits}건</Link>
           </p>
         )}
         {roster && rosterError && <p role="alert" className="text-red-600">학생 명단 정보를 불러오지 못했습니다.</p>}
