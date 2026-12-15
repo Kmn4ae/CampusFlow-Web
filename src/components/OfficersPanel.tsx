@@ -3,7 +3,7 @@ import { loadWarningCounts } from "../lib/db/ledger";
 import { listYearOfficers } from "../lib/db/org";
 import type { OrgContextValue, Officer } from "../types/org";
 
-export default function OfficersPage({ ctx }: { ctx: OrgContextValue }) {
+export default function OfficersPanel({ ctx }: { ctx: OrgContextValue }) {
   const { year, roles } = ctx;
   const yearId = year?.id;
   const [officers, setOfficers] = useState<Officer[] | null>(null);
@@ -45,7 +45,7 @@ export default function OfficersPage({ ctx }: { ctx: OrgContextValue }) {
   return (
     <div className="space-y-6">
       <section>
-        <h2 className="mb-2 text-xl font-semibold text-slate-900">임원</h2>
+        <h3 className="mb-2 font-medium text-slate-900">임원</h3>
         {warnError && <p role="alert" className="mb-2 text-sm text-red-600">지연 경고를 불러오지 못했습니다.</p>}
         <table className="w-full text-left text-sm">
           <thead className="text-slate-500">

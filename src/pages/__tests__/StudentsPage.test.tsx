@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -27,7 +27,7 @@ const renderPage = (ctx = makeCtx()) =>
       <StudentsPage ctx={ctx} />
     </MemoryRouter>,
   );
-const openTab = (name: string) => fireEvent.click(screen.getByRole("tab", { name }));
+const openImport = () => fireEvent.click(screen.getByRole("button", { name: "+ 명단 올리기" }));
 const paste = (text: string) => fireEvent.change(screen.getByLabelText("엑셀에서 표를 복사해 붙여넣기"), { target: { value: text } });
 
 beforeEach(() => {
@@ -76,7 +76,7 @@ describe("StudentsPage", () => {
     const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
     renderPage();
     await screen.findByText("김가나");
-    openTab("명단 올리기");
+    openImport();
     // 이다라 (휴학) is missing from the file: unknown; 박마바 (졸업) is kept
     paste("학번\t성명\t학적상태\t전화번호\n2021000001\t김가나\t재학\t010-0000-0000\n2026000004\t정자차\t휴학생\t010-1111-1111\n");
     const preview = screen.getByRole("region", { name: "미리보기" });
@@ -95,7 +95,7 @@ describe("StudentsPage", () => {
       ],
       4,
     );
-    await waitFor(() => expect(screen.getByLabelText("엑셀에서 표를 복사해 붙여넣기")).toHaveValue(""));
+    await waitFor(() => expect(screen.queryByLabelText("엑셀에서 표를 복사해 붙여넣기")).not.toBeInTheDocument()); // folded after 반영
     expect(notify).toHaveBeenCalledWith("명단을 반영했습니다. 추가 1명 · 변경 1명 · 상태 확인 필요 0명");
   });
 
@@ -103,7 +103,7 @@ describe("StudentsPage", () => {
     const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
     renderPage();
     await screen.findByText("김가나");
-    openTab("명단 올리기");
+    openImport();
     paste("202312345\t홍길동\n202412345\t김철수");
     const preview = screen.getByRole("region", { name: "미리보기" });
     expect(screen.getByLabelText("첫 줄은 열 이름")).not.toBeChecked();
@@ -124,66 +124,47 @@ describe("StudentsPage", () => {
   it("명단 올리기: 오류가 있으면 줄 번호를 보여주고 반영할 수 없다", async () => {
     renderPage();
     await screen.findByText("김가나");
-    openTab("명단 올리기");
+    openImport();
     paste("학번,이름\n2021000001,김가나\n2021000001,김가나\n");
     expect(screen.getByRole("alert")).toHaveTextContent("2번째 줄: 학번이 앞줄과 겹칩니다.");
     expect(screen.getByRole("button", { name: "반영" })).toBeDisabled();
-  });
-
-  it("회비 기준: 기준 없는 학번을 보여주고 cohort_fee 요청을 보낸다", async () => {
-    const user = userEvent.setup();
-    renderPage();
-    await screen.findByText("김가나");
-    openTab("회비 기준");
-    expect(screen.getByText("기준 없음").closest("tr")).toHaveTextContent("2019년도");
-    await user.type(screen.getByLabelText("입학년도"), "2026");
-    await user.type(screen.getByLabelText("회비"), "300000");
-    await user.click(screen.getByRole("button", { name: "변경 요청" }));
-    expect(requestChange).toHaveBeenCalledWith(2, "cohort_fee", { cohort: 2026, amount: 300000 });
-  });
-
-  it("과거 납부: 요청 내용은 rows와 (적었을 때만) note뿐이다", async () => {
-    const user = userEvent.setup();
-    renderPage();
-    await screen.findByText("김가나");
-    openTab("과거 납부");
-    paste("학번\t금액\n2021000002\t\n");
-    expect(screen.getByRole("region", { name: "미리보기" })).toHaveTextContent("1명 · 합계 300,000원");
-    await user.selectOptions(screen.getByLabelText("근거"), "bank");
-    await user.click(screen.getByRole("button", { name: "변경 요청" }));
-    expect(requestChange).toHaveBeenLastCalledWith(2, "legacy_payments", { rows: [{ student_id: 2, amount: 300000, basis: "bank" }] });
-    paste("학번\t금액\n2021000002\t-1000\n");
-    await user.type(screen.getByLabelText(/메모/), " 2025 정산 ");
-    await user.click(screen.getByRole("button", { name: "변경 요청" }));
-    expect(requestChange).toHaveBeenLastCalledWith(2, "legacy_payments", {
-      rows: [{ student_id: 2, amount: -1000, basis: "bank" }], // the basis choice stays for the next list
-      note: "2025 정산",
-    });
   });
 
   it("읽기 전용 연도에서는 명단을 보여주되 쓰기 컨트롤은 없다", async () => {
     renderPage(makeCtx({ readOnlyReason: "closed" }));
     await screen.findByText("김가나");
     expect(screen.queryByRole("button", { name: "수정" })).not.toBeInTheDocument();
-    openTab("명단 올리기");
-    expect(screen.getByText("명단은 진행 중인 연도의 임원만 올릴 수 있습니다.")).toBeInTheDocument();
-    openTab("회비 기준");
-    expect(screen.queryByRole("button", { name: "변경 요청" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "+ 명단 올리기" })).not.toBeInTheDocument();
   });
 
-  it("회비 기준: 2자리 연도(24)도 2024년도로 변환해 요청하고, 기준 설정 버튼으로 바로 채운다", async () => {
+  it("탭 없이 한 화면이다: 제목, 특이사항 한 줄, 명단. 금액 요약·회비 기준·과거 납부는 없다", async () => {
+    renderPage();
+    expect(screen.getByRole("heading", { name: "학생 명단" })).toBeInTheDocument();
+    expect(await screen.findByText("김가나")).toBeInTheDocument();
+    expect(screen.getByText("전체 3명 · 미납 1명 · 금액 불일치 0명 · 상태 확인 필요 0명")).toBeInTheDocument();
+    expect(screen.queryByRole("tab")).not.toBeInTheDocument();
+    expect(screen.queryByText("받아야 할 금액")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "기준 설정" })).not.toBeInTheDocument();
+    expect(screen.queryByLabelText("근거")).not.toBeInTheDocument();
+  });
+
+  it("명단 올리기는 토글이고, 반영에 성공하면 접힌다", async () => {
     const user = userEvent.setup();
     renderPage();
     await screen.findByText("김가나");
-    openTab("회비 기준");
-    await user.click(screen.getByRole("button", { name: "기준 설정" }));
-    expect(screen.getByLabelText("입학년도")).toHaveValue("2019");
-    await user.clear(screen.getByLabelText("입학년도"));
-    await user.type(screen.getByLabelText("입학년도"), "24");
-    expect(screen.getByText("→ 2024년도로 저장")).toBeInTheDocument();
-    await user.type(screen.getByLabelText("회비"), "250000");
-    await user.click(screen.getByRole("button", { name: "변경 요청" }));
-    expect(requestChange).toHaveBeenCalledWith(2, "cohort_fee", { cohort: 2024, amount: 250000 });
+    expect(screen.queryByLabelText("엑셀에서 표를 복사해 붙여넣기")).not.toBeInTheDocument();
+    const toggle = screen.getByRole("button", { name: "+ 명단 올리기" });
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await user.click(toggle);
+    expect(screen.getByLabelText("엑셀에서 표를 복사해 붙여넣기")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "명단 올리기 닫기" }));
+    expect(screen.queryByLabelText("엑셀에서 표를 복사해 붙여넣기")).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "+ 명단 올리기" }));
+    paste("학번,이름\n2021000001,김가나\n2026000002,정신입\n2019000003,박마바\n2021000002,이다라\n");
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    await user.click(screen.getByRole("button", { name: "반영" }));
+    await waitFor(() => expect(screen.queryByLabelText("엑셀에서 표를 복사해 붙여넣기")).not.toBeInTheDocument());
+    expect(screen.getByRole("button", { name: "+ 명단 올리기" })).toBeInTheDocument();
   });
 
   it("명단 탭: 학번 필터와 금액 불일치 필터, 부족/초과 차액을 보여준다", async () => {
@@ -218,16 +199,25 @@ describe("StudentsPage", () => {
     expect(screen.queryByText("이이사")).not.toBeInTheDocument();
   });
 
-  it("과거 납부: 학번 기준 회비와 다른 금액이 있으면 불일치 경고를 보여준다", async () => {
+  it("반영이 끝나 접힌 뒤에도, 재조회 중에는 + 명단 올리기가 잠겨 있다", async () => {
+    const user = userEvent.setup();
+    let finish!: (d: FeeData) => void;
+    vi.mocked(loadFeeData)
+      .mockResolvedValueOnce(data)
+      .mockReturnValueOnce(new Promise<FeeData>((r) => (finish = r)));
     renderPage();
     await screen.findByText("김가나");
-    openTab("과거 납부");
-    paste("학번\t금액\n2021000002\t250000\n");
-    expect(screen.getByRole("status")).toHaveTextContent("학번 기준 회비와 다른 금액이 1건 있습니다");
-    expect(screen.getByText(/2021000002 이다라 \(2021년도\) · 입력 250,000원 \/ 기준 300,000원 \(−50,000원\)/)).toBeInTheDocument();
+    openImport();
+    paste("학번,이름\n2021000001,김가나\n");
+    vi.spyOn(window, "confirm").mockReturnValue(true);
+    await user.click(screen.getByRole("button", { name: "반영" }));
+    await waitFor(() => expect(screen.queryByLabelText("엑셀에서 표를 복사해 붙여넣기")).not.toBeInTheDocument());
+    expect(screen.getByRole("button", { name: "+ 명단 올리기" })).toBeDisabled();
+    await act(async () => finish(data));
+    expect(screen.getByRole("button", { name: "+ 명단 올리기" })).toBeEnabled();
   });
 
-  it("명단 반영 후 재조회가 실패하면 업로드를 잠그고 다시 불러오기 버튼을 제공한다", async () => {
+  it("명단 반영 후 재조회가 실패하면 + 명단 올리기를 잠그고 다시 불러오기 버튼을 제공한다", async () => {
     const user = userEvent.setup();
     vi.mocked(loadFeeData)
       .mockResolvedValueOnce({
@@ -245,13 +235,47 @@ describe("StudentsPage", () => {
       });
     renderPage();
     await screen.findByText("김가나");
-    openTab("명단 올리기");
+    openImport();
     paste("학번,이름\n2021000001,김가나\n2026000002,정신입\n");
     await user.click(screen.getByRole("button", { name: "반영" }));
     expect(await screen.findByText("학생 명단을 불러오지 못했습니다.")).toBeInTheDocument();
-    expect(screen.getByRole("textbox")).toBeDisabled();
+    expect(screen.getByRole("button", { name: "+ 명단 올리기" })).toBeDisabled();
     await user.click(screen.getByRole("button", { name: "명단 다시 불러오기" }));
-    expect(await screen.findByRole("textbox")).toBeEnabled();
+    expect(await screen.findByText("정신입")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "+ 명단 올리기" })).toBeEnabled();
+    expect(screen.queryByRole("button", { name: "명단 다시 불러오기" })).not.toBeInTheDocument();
     expect(importRoster).toHaveBeenCalledTimes(1); // retry refreshes without re-running importRoster
+  });
+
+  it("학생의 회비 기준 연도 변경 요청은 승인 요청 안내를 알린다", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    const row = (await screen.findByText("이다라")).closest("tr")!;
+    await user.click(within(row).getByRole("button", { name: "수정" }));
+    await user.clear(screen.getByLabelText("회비 기준 연도"));
+    await user.type(screen.getByLabelText("회비 기준 연도"), "2020");
+    await user.click(screen.getByRole("button", { name: "변경 요청" }));
+    expect(notify).toHaveBeenCalledWith("변경 요청을 등록했습니다. 승인되면 반영됩니다(승인 요청).");
+  });
+
+  it("재조회가 실패해 옛 명단이 남아 있는 동안에는 행 수정도 잠겨 있다", async () => {
+    const user = userEvent.setup();
+    vi.mocked(loadFeeData).mockResolvedValueOnce(data).mockRejectedValueOnce(new Error("x")).mockResolvedValue(data);
+    renderPage();
+    const row = (await screen.findByText("이다라")).closest("tr")!;
+    await user.click(within(row).getByRole("button", { name: "수정" }));
+    await user.selectOptions(screen.getByLabelText("학적"), "enrolled");
+    await user.click(screen.getByRole("button", { name: "저장" }));
+    expect(await screen.findByText("학생 명단을 불러오지 못했습니다.")).toBeInTheDocument();
+    expect(within(screen.getByText("김가나").closest("tr")!).getByRole("button", { name: "수정" })).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: "명단 다시 불러오기" }));
+    await waitFor(() => expect(within(screen.getByText("김가나").closest("tr")!).getByRole("button", { name: "수정" })).toBeEnabled());
+  });
+
+  it("빈 명단 안내는 올릴 수 있는 연도에서만 '+ 명단 올리기'를 권한다", async () => {
+    vi.mocked(loadFeeData).mockResolvedValue({ students: [], fees: [], payments: [], entries: [] });
+    renderPage(makeCtx({ readOnlyReason: "closed" }));
+    expect(await screen.findByText("아직 명단이 없습니다.")).toBeInTheDocument();
+    expect(screen.queryByText(/명단 올리기/)).not.toBeInTheDocument();
   });
 });

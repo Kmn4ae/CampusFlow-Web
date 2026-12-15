@@ -132,6 +132,25 @@ export function feeSummary(
   return sum;
 }
 
+export interface RosterAlerts {
+  total: number;
+  unpaid: number; // 미납: 재학·휴학 students with a fee standard and nothing paid
+  mismatch: number; // 금액 불일치: partial or over, any status (the same set as the roster's 납부 상태 filter)
+  unknown: number; // 상태 확인 필요
+}
+
+/** Head counts for the dashboard and the students page; amounts live on the fee settings page (feeSummary). */
+export function rosterAlerts(students: Student[], fees: Map<number, StudentFee>): RosterAlerts {
+  const out: RosterAlerts = { total: students.length, unpaid: 0, mismatch: 0, unknown: 0 };
+  for (const s of students) {
+    const state = fees.get(s.id)?.state;
+    if (s.status === "unknown") out.unknown++;
+    if (state === "partial" || state === "over") out.mismatch++;
+    if (state === "unpaid" && OWES(s.status)) out.unpaid++;
+  }
+  return out;
+}
+
 // ---- 명단 올리기 (mirrors import_roster: the same file gives the same result there) ----
 
 export const STUDENT_NO = /^[0-9]{4,15}$/;

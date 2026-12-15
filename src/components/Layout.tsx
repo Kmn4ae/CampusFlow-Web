@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, NavLink, Outlet, useLocation, useMatch } from "react-router";
 import { Bell, Menu, LogOut, User } from "lucide-react";
+import { useEvidenceNeeded } from "../hooks/useEvidenceNeeded";
 import { LEDGER_CHANGED, myInbox, myRequestInbox } from "../lib/db/ledger";
 import { permissionLabel } from "../lib/ledgerFormat";
-import InboxPage from "../pages/InboxPage";
 import ReceiptsPage from "../pages/ReceiptsPage";
 import Toast from "./Toast";
 import { READ_ONLY_LABELS, type OrgContextValue } from "../types/org";
@@ -11,9 +11,8 @@ import { READ_ONLY_LABELS, type OrgContextValue } from "../types/org";
 const NAV = [
   { to: "/", label: "대시보드", end: true },
   { to: "/ledger", label: "장부" },
-  { to: "/inbox", label: "승인함" },
-  { to: "/students", label: "학생·회비", roster: true }, // only officers of an open or pending year (can_read_roster)
-  { to: "/officers", label: "임원" },
+  { to: "/students", label: "학생 명단", roster: true }, // only officers of an open or pending year (can_read_roster)
+  { to: "/inbox", label: "승인 요청" },
   { to: "/settings", label: "설정" },
 ];
 
@@ -31,7 +30,8 @@ export default function Layout({
   const { organizations, organization, years, year, myRoles, readOnlyReason } = ctx;
   const yearId = year?.id;
   const { pathname } = useLocation();
-  const [pending, setPending] = useState(0); // inbox badge: transactions + change requests, none on failure
+  // 승인 요청 badge and the bell: my transactions and change requests waiting, none on failure
+  const [waiting, setWaiting] = useState({ transactions: 0, requests: 0 });
   const [writes, setWrites] = useState(0); // bumped after every ledger write: a sign-off may empty the inbox in place
   useEffect(() => {
     const bump = () => setWrites((n) => n + 1);
@@ -39,16 +39,20 @@ export default function Layout({
     return () => window.removeEventListener(LEDGER_CHANGED, bump);
   }, []);
   useEffect(() => {
-    if (yearId == null) return setPending(0);
+    if (yearId == null) return setWaiting({ transactions: 0, requests: 0 });
     let stale = false;
     Promise.all([myInbox(yearId), myRequestInbox(yearId)]).then(
-      ([a, b]) => !stale && setPending(a.length + b.length),
-      () => !stale && setPending(0),
+      ([a, b]) => !stale && setWaiting({ transactions: a.length, requests: b.length }),
+      () => !stale && setWaiting({ transactions: 0, requests: 0 }),
     );
     return () => {
       stale = true;
     };
   }, [yearId, pathname, writes]);
+  const pending = waiting.transactions + waiting.requests;
+  // 증빙 필요: the year's withdrawals no ledger transaction is paired with yet (a bank import or pairing changes it)
+  const evidence = useEvidenceNeeded(ctx, `${pathname}:${writes}`) ?? 0;
+  const alerts = pending + evidence;
   // One top-bar panel at a time: the notification drawer or my profile. Its button toggles it; a click elsewhere,
   // Esc, or moving to another screen or year closes it.
   const [panel, setPanel] = useState<"notifications" | "profile" | null>(null);
@@ -72,12 +76,6 @@ export default function Layout({
     };
   }, [panel]);
   const drawerOpen = panel === "notifications";
-  // The drawer stays mounted so it can slide out with its content; the list mounts on the first open and reloads on
-  // each later open (and after a ledger write)
-  const [opens, setOpens] = useState(0);
-  useEffect(() => {
-    if (drawerOpen) setOpens((n) => n + 1);
-  }, [drawerOpen]);
   const selectCls = "mt-1 w-full rounded border border-slate-300 px-2 py-1 text-sm";
 
   return (
@@ -115,19 +113,19 @@ export default function Layout({
               읽기 전용 · {READ_ONLY_LABELS[readOnlyReason]}
             </span>
           )}
-          {/* Today the work waiting for me; the notification list of step 4 joins the same drawer */}
+          {/* The approvals waiting for me and the withdrawals that need evidence; both are listed in the drawer */}
           <button
             ref={bell}
             type="button"
-            aria-label={pending > 0 ? `알림 ${pending}건` : "알림"}
+            aria-label={alerts > 0 ? `알림 ${alerts}건` : "알림"}
             aria-expanded={drawerOpen}
             aria-controls="notifications"
             onClick={() => toggle("notifications")}
             className={`relative shrink-0 rounded-md p-2 text-slate-600 hover:bg-slate-100 ${drawerOpen ? "bg-slate-100" : ""}`}
           >
             <Bell className="h-5 w-5" aria-hidden />
-            {pending > 0 && (
-              <span className="absolute -right-0.5 -top-0.5 rounded-full bg-red-600 px-1.5 text-xs text-white">{pending}</span>
+            {alerts > 0 && (
+              <span className="absolute -right-0.5 -top-0.5 rounded-full bg-red-600 px-1.5 text-xs text-white">{alerts}</span>
             )}
           </button>
           <div ref={profile} className="relative shrink-0">
@@ -259,7 +257,26 @@ export default function Layout({
           drawerOpen ? "translate-x-0 shadow-lg" : "pointer-events-none translate-x-full"
         }`}
       >
-        {opens > 0 && <InboxPage key={`${opens}:${writes}`} ctx={ctx} />}
+        {alerts === 0 ? (
+          <p className="text-sm text-slate-500">확인할 알림이 없습니다.</p>
+        ) : (
+          <ul className="divide-y divide-slate-100 rounded-lg border border-slate-200 text-sm">
+            {pending > 0 && (
+              <li>
+                <Link to="/inbox" className="block px-3 py-2 hover:bg-slate-50">
+                  승인 요청 대기 {pending}건 (거래 {waiting.transactions}건 · 변경 요청 {waiting.requests}건)
+                </Link>
+              </li>
+            )}
+            {evidence > 0 && (
+              <li>
+                <Link to="/ledger/bank" className="block px-3 py-2 hover:bg-slate-50">
+                  증빙 필요 {evidence}건
+                </Link>
+              </li>
+            )}
+          </ul>
+        )}
       </aside>
       <Toast />
     </div>

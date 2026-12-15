@@ -2,12 +2,14 @@ import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { countEvidenceNeeded } from "../../lib/db/bank";
 import { listCategories, listLedgerEntries, loadFeeData, myInbox, myRequestInbox } from "../../lib/db/ledger";
 import type { Category, ChangeRequest, Transaction } from "../../types/ledger";
 import { makeCtx } from "../../test/orgFixtures";
 import DashboardPage from "../DashboardPage";
 
 vi.mock("../../lib/db/ledger");
+vi.mock("../../lib/db/bank");
 
 const tx = (id: number, kind: Transaction["kind"], amount: number, more: Partial<Transaction> = {}) =>
   ({ id, kind, amount, occurred_on: "2026-03-01", category_id: null, summary: "", ...more }) as Transaction;
@@ -23,6 +25,7 @@ beforeEach(() => {
   vi.mocked(listLedgerEntries).mockReset().mockResolvedValue([]);
   vi.mocked(myInbox).mockReset().mockResolvedValue([]);
   vi.mocked(myRequestInbox).mockReset().mockResolvedValue([]);
+  vi.mocked(countEvidenceNeeded).mockReset().mockResolvedValue(0);
   vi.mocked(listCategories).mockReset().mockResolvedValue([
     { id: 1, name: "학생회비" } as Category,
     { id: 2, name: "식비" } as Category,
@@ -30,21 +33,21 @@ beforeEach(() => {
 });
 
 describe("DashboardPage", () => {
-  it("잔액 카드와 승인함 대기 건수 링크를 보여준다", async () => {
+  it("잔액 카드와 승인 요청 대기 건수 링크를 보여준다", async () => {
     vi.mocked(listLedgerEntries).mockResolvedValue([tx(1, "carryover", 1000), tx(2, "income", 500), tx(3, "expense", 200)]);
     vi.mocked(myInbox).mockResolvedValue([tx(4, "expense", 1), tx(5, "expense", 1)]);
     renderDash();
     expect(await screen.findByText("1,300원")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "승인함 대기 2건" })).toHaveAttribute("href", "/inbox");
+    expect(screen.getByRole("link", { name: "승인 요청 대기 2건" })).toHaveAttribute("href", "/inbox");
     expect(listLedgerEntries).toHaveBeenCalledWith(2);
     expect(myInbox).toHaveBeenCalledWith(2);
   });
 
-  it("승인함 건수는 거래와 변경 요청의 합이다", async () => {
+  it("승인 요청 건수는 거래와 변경 요청의 합이다", async () => {
     vi.mocked(myInbox).mockResolvedValue([tx(4, "expense", 1)]);
     vi.mocked(myRequestInbox).mockResolvedValue([{ id: 1 } as ChangeRequest, { id: 2 } as ChangeRequest]);
     renderDash();
-    expect(await screen.findByRole("link", { name: "승인함 대기 3건" })).toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: "승인 요청 대기 3건" })).toBeInTheDocument();
   });
 
   it("장부 조회가 실패해도 기존 내용은 유지하고 안내만 보여준다", async () => {
@@ -52,7 +55,7 @@ describe("DashboardPage", () => {
     renderDash();
     expect(await screen.findByRole("alert")).toHaveTextContent("장부 정보를 불러오지 못했습니다.");
     expect(screen.getByText("컴퓨터학과")).toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: /승인함/ })).toBeNull();
+    expect(screen.queryByRole("link", { name: /승인 요청/ })).toBeNull();
   });
 
   it("조직·연도·기간·상태를 보여주고 내 역할은 톱 바로 옮겨 여기엔 없다", () => {
@@ -121,36 +124,52 @@ describe("DashboardPage", () => {
     expect(screen.getByRole("table", { name: "월별 수입·지출 요약" })).toBeInTheDocument();
   });
 
-  it("명단을 읽을 수 있으면 학생회비 요약 카드를 보여주고, 아니면 명단을 부르지도 않는다", async () => {
-    const student = { id: 1, org_id: 1, student_no: "2026000001", name: "김가나", status: "enrolled" as const, cohort: 2026, created_at: "", updated_at: "" };
+  it("명단을 읽을 수 있으면 학생 명단 특이사항을 인원수로만 보여주고(금액 카드 없음), 아니면 명단을 부르지도 않는다", async () => {
+    const student = (id: number, status: "enrolled" | "unknown" = "enrolled") => ({
+      id, org_id: 1, student_no: `202600000${id}`, name: `학생${id}`, status, cohort: 2026, created_at: "", updated_at: "",
+    });
     vi.mocked(loadFeeData).mockResolvedValue({
-      students: [student],
+      students: [student(1), student(2), student(3, "unknown")],
       fees: [{ id: 1, org_id: 1, cohort: 2026, amount: 300000, created_at: "", updated_at: "" }],
-      payments: [],
+      payments: [{ id: 1, org_id: 1, student_id: 2, source: "legacy", transaction_id: null, amount: 100000, basis: "excel", request_id: 1, created_at: "" }],
       entries: [],
     });
     renderDash();
-    const card = await screen.findByRole("region", { name: "학생회비" });
-    expect(within(card).getByText("받아야 할 금액").nextSibling).toHaveTextContent("300,000원");
-    expect(within(card).getByText("미수금").nextSibling).toHaveTextContent("300,000원");
+    const link = await screen.findByRole("link", { name: /학생 명단 특이사항/ });
+    expect(link).toHaveTextContent("미납 1명 · 금액 불일치 1명 · 상태 확인 필요 1명");
+    expect(link).toHaveAttribute("href", "/students");
+    expect(screen.queryByText("받아야 할 금액")).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "학생회비" })).not.toBeInTheDocument();
     cleanup();
     vi.mocked(loadFeeData).mockClear();
     renderDash(makeCtx({ canReadRoster: false }));
-    await screen.findByText("승인함 대기 0건");
-    expect(screen.queryByRole("region", { name: "학생회비" })).not.toBeInTheDocument();
+    await screen.findByText("승인 요청 대기 0건");
+    expect(screen.queryByRole("link", { name: /학생 명단 특이사항/ })).not.toBeInTheDocument();
     expect(loadFeeData).not.toHaveBeenCalled();
   });
 
-  it("명단이 비어 있어도 승인된 미연결 학생회비 입금과 학생·회비 링크를 보여준다", async () => {
-    vi.mocked(loadFeeData).mockResolvedValue({
-      students: [],
-      fees: [],
-      payments: [],
-      entries: [tx(10, "income", 200000)],
-    });
+  it("명단 조회가 실패하면 그 줄만 오류를 보이고 나머지는 그대로다", async () => {
+    vi.mocked(loadFeeData).mockRejectedValue(new Error("x"));
     renderDash();
-    const card = await screen.findByRole("region", { name: "학생회비" });
-    expect(within(card).getByText("미연결 입금").nextSibling).toHaveTextContent("200,000원");
-    expect(within(card).getByRole("link", { name: "학생·회비 보기" })).toHaveAttribute("href", "/students");
+    expect(await screen.findByText("학생 명단 정보를 불러오지 못했습니다.")).toBeInTheDocument();
+    expect(await screen.findByRole("link", { name: "승인 요청 대기 0건" })).toBeInTheDocument();
+  });
+
+  it("증빙 필요 건수 링크는 은행 대조로 간다", async () => {
+    vi.mocked(countEvidenceNeeded).mockResolvedValue(3);
+    renderDash();
+    expect(await screen.findByRole("link", { name: "증빙 필요 3건" })).toHaveAttribute("href", "/ledger/bank");
+    expect(countEvidenceNeeded).toHaveBeenCalledWith(1, "2026-03-01", "2027-02-28");
+  });
+
+  it("명단을 읽을 수 없으면 증빙 필요를 조회하지 않고, 조회가 실패해도 나머지는 그대로다", async () => {
+    renderDash(makeCtx({ canReadRoster: false }));
+    expect(await screen.findByRole("link", { name: "승인 요청 대기 0건" })).toBeInTheDocument();
+    expect(countEvidenceNeeded).not.toHaveBeenCalled();
+    cleanup();
+    vi.mocked(countEvidenceNeeded).mockRejectedValue(new Error("x"));
+    renderDash();
+    expect(await screen.findByRole("link", { name: "승인 요청 대기 0건" })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /증빙 필요/ })).not.toBeInTheDocument();
   });
 });

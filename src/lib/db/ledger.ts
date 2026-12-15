@@ -51,7 +51,7 @@ export function ledgerErrorMessage(error: { message?: string } | null | undefine
 // page by page in a stable order until the exact count is reached; a short cap only means more pages.
 const PAGE = 1000;
 type Page = PromiseLike<{ data: unknown; error: unknown; count: number | null }>;
-async function fetchAll<T>(page: (from: number, to: number) => Page): Promise<T[]> {
+export async function fetchAll<T>(page: (from: number, to: number) => Page): Promise<T[]> {
   const rows: T[] = [];
   for (;;) {
     const r = await page(rows.length, rows.length + PAGE - 1);
@@ -70,7 +70,7 @@ async function rpc<T>(fn: string, args: Record<string, unknown>): Promise<T> {
 
 /** Fired on window after every successful write, so counts shown elsewhere (the inbox badge) refresh. */
 export const LEDGER_CHANGED = "campusflow:ledger-changed";
-async function write<T>(fn: string, args: Record<string, unknown>): Promise<T> {
+export async function write<T>(fn: string, args: Record<string, unknown>): Promise<T> {
   const data = await rpc<T>(fn, args);
   window.dispatchEvent(new Event(LEDGER_CHANGED));
   return data;

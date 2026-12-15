@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router";
 import BalanceSummary from "../components/BalanceSummary";
-import FeeSummaryView from "../components/FeeSummaryView";
-import { feeSummary, studentFees, type FeeSummary } from "../lib/fees";
+import { useEvidenceNeeded } from "../hooks/useEvidenceNeeded";
+import { useRosterData } from "../hooks/useRosterData";
+import { rosterAlerts } from "../lib/fees";
 import LedgerDetail, { type Metric } from "../components/LedgerDetail";
-import { listCategories, listLedgerEntries, loadFeeData, myInbox, myRequestInbox } from "../lib/db/ledger";
+import { listCategories, listLedgerEntries, myInbox, myRequestInbox } from "../lib/db/ledger";
 import { ledgerTotals } from "../lib/ledgerFormat";
 import type { Category, LedgerTotals, Transaction } from "../types/ledger";
 import { READ_ONLY_LABELS, type FiscalYearStatus, type OrgContextValue } from "../types/org";
@@ -23,29 +24,12 @@ export default function DashboardPage({ ctx }: { ctx: OrgContextValue }) {
   } | null>(null);
   const [ledgerError, setLedgerError] = useState(false);
   const [metric, setMetric] = useState<Metric | null>(null); // the card whose chart is open
-  const [fee, setFee] = useState<FeeSummary | null>(null);
-  const [feeError, setFeeError] = useState(false);
   const roster = ctx.canReadRoster;
-
-  // 학생회비 is organization-wide (a student pays once): only for whoever can read the roster, and apart from the
-  // ledger so a failure here leaves the balance cards alone
-  useEffect(() => {
-    if (orgId == null || !roster) return;
-    let stale = false;
-    setFee(null);
-    setFeeError(false);
-    loadFeeData(orgId).then(
-      (d) => {
-        if (stale) return;
-        const byStudent = studentFees(d.students, d.fees, d.payments, new Set(d.entries.map((e) => e.id)));
-        setFee(feeSummary(d.students, byStudent, d.entries, d.payments));
-      },
-      () => !stale && setFeeError(true),
-    );
-    return () => {
-      stale = true;
-    };
-  }, [orgId, roster]);
+  const evidence = useEvidenceNeeded(ctx); // 증빙 필요: withdrawals with no paired transaction
+  // The roster is organization-wide (a student pays once) and loads apart from the ledger, so a failure on either
+  // side leaves the other alone. Nothing is loaded without roster access.
+  const { data: rosterData, fees, error: rosterError } = useRosterData(ctx);
+  const alerts = rosterData ? rosterAlerts(rosterData.students, fees) : null;
 
   useEffect(() => {
     if (yearId == null || orgId == null) return;
@@ -87,22 +71,29 @@ export default function DashboardPage({ ctx }: { ctx: OrgContextValue }) {
             {metric && (
               <LedgerDetail metric={metric} entries={ledger.entries} categories={ledger.categories} totals={ledger.totals} year={year} />
             )}
-            <Link to="/inbox" className="inline-block text-sm font-medium text-slate-900 underline">
-              승인함 대기 {ledger.inbox}건
-            </Link>
           </div>
         )}
       </section>
-      {roster && feeError && <p role="alert" className="text-sm text-red-600">학생회비 정보를 불러오지 못했습니다.</p>}
-      {roster && fee && (
-        <section aria-label="학생회비" className="space-y-2">
-          <h3 className="font-medium text-slate-900">학생회비</h3>
-          <FeeSummaryView summary={fee} />
-          <Link to="/students" className="inline-block text-sm font-medium text-slate-900 underline">
-            학생·회비 보기
-          </Link>
-        </section>
-      )}
+      <section aria-label="처리할 일" className="space-y-1 text-sm">
+        {ledger && (
+          <p>
+            <Link to="/inbox" className="font-medium text-slate-900 underline">승인 요청 대기 {ledger.inbox}건</Link>
+          </p>
+        )}
+        {roster && evidence != null && (
+          <p>
+            <Link to="/ledger/bank" className="font-medium text-slate-900 underline">증빙 필요 {evidence}건</Link>
+          </p>
+        )}
+        {roster && rosterError && <p role="alert" className="text-red-600">학생 명단 정보를 불러오지 못했습니다.</p>}
+        {roster && alerts && (
+          <p>
+            <Link to="/students" className="font-medium text-slate-900 underline">
+              학생 명단 특이사항 · 미납 {alerts.unpaid}명 · 금액 불일치 {alerts.mismatch}명 · 상태 확인 필요 {alerts.unknown}명
+            </Link>
+          </p>
+        )}
+      </section>
     </div>
   );
 }
