@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, NavLink, Outlet, useLocation, useMatch } from "react-router";
 import { Bell, Menu, LogOut, User } from "lucide-react";
+import { countEvidenceNeeded } from "../lib/db/bank";
 import { LEDGER_CHANGED, myInbox, myRequestInbox } from "../lib/db/ledger";
 import { permissionLabel } from "../lib/ledgerFormat";
 import InboxPage from "../pages/InboxPage";
@@ -13,6 +14,7 @@ const NAV = [
   { to: "/ledger", label: "장부" },
   { to: "/inbox", label: "승인함" },
   { to: "/students", label: "학생·회비", roster: true }, // only officers of an open or pending year (can_read_roster)
+  { to: "/bank", label: "은행 대조", roster: true }, // bank rows are read by the same officers
   { to: "/officers", label: "임원" },
   { to: "/settings", label: "설정" },
 ];
@@ -49,6 +51,24 @@ export default function Layout({
       stale = true;
     };
   }, [yearId, pathname, writes]);
+  // 증빙 필요: the year's withdrawals no ledger transaction is paired with yet (a bank import or pairing changes it)
+  const [evidence, setEvidence] = useState(0);
+  const orgId = organization?.id;
+  const startsOn = year?.starts_on;
+  const endsOn = year?.ends_on;
+  const roster = ctx.canReadRoster;
+  useEffect(() => {
+    if (orgId == null || !startsOn || !endsOn || !roster) return setEvidence(0);
+    let stale = false;
+    countEvidenceNeeded(orgId, startsOn, endsOn).then(
+      (n) => !stale && setEvidence(n),
+      () => !stale && setEvidence(0),
+    );
+    return () => {
+      stale = true;
+    };
+  }, [orgId, startsOn, endsOn, roster, pathname, writes]);
+  const alerts = pending + evidence;
   // One top-bar panel at a time: the notification drawer or my profile. Its button toggles it; a click elsewhere,
   // Esc, or moving to another screen or year closes it.
   const [panel, setPanel] = useState<"notifications" | "profile" | null>(null);
@@ -115,19 +135,19 @@ export default function Layout({
               읽기 전용 · {READ_ONLY_LABELS[readOnlyReason]}
             </span>
           )}
-          {/* Today the work waiting for me; the notification list of step 4 joins the same drawer */}
+          {/* The approvals waiting for me and the withdrawals that need evidence; both are listed in the drawer */}
           <button
             ref={bell}
             type="button"
-            aria-label={pending > 0 ? `알림 ${pending}건` : "알림"}
+            aria-label={alerts > 0 ? `알림 ${alerts}건` : "알림"}
             aria-expanded={drawerOpen}
             aria-controls="notifications"
             onClick={() => toggle("notifications")}
             className={`relative shrink-0 rounded-md p-2 text-slate-600 hover:bg-slate-100 ${drawerOpen ? "bg-slate-100" : ""}`}
           >
             <Bell className="h-5 w-5" aria-hidden />
-            {pending > 0 && (
-              <span className="absolute -right-0.5 -top-0.5 rounded-full bg-red-600 px-1.5 text-xs text-white">{pending}</span>
+            {alerts > 0 && (
+              <span className="absolute -right-0.5 -top-0.5 rounded-full bg-red-600 px-1.5 text-xs text-white">{alerts}</span>
             )}
           </button>
           <div ref={profile} className="relative shrink-0">
@@ -235,6 +255,9 @@ export default function Layout({
                 {label}
                 {to === "/inbox" && pending > 0 && (
                   <span className="ml-2 rounded-full bg-red-600 px-1.5 text-xs text-white">{pending}</span>
+                )}
+                {to === "/bank" && evidence > 0 && (
+                  <span className="ml-2 rounded-full bg-red-600 px-1.5 text-xs text-white">{evidence}</span>
                 )}
               </NavLink>
             ))}

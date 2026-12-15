@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { Link, MemoryRouter, Route, Routes } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { countEvidenceNeeded } from "../../lib/db/bank";
 import { LEDGER_CHANGED, listCategories, listEvents, myInbox, myRequestInbox } from "../../lib/db/ledger";
 import { makeCtx, org, role } from "../../test/orgFixtures";
 import type { ChangeRequest, Transaction } from "../../types/ledger";
@@ -18,10 +19,12 @@ vi.mock("../UploadWorkbench", () => ({
 }));
 vi.mock("../ReceiptsListView", () => ({ default: () => <p>목록</p> }));
 vi.mock("../../lib/db/ledger");
+vi.mock("../../lib/db/bank");
 
 beforeEach(() => {
   vi.mocked(myInbox).mockReset().mockResolvedValue([]);
   vi.mocked(myRequestInbox).mockReset().mockResolvedValue([]);
+  vi.mocked(countEvidenceNeeded).mockReset().mockResolvedValue(0);
   vi.mocked(listCategories).mockResolvedValue([]);
   vi.mocked(listEvents).mockResolvedValue([]);
 });
@@ -64,16 +67,36 @@ describe("Layout", () => {
   it("메뉴를 순서대로 보여주고 /ledger/* 에서 장부가 활성이다", () => {
     renderLayout(makeCtx(), "/ledger/5");
     const links = within(screen.getByRole("navigation")).getAllByRole("link");
-    expect(links.map((a) => a.textContent)).toEqual(["대시보드", "장부", "승인함", "학생·회비", "임원", "설정"]);
-    expect(links.map((a) => a.getAttribute("href"))).toEqual(["/", "/ledger", "/inbox", "/students", "/officers", "/settings"]);
+    expect(links.map((a) => a.textContent)).toEqual(["대시보드", "장부", "승인함", "학생·회비", "은행 대조", "임원", "설정"]);
+    expect(links.map((a) => a.getAttribute("href"))).toEqual(["/", "/ledger", "/inbox", "/students", "/bank", "/officers", "/settings"]);
     expect(screen.getByRole("link", { name: "장부" })).toHaveAttribute("aria-current", "page");
     expect(screen.getByRole("link", { name: "대시보드" })).not.toHaveAttribute("aria-current");
   });
 
-  it("명단을 읽을 수 없는 지난 임원에게는 학생·회비 메뉴가 없다", () => {
+  it("명단을 읽을 수 없는 지난 임원에게는 학생·회비·은행 대조 메뉴가 없다", () => {
     renderLayout(makeCtx({ canReadRoster: false }));
     const links = within(screen.getByRole("navigation")).getAllByRole("link");
     expect(links.map((a) => a.textContent)).not.toContain("학생·회비");
+    expect(links.map((a) => a.textContent)).not.toContain("은행 대조");
+    expect(countEvidenceNeeded).not.toHaveBeenCalled();
+  });
+
+  it("증빙 필요 건수를 은행 대조 메뉴와 알림 종에 보여준다", async () => {
+    vi.mocked(myInbox).mockResolvedValue([{ id: 1 } as Transaction]);
+    vi.mocked(countEvidenceNeeded).mockResolvedValue(4);
+    renderLayout(makeCtx());
+    expect(await screen.findByRole("link", { name: "은행 대조4" })).toHaveAttribute("href", "/bank");
+    expect(screen.getByRole("link", { name: "승인함1" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "알림 5건" })).toBeInTheDocument();
+    expect(countEvidenceNeeded).toHaveBeenCalledWith(1, "2026-03-01", "2027-02-28");
+  });
+
+  it("증빙 필요 건수를 못 읽으면 배지 없이 둔다", async () => {
+    vi.mocked(countEvidenceNeeded).mockRejectedValue(new Error("x"));
+    renderLayout(makeCtx());
+    await waitFor(() => expect(countEvidenceNeeded).toHaveBeenCalled());
+    expect(screen.getByRole("link", { name: "은행 대조" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "알림" })).toBeInTheDocument();
   });
 
   it("승인함 메뉴에 거래와 변경 요청의 합을 배지로 보여준다", async () => {

@@ -1,0 +1,237 @@
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { notify } from "../../components/Toast";
+import { BankPdfError, parseKbPdf } from "../../lib/api";
+import { importBankRows, linkBankRow, listBankRows, NOT_CONTINUOUS, unlinkBankRow } from "../../lib/db/bank";
+import { listTransactions } from "../../lib/db/ledger";
+import { makeCtx } from "../../test/orgFixtures";
+import type { BankRow, ParsedBankRow } from "../../types/bank";
+import type { Transaction } from "../../types/ledger";
+import BankPage from "../BankPage";
+
+vi.mock("../../components/Toast", () => ({ notify: vi.fn(), default: () => null }));
+vi.mock("../../lib/db/bank");
+vi.mock("../../lib/db/ledger");
+vi.mock("../../lib/api", async (orig) => ({ ...(await orig<typeof import("../../lib/api")>()), parseKbPdf: vi.fn() }));
+
+const bank = (id: number, over: Partial<BankRow>): BankRow =>
+  ({ id, org_id: 1, occurred_at: "2026-06-16T01:03:00+00:00", seq: 0, type_label: "체크카드", counterparty: "편의점", remit_memo: "",
+    out_amount: 5500, in_amount: 0, balance: 1000000, transaction_id: null, imported_by: null, imported_at: "", ...over }) as BankRow;
+const tx = (id: number, over: Partial<Transaction>): Transaction =>
+  ({ id, kind: "expense", amount: 5500, summary: "간식", occurred_on: "2026-06-16", action: "record", status: "approved", ...over }) as Transaction;
+const parsed = (when: string, out: number, inn: number, balance: number): ParsedBankRow => ({
+  occurred_at: when, type_label: "전자금융", counterparty: "가나다", remit_memo: "", out_amount: out, in_amount: inn, balance,
+});
+
+const renderPage = (ctx = makeCtx()) =>
+  render(
+    <MemoryRouter>
+      <BankPage ctx={ctx} />
+    </MemoryRouter>,
+  );
+
+beforeEach(() => {
+  vi.mocked(notify).mockReset();
+  vi.mocked(listBankRows).mockReset().mockResolvedValue([]);
+  vi.mocked(listTransactions).mockReset().mockResolvedValue([]);
+  vi.mocked(linkBankRow).mockReset().mockResolvedValue();
+  vi.mocked(unlinkBankRow).mockReset().mockResolvedValue();
+  vi.mocked(importBankRows).mockReset().mockResolvedValue({ added: 2, skipped: 0 });
+  vi.mocked(parseKbPdf).mockReset();
+  vi.restoreAllMocks();
+});
+
+describe("대조", () => {
+  it("증빙 필요 건수와 짝 없는 출금만 먼저 보여 준다", async () => {
+    vi.mocked(listBankRows).mockResolvedValue([
+      bank(1, {}),
+      bank(2, { out_amount: 0, in_amount: 30000, counterparty: "가나다" }),
+      bank(3, { transaction_id: 9 }),
+    ]);
+    renderPage();
+    expect(await screen.findByText("증빙 필요 1건")).toBeInTheDocument();
+    expect(listBankRows).toHaveBeenCalledWith(1, "2026-03-01", "2027-02-28");
+    expect(listTransactions).toHaveBeenCalledWith(2);
+    const table = screen.getByRole("table");
+    expect(within(table).getByText("2026-06-16 10:03")).toBeInTheDocument(); // Korean time of the stored UTC time
+    expect(within(table).queryByText("가나다")).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "전체" }));
+    expect(within(screen.getByRole("table")).getByText("가나다")).toBeInTheDocument();
+  });
+
+  it("후보를 보여 주고 연결한 뒤 다시 읽는다", async () => {
+    vi.mocked(listBankRows).mockResolvedValue([bank(1, {})]);
+    vi.mocked(listTransactions).mockResolvedValue([tx(5, { summary: "간식" }), tx(6, { amount: 9000, summary: "다른 금액" })]);
+    renderPage();
+    await userEvent.click(await screen.findByRole("button", { name: "거래 찾기" }));
+    expect(screen.queryByText(/다른 금액/)).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "간식 연결" }));
+    expect(linkBankRow).toHaveBeenCalledWith(1, 5);
+    expect(notify).toHaveBeenCalledWith("거래와 연결했습니다.");
+    await waitFor(() => expect(listBankRows).toHaveBeenCalledTimes(2));
+  });
+
+  it("후보가 없으면 안내하고, 연결 실패는 그 자리에 보인다", async () => {
+    vi.mocked(listBankRows).mockResolvedValue([bank(1, {})]);
+    renderPage();
+    await userEvent.click(await screen.findByRole("button", { name: "거래 찾기" }));
+    expect(screen.getByText(/제출된 거래가 없습니다/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "거래 작성" })).toHaveAttribute("href", "/ledger/new");
+  });
+
+  it("연결 오류는 한국어로 보여 준다", async () => {
+    vi.mocked(listBankRows).mockResolvedValue([bank(1, {})]);
+    vi.mocked(listTransactions).mockResolvedValue([tx(5, {})]);
+    vi.mocked(linkBankRow).mockRejectedValue(new Error("이미 다른 은행 내역과 연결된 거래입니다"));
+    renderPage();
+    await userEvent.click(await screen.findByRole("button", { name: "거래 찾기" }));
+    await userEvent.click(screen.getByRole("button", { name: "간식 연결" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("이미 다른 은행 내역과 연결된 거래입니다");
+    expect(notify).not.toHaveBeenCalled();
+  });
+
+  it("연결된 행은 거래로 가는 링크와 해제 버튼이 있고, 해제는 확인을 거친다", async () => {
+    vi.mocked(listBankRows).mockResolvedValue([bank(1, { transaction_id: 5 })]);
+    vi.mocked(listTransactions).mockResolvedValue([tx(5, { summary: "간식" })]);
+    renderPage();
+    await userEvent.click(await screen.findByRole("button", { name: "연결됨" }));
+    expect(screen.getByRole("link", { name: "2026-06-16 간식" })).toHaveAttribute("href", "/ledger/5");
+    const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValueOnce(true);
+    await userEvent.click(screen.getByRole("button", { name: "연결 해제" }));
+    expect(unlinkBankRow).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "연결 해제" }));
+    expect(unlinkBankRow).toHaveBeenCalledWith(1);
+    expect(confirm).toHaveBeenCalledTimes(2);
+  });
+
+  it("읽기 전용 연도에서는 연결 버튼이 없다", async () => {
+    vi.mocked(listBankRows).mockResolvedValue([bank(1, {})]);
+    renderPage(makeCtx({ readOnlyReason: "closed" }));
+    expect(await screen.findByText("증빙 필요 1건")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "거래 찾기" })).not.toBeInTheDocument();
+  });
+
+  it("거래내역이 없으면 가져오기를 안내한다", async () => {
+    renderPage();
+    expect(await screen.findByText(/가져온 거래내역이 없습니다/)).toBeInTheDocument();
+  });
+
+  it("명단을 읽을 수 없으면 아무것도 조회하지 않는다", () => {
+    renderPage(makeCtx({ canReadRoster: false }));
+    expect(screen.getByText(/현재·차기 임원만/)).toBeInTheDocument();
+    expect(listBankRows).not.toHaveBeenCalled();
+  });
+});
+
+describe("가져오기", () => {
+  const pdf = new File(["x"], "거래내역.pdf", { type: "application/pdf" });
+  const openImport = async () => {
+    renderPage();
+    await userEvent.click(screen.getByRole("tab", { name: "가져오기" }));
+  };
+  const upload = (f = pdf) => userEvent.upload(screen.getByLabelText("거래내역 PDF"), f);
+
+  it("PDF를 읽어 미리보고, 가져오면 대조 탭으로 간다. 암호 칸은 비운다", async () => {
+    vi.mocked(parseKbPdf).mockResolvedValue([parsed("2026-06-16 10:00:00", 0, 300000, 1300000), parsed("2026-06-17 09:00:00", 5500, 0, 1294500)]);
+    await openImport();
+    await upload();
+    await userEvent.type(screen.getByLabelText("PDF 암호(있을 때만)"), "pw1234");
+    await userEvent.click(screen.getByRole("button", { name: "PDF 읽기" }));
+    expect(parseKbPdf).toHaveBeenCalledWith(pdf, "pw1234");
+    const preview = await screen.findByRole("region", { name: "가져오기 미리보기" });
+    expect(preview).toHaveTextContent("2026-06-16 ~ 2026-06-17");
+    expect(preview).toHaveTextContent("2건 (입금 1건 300,000원 · 출금 1건 5,500원)");
+    expect(preview).toHaveTextContent("1,000,000원 → 1,294,500원");
+    expect(screen.getByLabelText("PDF 암호(있을 때만)")).toHaveValue("");
+    await userEvent.click(screen.getByRole("button", { name: "2건 가져오기" }));
+    expect(importBankRows).toHaveBeenCalledWith(1, expect.arrayContaining([expect.objectContaining({ balance: 1300000 })]), false);
+    expect(notify).toHaveBeenCalledWith("2건을 가져왔습니다.");
+    expect(await screen.findByRole("tab", { name: "대조", selected: true })).toBeInTheDocument();
+  });
+
+  it("파일을 고른 뒤에도 입력 칸은 그대로이고, 취소하면 비워진다", async () => {
+    vi.mocked(parseKbPdf).mockResolvedValue([parsed("2026-06-16 10:00:00", 0, 300000, 1300000)]);
+    await openImport();
+    const field = screen.getByLabelText<HTMLInputElement>("거래내역 PDF");
+    await upload();
+    expect(screen.getByLabelText("거래내역 PDF")).toBe(field);
+    expect(field.files?.[0]).toBe(pdf);
+    await userEvent.click(screen.getByRole("button", { name: "PDF 읽기" }));
+    await userEvent.click(await screen.findByRole("button", { name: "취소" }));
+    expect(screen.getByLabelText<HTMLInputElement>("거래내역 PDF").files).toHaveLength(0);
+    expect(screen.queryByRole("region", { name: "가져오기 미리보기" })).not.toBeInTheDocument();
+  });
+
+  it("건너뛴 건수를 알린다", async () => {
+    vi.mocked(parseKbPdf).mockResolvedValue([parsed("2026-06-16 10:00:00", 0, 300000, 1300000)]);
+    vi.mocked(importBankRows).mockResolvedValue({ added: 1, skipped: 4 });
+    await openImport();
+    await upload();
+    await userEvent.click(screen.getByRole("button", { name: "PDF 읽기" }));
+    await userEvent.click(await screen.findByRole("button", { name: "1건 가져오기" }));
+    expect(notify).toHaveBeenCalledWith("1건을 가져왔습니다 (이미 있는 4건은 건너뜀).");
+  });
+
+  it("파서가 거부하면 이유를 보이고 미리보기는 없다", async () => {
+    vi.mocked(parseKbPdf).mockRejectedValue(new BankPdfError("password_wrong", null));
+    await openImport();
+    await upload();
+    await userEvent.click(screen.getByRole("button", { name: "PDF 읽기" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("암호가 맞지 않습니다");
+    expect(screen.queryByRole("region", { name: "가져오기 미리보기" })).not.toBeInTheDocument();
+  });
+
+  it("이어지지 않는 파일은 확인을 받고 다시 보낸다", async () => {
+    vi.mocked(parseKbPdf).mockResolvedValue([parsed("2026-06-16 10:00:00", 0, 300000, 1300000)]);
+    vi.mocked(importBankRows).mockRejectedValueOnce(new Error(`가져온 내역이 ${NOT_CONTINUOUS}(빠진 기간이 있을 수 있습니다)`));
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+    await openImport();
+    await upload();
+    await userEvent.click(screen.getByRole("button", { name: "PDF 읽기" }));
+    await userEvent.click(await screen.findByRole("button", { name: "1건 가져오기" }));
+    await waitFor(() => expect(importBankRows).toHaveBeenCalledTimes(2));
+    expect(vi.mocked(importBankRows).mock.calls.map((c) => c[2])).toEqual([false, true]);
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining("빠진 기간"));
+  });
+
+  it("확인을 거절하면 다시 보내지 않고 미리보기를 그대로 둔다", async () => {
+    vi.mocked(parseKbPdf).mockResolvedValue([parsed("2026-06-16 10:00:00", 0, 300000, 1300000)]);
+    vi.mocked(importBankRows).mockRejectedValue(new Error(`가져온 내역이 ${NOT_CONTINUOUS}(빠진 기간이 있을 수 있습니다)`));
+    vi.spyOn(window, "confirm").mockReturnValue(false);
+    await openImport();
+    await upload();
+    await userEvent.click(screen.getByRole("button", { name: "PDF 읽기" }));
+    await userEvent.click(await screen.findByRole("button", { name: "1건 가져오기" }));
+    expect(importBankRows).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("region", { name: "가져오기 미리보기" })).toBeInTheDocument();
+    expect(notify).not.toHaveBeenCalled();
+  });
+
+  it("다른 가져오기 오류는 그대로 보여 준다", async () => {
+    vi.mocked(parseKbPdf).mockResolvedValue([parsed("2026-06-16 10:00:00", 0, 300000, 1300000)]);
+    vi.mocked(importBankRows).mockRejectedValue(new Error("3번째 줄의 거래일시가 올바르지 않습니다"));
+    const confirm = vi.spyOn(window, "confirm");
+    await openImport();
+    await upload();
+    await userEvent.click(screen.getByRole("button", { name: "PDF 읽기" }));
+    await userEvent.click(await screen.findByRole("button", { name: "1건 가져오기" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("3번째 줄의 거래일시가 올바르지 않습니다");
+    expect(confirm).not.toHaveBeenCalled();
+  });
+
+  it("PDF가 아닌 파일은 읽지 않는다", async () => {
+    await openImport();
+    await userEvent.setup({ applyAccept: false }).upload(screen.getByLabelText("거래내역 PDF"), new File(["x"], "a.png", { type: "image/png" }));
+    expect(screen.getByRole("alert")).toHaveTextContent("PDF 파일만");
+    expect(screen.getByRole("button", { name: "PDF 읽기" })).toBeDisabled();
+  });
+
+  it("읽기 전용 연도에서는 가져오기 화면이 없다", async () => {
+    renderPage(makeCtx({ readOnlyReason: "closed" }));
+    await userEvent.click(screen.getByRole("tab", { name: "가져오기" }));
+    expect(screen.getByText(/열린 연도의 임원만/)).toBeInTheDocument();
+    expect(screen.queryByLabelText("거래내역 PDF")).not.toBeInTheDocument();
+  });
+});

@@ -1,3 +1,4 @@
+import type { ParsedBankRow } from "../types/bank";
 import type {
   BatchFileOutcome,
   ConfirmReceiptRequest,
@@ -7,6 +8,7 @@ import type {
   ReceiptSummaryOut,
   SaveResultOut,
 } from "../types/receipt";
+import { bankPdfMessage } from "./bank";
 import { supabase } from "./supabase";
 
 export const MAX_FILE_BYTES = 10 * 1024 * 1024;
@@ -43,6 +45,7 @@ const hasKorean = (s: string) => /[가-힣]/.test(s);
 function detailText(body: unknown): string {
   const d = (body as { detail?: unknown } | null)?.detail;
   if (typeof d === "string") return d;
+  if (d && typeof d === "object" && !Array.isArray(d)) return JSON.stringify(d); // the bank parser's {code, line}
   if (Array.isArray(d)) {
     return d.map((e) => (typeof e === "string" ? e : ((e as { msg?: string })?.msg ?? ""))).filter(Boolean).join("; ");
   }
@@ -198,3 +201,37 @@ export async function exportExcel(ids: number[]): Promise<void> {
   a.remove();
   URL.revokeObjectURL(url);
 }
+
+/** The bank parser refused the file: a code (see bankPdfMessage) and the row it stopped at, if any. */
+export class BankPdfError extends ApiError {
+  code: string;
+  line: number | null;
+  constructor(code: string, line: number | null) {
+    super(400, bankPdfMessage(code, line), code);
+    this.name = "BankPdfError";
+    this.code = code;
+    this.line = line;
+  }
+}
+
+/** Rows of a KB 거래내역 PDF, oldest first. The password travels in the request body and is not kept. */
+export async function parseKbPdf(file: File, password: string): Promise<ParsedBankRow[]> {
+  const form = new FormData();
+  form.append("file", file);
+  if (password) form.append("password", password);
+  try {
+    return (await json<{ rows: ParsedBankRow[] }>("/api/v1/bank/parse-kb-pdf", { method: "POST", body: form })).rows;
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 400) {
+      let d: { code?: unknown; line?: unknown } = {};
+      try {
+        d = JSON.parse(e.detail) as typeof d;
+      } catch {
+        /* not the parser's detail: falls through to the generic message */
+      }
+      throw new BankPdfError(typeof d.code === "string" ? d.code : "unreadable", typeof d.line === "number" ? d.line : null);
+    }
+    throw e;
+  }
+}
+

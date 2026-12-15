@@ -2,12 +2,14 @@ import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { countEvidenceNeeded } from "../../lib/db/bank";
 import { listCategories, listLedgerEntries, loadFeeData, myInbox, myRequestInbox } from "../../lib/db/ledger";
 import type { Category, ChangeRequest, Transaction } from "../../types/ledger";
 import { makeCtx } from "../../test/orgFixtures";
 import DashboardPage from "../DashboardPage";
 
 vi.mock("../../lib/db/ledger");
+vi.mock("../../lib/db/bank");
 
 const tx = (id: number, kind: Transaction["kind"], amount: number, more: Partial<Transaction> = {}) =>
   ({ id, kind, amount, occurred_on: "2026-03-01", category_id: null, summary: "", ...more }) as Transaction;
@@ -23,6 +25,7 @@ beforeEach(() => {
   vi.mocked(listLedgerEntries).mockReset().mockResolvedValue([]);
   vi.mocked(myInbox).mockReset().mockResolvedValue([]);
   vi.mocked(myRequestInbox).mockReset().mockResolvedValue([]);
+  vi.mocked(countEvidenceNeeded).mockReset().mockResolvedValue(0);
   vi.mocked(listCategories).mockReset().mockResolvedValue([
     { id: 1, name: "학생회비" } as Category,
     { id: 2, name: "식비" } as Category,
@@ -152,5 +155,23 @@ describe("DashboardPage", () => {
     const card = await screen.findByRole("region", { name: "학생회비" });
     expect(within(card).getByText("미연결 입금").nextSibling).toHaveTextContent("200,000원");
     expect(within(card).getByRole("link", { name: "학생·회비 보기" })).toHaveAttribute("href", "/students");
+  });
+
+  it("증빙 필요 건수 링크는 은행 대조로 간다", async () => {
+    vi.mocked(countEvidenceNeeded).mockResolvedValue(3);
+    renderDash();
+    expect(await screen.findByRole("link", { name: "증빙 필요 3건" })).toHaveAttribute("href", "/bank");
+    expect(countEvidenceNeeded).toHaveBeenCalledWith(1, "2026-03-01", "2027-02-28");
+  });
+
+  it("명단을 읽을 수 없으면 증빙 필요를 조회하지 않고, 조회가 실패해도 나머지는 그대로다", async () => {
+    renderDash(makeCtx({ canReadRoster: false }));
+    expect(await screen.findByRole("link", { name: "승인함 대기 0건" })).toBeInTheDocument();
+    expect(countEvidenceNeeded).not.toHaveBeenCalled();
+    cleanup();
+    vi.mocked(countEvidenceNeeded).mockRejectedValue(new Error("x"));
+    renderDash();
+    expect(await screen.findByRole("link", { name: "승인함 대기 0건" })).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /증빙 필요/ })).not.toBeInTheDocument();
   });
 });

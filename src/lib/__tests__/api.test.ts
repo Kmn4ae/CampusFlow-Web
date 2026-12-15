@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ConfirmReceiptRequest } from "../../types/receipt";
 import {
   ApiError,
+  BankPdfError,
   batchReceipts,
   confirmReceipt,
   deleteReceipt,
@@ -9,6 +10,7 @@ import {
   fileError,
   listReceipts,
   ocrReceipt,
+  parseKbPdf,
 } from "../api";
 import { supabase } from "../supabase";
 
@@ -247,3 +249,37 @@ describe("exportExcel", () => {
     expect(HTMLAnchorElement.prototype.click).not.toHaveBeenCalled();
   });
 });
+
+describe("parseKbPdf", () => {
+  it("posts the file and the password in the body and returns the rows", async () => {
+    fetchMock.mockResolvedValue(jsonRes({ rows: [{ balance: 1 }] }));
+    await expect(parseKbPdf(pdf, "secret")).resolves.toEqual([{ balance: 1 }]);
+    const [url, init] = lastCall();
+    expect(url).toBe("/api/v1/bank/parse-kb-pdf");
+    const form = init.body as FormData;
+    expect([form.get("file"), form.get("password")]).toEqual([pdf, "secret"]);
+    expect(new Headers(init.headers).get("Authorization")).toBe("Bearer tok1");
+  });
+
+  it("sends no password field when there is none", async () => {
+    fetchMock.mockResolvedValue(jsonRes({ rows: [] }));
+    await parseKbPdf(pdf, "");
+    expect((lastCall()[1].body as FormData).has("password")).toBe(false);
+  });
+
+  it("the parser's refusal becomes a coded Korean error", async () => {
+    fetchMock.mockResolvedValue(jsonRes({ detail: { code: "chain", line: 3 } }, 400));
+    const e = await parseKbPdf(pdf, "").catch((x: unknown) => x);
+    expect(e).toBeInstanceOf(BankPdfError);
+    expect(e).toMatchObject({ status: 400, code: "chain", line: 3 });
+    expect((e as Error).message).toContain("위에서 3번째 거래");
+  });
+
+  it("a 400 that is not the parser's is an unreadable file; other statuses keep their message", async () => {
+    fetchMock.mockResolvedValueOnce(jsonRes({ detail: "boom" }, 400));
+    await expect(parseKbPdf(pdf, "")).rejects.toMatchObject({ code: "unreadable", line: null });
+    fetchMock.mockResolvedValueOnce(jsonRes({ detail: "x" }, 413));
+    await expect(parseKbPdf(pdf, "")).rejects.toMatchObject({ status: 413, message: "파일이 10MB를 초과합니다." });
+  });
+});
+

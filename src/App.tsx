@@ -13,6 +13,7 @@ import TransactionFormPage from "./pages/TransactionFormPage";
 import TransactionDetailPage from "./pages/TransactionDetailPage";
 import InboxPage from "./pages/InboxPage";
 import StudentsPage from "./pages/StudentsPage";
+import BankPage from "./pages/BankPage";
 
 function Spinner() {
   return (
@@ -51,6 +52,7 @@ function SignedIn({ userId, email, onSignOut }: { userId: string; email: string;
         <Route path="ledger/:id/edit" element={<TransactionFormPage ctx={ctx} />} />
         <Route path="inbox" element={<InboxPage ctx={ctx} />} />
         <Route path="students" element={<StudentsPage ctx={ctx} />} />
+        <Route path="bank" element={<BankPage ctx={ctx} />} />
         <Route path="officers" element={<OfficersPage ctx={ctx} />} />
         <Route path="settings" element={<SettingsPage ctx={ctx} />} />
         {/* Layout keeps the receipts screen mounted so its upload queue survives navigation */}

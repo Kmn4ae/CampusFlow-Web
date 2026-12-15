@@ -4,6 +4,7 @@ import BalanceSummary from "../components/BalanceSummary";
 import FeeSummaryView from "../components/FeeSummaryView";
 import { feeSummary, studentFees, type FeeSummary } from "../lib/fees";
 import LedgerDetail, { type Metric } from "../components/LedgerDetail";
+import { countEvidenceNeeded } from "../lib/db/bank";
 import { listCategories, listLedgerEntries, loadFeeData, myInbox, myRequestInbox } from "../lib/db/ledger";
 import { ledgerTotals } from "../lib/ledgerFormat";
 import type { Category, LedgerTotals, Transaction } from "../types/ledger";
@@ -26,6 +27,23 @@ export default function DashboardPage({ ctx }: { ctx: OrgContextValue }) {
   const [fee, setFee] = useState<FeeSummary | null>(null);
   const [feeError, setFeeError] = useState(false);
   const roster = ctx.canReadRoster;
+  const [evidence, setEvidence] = useState<number | null>(null); // 증빙 필요: withdrawals with no paired transaction
+  const startsOn = year?.starts_on;
+  const endsOn = year?.ends_on;
+
+  // Bank rows are read by the roster readers; a failure here leaves everything else alone
+  useEffect(() => {
+    setEvidence(null);
+    if (orgId == null || !startsOn || !endsOn || !roster) return;
+    let stale = false;
+    countEvidenceNeeded(orgId, startsOn, endsOn).then(
+      (n) => !stale && setEvidence(n),
+      () => undefined,
+    );
+    return () => {
+      stale = true;
+    };
+  }, [orgId, startsOn, endsOn, roster]);
 
   // 학생회비 is organization-wide (a student pays once): only for whoever can read the roster, and apart from the
   // ledger so a failure here leaves the balance cards alone
@@ -90,6 +108,11 @@ export default function DashboardPage({ ctx }: { ctx: OrgContextValue }) {
             <Link to="/inbox" className="inline-block text-sm font-medium text-slate-900 underline">
               승인함 대기 {ledger.inbox}건
             </Link>
+            {evidence != null && (
+              <Link to="/bank" className="ml-4 inline-block text-sm font-medium text-slate-900 underline">
+                증빙 필요 {evidence}건
+              </Link>
+            )}
           </div>
         )}
       </section>
