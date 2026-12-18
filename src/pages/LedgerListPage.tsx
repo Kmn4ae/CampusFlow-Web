@@ -65,6 +65,9 @@ export default function LedgerListPage({ ctx }: { ctx: OrgContextValue }) {
       <div className="flex flex-wrap items-center justify-between gap-2">
         <h2 className="text-xl font-semibold text-slate-900">장부</h2>
         <div className="flex flex-wrap items-center gap-2">
+          <Link to="/ledger/events" className="rounded border border-slate-300 px-3 py-1.5 text-sm text-slate-900 hover:bg-slate-50">
+            행사
+          </Link>
           {/* Bank rows and the roster's fees are read by the same officers (can_read_roster) */}
           {ctx.canReadRoster && (
             <Link to="/ledger/bank" className="rounded border border-slate-300 px-3 py-1.5 text-sm text-slate-900 hover:bg-slate-50">

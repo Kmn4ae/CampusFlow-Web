@@ -3,6 +3,8 @@ import type {
   AuditLogEntry,
   ChangeRequest,
   ChangeRequestStatus,
+  EventFeeKind,
+  ParticipantKind,
   RequestAction,
   FieldChange,
   LedgerTotals,
@@ -160,6 +162,16 @@ export function auditChanges(
   return changes;
 }
 
+/** The four fee standards of an event; students are told apart by whether they have paid the 학생회비. */
+export const EVENT_FEE_KIND_LABELS: Record<EventFeeKind, string> = {
+  student_paid: "학생(학생회비 납부)",
+  student_unpaid: "학생(학생회비 미납)",
+  faculty: "교수",
+  external: "외부",
+};
+
+export const PARTICIPANT_KIND_LABELS: Record<ParticipantKind, string> = { student: "학생", faculty: "교수", external: "외부" };
+
 export const REQUEST_STATUS_LABELS: Record<ChangeRequestStatus, string> = {
   confirming: "확인 대기",
   approving: "승인 대기",
@@ -213,6 +225,13 @@ export function describeRequest(
       const rows = Array.isArray(p.rows) ? (p.rows as { amount?: unknown }[]) : [];
       const sum = rows.reduce((a, r) => a + Number(r.amount ?? 0), 0);
       return `과거 납부: ${rows.length}명 · 합계 ${formatWon(sum)}`;
+    }
+    case "event_fee": {
+      const event = eventNames.get(Number(p.event_id)) ?? `#${p.event_id}`;
+      const amount = Number(p.amount);
+      return `행사 참가비 기준: ${event} · ${EVENT_FEE_KIND_LABELS[p.kind as EventFeeKind] ?? String(p.kind)} · ${
+        amount === 0 ? "면제(0원)" : formatWon(amount)
+      }`;
     }
   }
 }

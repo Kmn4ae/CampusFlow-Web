@@ -129,6 +129,8 @@ describe("describeRequest", () => {
       { rows: [{ student_id: 1, amount: 300000, basis: "excel" }, { student_id: 2, amount: -50000, basis: "none" }] },
       "과거 납부: 2명 · 합계 250,000원",
     ],
+    ["event_fee", { event_id: 5, kind: "student_unpaid", amount: 15000 }, "행사 참가비 기준: MT · 학생(학생회비 미납) · 15,000원"],
+    ["event_fee", { event_id: 5, kind: "faculty", amount: 0 }, "행사 참가비 기준: MT · 교수 · 면제(0원)"],
   ] as const)("%s", (kind, payload, text) => {
     expect(describeRequest({ kind, payload }, cats, evs, new Map([[9, "김가나(2024000009)"]]))).toBe(text);
   });

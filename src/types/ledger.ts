@@ -1,5 +1,5 @@
 // 1:1 with CampusFlow-Engine supabase/migrations/20261212_ledger_approval.sql, 20261213_change_requests.sql
-// 20261215_evidence.sql and 20261216_students_fees.sql.
+// 20261215_evidence.sql, 20261216_students_fees.sql and 20261218_event_fees.sql.
 // snake_case = DB columns.
 // timestamptz columns stay the raw strings PostgREST returns: sign/reject must send updated_at back unchanged.
 
@@ -36,6 +36,7 @@ export interface Category {
   hidden: boolean;
   created_at: string;
   student_fee: boolean; // the one income category '학생회비' whose rows may be linked to students; it cannot be hidden
+  event_fee: boolean; // the one income category '행사 참가비' whose rows may be linked to event participants; it cannot be hidden
 }
 
 export interface Transaction {
@@ -101,7 +102,8 @@ export type ChangeRequestKind =
   // Student requests: the DB accepts exactly these keys (past officers of the year could read them before 3계단)
   | "cohort_fee" // payload { cohort: 2000..2100, amount: 1..100,000,000 }
   | "student_cohort" // payload { student_id, cohort }
-  | "legacy_payments"; // payload { rows: [{ student_id, amount (nonzero, ±1억), basis }] (1..5000), note?: string (≤200) }
+  | "legacy_payments" // payload { rows: [{ student_id, amount (nonzero, ±1억), basis }] (1..5000), note?: string (≤200) }
+  | "event_fee"; // payload { event_id, kind: EventFeeKind, amount: 0..100,000,000 } (0 = 면제), an event of the request's year
 
 export type ChangeRequestStatus = "confirming" | "approving" | "approved" | "rejected" | "cancelled";
 
@@ -251,4 +253,53 @@ export interface FieldChange {
   label: string;
   before: string; // '' on INSERT
   after: string;
+}
+
+// ---- 5-1 행사 참가비 (Engine 20261218_event_fees.sql) ----
+
+/** Fee standard kinds of an event. Students are split by whether they have paid the 학생회비 (decided here, not stored). */
+export type EventFeeKind = "student_paid" | "student_unpaid" | "faculty" | "external";
+/** Who a participant is; a student is picked from the roster, the others are known by name only. */
+export type ParticipantKind = "student" | "faculty" | "external";
+
+/** The fee of one participant kind at one event; 0 = waived, no row = no standard yet. Readable by every officer. */
+export interface EventFee {
+  id: number;
+  org_id: number;
+  fiscal_year_id: number;
+  event_id: number;
+  participant_kind: EventFeeKind;
+  amount: number;
+  created_at: string;
+  updated_at: string;
+}
+
+/** Roster readers only (can_read_roster). A student has student_id and no name; faculty and outsiders have a name. */
+export interface EventParticipant {
+  id: number;
+  org_id: number;
+  fiscal_year_id: number;
+  event_id: number;
+  kind: ParticipantKind;
+  student_id: number | null;
+  name: string | null;
+  created_at: string;
+}
+
+/** The part of a 행사 참가비 income row that pays for one participant; counts once that row is approved. */
+export interface EventPayment {
+  id: number;
+  org_id: number;
+  participant_id: number;
+  transaction_id: number;
+  amount: number; // 1..100,000,000; the sum over a transaction never exceeds its amount
+  created_at: string;
+}
+
+/** One entry of add_event_participants' p_rows. */
+export type ParticipantInput = { kind: "student"; student_id: number } | { kind: "faculty" | "external"; name: string };
+
+export interface EventLink {
+  participant_id: number;
+  amount: number;
 }

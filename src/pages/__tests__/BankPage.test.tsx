@@ -318,7 +318,7 @@ describe("입금 정리", () => {
   const deposit = (over: Partial<BankRow> = {}) => bank(1, { out_amount: 0, in_amount: 30000, counterparty: "홍길동 001", ...over });
 
   beforeEach(() => {
-    vi.mocked(listCategories).mockReset().mockResolvedValue([{ id: 3, student_fee: true } as Category]);
+    vi.mocked(listCategories).mockReset().mockResolvedValue([{ id: 3, student_fee: true, event_fee: false } as Category]);
     vi.mocked(loadFeeData).mockReset().mockResolvedValue(feeData());
     vi.mocked(saveDraft).mockReset().mockResolvedValue(77);
     vi.mocked(setPaymentLinks).mockReset().mockResolvedValue();

@@ -17,19 +17,22 @@ import {
   submitTransaction,
   uploadEvidence,
 } from "../lib/db/ledger";
+import { listEventLinks, loadEventData, setEventPayments, type EventData } from "../lib/db/events";
 import { ALLOWED_EXTENSIONS, fileError, ocrReceipt } from "../lib/api";
 import { KIND_LABELS, canWriteCarryover, counterpartyLabel, formatWon, parseAmount, priorYearForCorrection } from "../lib/ledgerFormat";
 import { notify } from "../components/Toast";
 import EvidenceView from "../components/EvidenceView";
 import PaymentLinksField, { checkLinks, type LinkDraft } from "../components/PaymentLinksField";
-import { checkPaymentAgainstCohort, studentFees, type StudentFee } from "../lib/fees";
+import EventPaymentsField from "../components/EventPaymentsField";
+import { checkPaymentAgainstCohort, studentFees } from "../lib/fees";
+import { checkEventLinks, checkEventPayment, eventPaid, participantViews, type EventLinkDraft } from "../lib/eventFees";
 import type {
   Category,
   DraftInput,
+  EventPayment,
   EvidenceInput,
   FeeData,
   LedgerEvent,
-  Student,
   StudentPayment,
   Transaction,
   TransactionDetail,
@@ -44,6 +47,8 @@ interface Loaded {
   like: Transaction | null; // "같은 항목·행사로 하나 더": its kind, category and event start the new row
   fee: FeeData | null; // roster and payments for 학생 연결; null for whoever cannot read the roster
   links: StudentPayment[]; // the edited row's links, or the corrected original's (a correction starts with them)
+  event: EventData | null; // participants and payments of the year's events; null for whoever cannot read the roster
+  eventLinks: EventPayment[]; // the same for the row's participant links
 }
 
 export default function TransactionFormPage({ ctx }: { ctx: OrgContextValue }) {
@@ -72,9 +77,11 @@ export default function TransactionFormPage({ ctx }: { ctx: OrgContextValue }) {
       roster ? loadFeeData(orgId) : null,
       // A failed load stops the form: saving would otherwise replace the row's links with an empty list
       roster && srcId != null ? listPaymentLinks(srcId) : [],
+      roster ? loadEventData(orgId, yearId, true) : null,
+      roster && srcId != null ? listEventLinks(srcId) : [],
     ]).then(
-      ([categories, events, src, like, fee, links]) =>
-        !stale && setData({ categories, events, src, like: like?.tx ?? null, fee, links }),
+      ([categories, events, src, like, fee, links, event, eventLinks]) =>
+        !stale && setData({ categories, events, src, like: like?.tx ?? null, fee, links, event, eventLinks }),
       () => !stale && setError("거래 정보를 불러오지 못했습니다."),
     );
     return () => {
@@ -131,6 +138,9 @@ function TransactionForm({ ctx, year, data, editing }: { ctx: OrgContextValue; y
   const [counterparty, setCounterparty] = useState(tx?.counterparty ?? "");
   const [memo, setMemo] = useState(tx?.memo ?? "");
   const [links, setLinks] = useState<LinkDraft[]>(data.links.map((l) => ({ student_id: l.student_id, amount: String(l.amount) })));
+  const [eventLinks, setEventLinks] = useState<EventLinkDraft[]>(
+    data.eventLinks.map((l) => ({ participant_id: l.participant_id, amount: String(l.amount) })),
+  );
   const fee = data.fee;
   // The approved row this one replaces: its links stop counting once this is approved, so they are not "already paid"
   const replacedId = editing ? (tx?.replaces_id ?? null) : (tx?.id ?? null);
@@ -139,6 +149,14 @@ function TransactionForm({ ctx, year, data, editing }: { ctx: OrgContextValue; y
     const payments = fee.payments.filter((p) => p.transaction_id == null || p.transaction_id !== replacedId);
     return studentFees(fee.students, fee.fees, payments, new Set(fee.entries.map((e) => e.id)));
   }, [fee, replacedId]);
+  const event = data.event;
+  // Each participant of the chosen event with the fee that applies to them (the original's own links do not count as paid)
+  const eventViews = useMemo(() => {
+    if (!event || !fee || eventId === "") return [];
+    const students = new Map(fee.students.map((s) => [s.id, s]));
+    const mine = event.participants.filter((p) => p.event_id === Number(eventId));
+    return participantViews(mine, students, fees, event.fees, eventPaid(event.payments, event.approvedIds, replacedId));
+  }, [event, fee, fees, eventId, replacedId]);
   const [savedId, setSavedId] = useState<number | null>(null); // a failed submit must not create a second draft on retry
   const [evidence, setEvidence] = useState<Evidence>(
     tx?.evidence_path ? { kind: "keep", path: tx.evidence_path, total: tx.evidence_total } : NO_EVIDENCE,
@@ -181,13 +199,43 @@ function TransactionForm({ ctx, year, data, editing }: { ctx: OrgContextValue; y
   // Only 학생회비 income rows take links; on any other row save_draft drops them, so nothing is sent
   const isFee = kind === "income" && data.categories.some((c) => String(c.id) === categoryId && c.student_fee);
   const linkError = isFee && fee ? checkLinks(links, amountResult.value).error : null;
-  // 학생회비 deposits come by bank transfer: no receipt, event or depositor; the summary names no student (the ledger
+  // Only 행사 참가비 income rows take participant links, like the 학생회비 ones
+  const isEventFee = kind === "income" && data.categories.some((c) => String(c.id) === categoryId && c.event_fee);
+  const eventLinkError = isEventFee && event ? checkEventLinks(eventLinks, amountResult.value).error : null;
+  const dialogRows: DialogRow[] = isEventFee
+    ? eventLinks.map((l) => {
+        const v = eventViews.find((x) => x.participant.id === l.participant_id);
+        const c = checkEventPayment(v?.due ?? null, v?.paid ?? 0, Number(l.amount));
+        const text = c.status === "no_fee" ? "기준 없음" : c.status === "short" ? `${formatWon(c.diff)} 부족` : `차액 ${formatWon(c.diff)}`; // a surplus is a plain difference: event fees are not refunded
+        return {
+          key: l.participant_id,
+          label: v?.label ?? `참가자 #${l.participant_id}`,
+          amount: Number(l.amount),
+          badge: c.status === "match" ? null : { tone: c.status === "short" ? "short" : "over", text },
+        };
+      })
+    : links.map((l) => {
+        const st = fee?.students.find((x) => x.id === l.student_id);
+        const c = checkPaymentAgainstCohort(fees.get(l.student_id), Number(l.amount));
+        return {
+          key: l.student_id,
+          label: st ? `${st.name} (${st.student_no})` : `학생 #${l.student_id}`,
+          amount: Number(l.amount),
+          badge: c.status === "match" ? null : { tone: c.status === "over" ? "over" : "short", text: c.status === "no_fee" ? "기준 없음" : `${formatWon(c.diff)} ${c.status === "over" ? "초과" : "부족"}` },
+        };
+      });
+  // 학생회비 and 참가비 deposits come by bank transfer: no receipt or depositor; the summary names no one (the ledger
   // is read beyond the roster's readers), and who paid is in the links
-  const feeSummaryText = `학생회비 납부${links.length > 0 ? ` (${links.length}명)` : ""}`;
+  const transfer = isFee || isEventFee;
+  const feeSummaryText = isEventFee
+    ? `행사 참가비${eventLinks.length > 0 ? ` (${eventLinks.length}명)` : ""}`
+    : `학생회비 납부${links.length > 0 ? ` (${links.length}명)` : ""}`;
   const valid =
     linkError == null &&
+    eventLinkError == null &&
     amountResult.value != null &&
-    (isFee || summary.trim() !== "") &&
+    (transfer || summary.trim() !== "") &&
+    (!isEventFee || eventId !== "") &&
     (carryover || (categoryId !== "" && actualDate >= range.starts_on && actualDate <= range.ends_on));
 
   async function pickFile(file: File | undefined) {
@@ -200,7 +248,7 @@ function TransactionForm({ ctx, year, data, editing }: { ctx: OrgContextValue; y
     }
     picked.current = file;
     setEvidence({ kind: "new", file, fingerprint: "", total: null });
-    if (isFee) {
+    if (transfer) {
       setFileNote(null); // a transfer capture: no OCR, so no receipt server needed
       setReading(false); // an earlier file's OCR may still be running: its finally no longer clears this
       return;
@@ -283,8 +331,8 @@ function TransactionForm({ ctx, year, data, editing }: { ctx: OrgContextValue; y
       category_id: carryover ? null : Number(categoryId),
       occurred_on: actualDate,
       amount: amountResult.value,
-      summary: isFee ? feeSummaryText : summary,
-      counterparty: isFee ? "" : counterparty,
+      summary: transfer ? feeSummaryText : summary,
+      counterparty: transfer ? "" : counterparty,
       memo,
       prior_year_correction: !carryover && correction,
       event_id: carryover || isFee || eventId === "" ? null : Number(eventId),
@@ -297,6 +345,9 @@ function TransactionForm({ ctx, year, data, editing }: { ctx: OrgContextValue; y
       setSavedId(newId);
       // Before the evidence: declining a duplicate stops there, and the links must already be saved
       if (isFee && fee) await setPaymentLinks(newId, links.map((l) => ({ student_id: l.student_id, amount: Number(l.amount) })));
+      if (isEventFee && event) {
+        await setEventPayments(newId, eventLinks.map((l) => ({ participant_id: l.participant_id, amount: Number(l.amount) })));
+      }
       if (!(await syncEvidence(newId, uid))) {
         // The draft is saved; the uploaded file stays for a retry, and nothing is submitted
         setError("임시저장은 했지만 증빙은 붙이지 않았습니다. 다른 파일을 고르거나 다시 저장해 중복 의심으로 붙일 수 있습니다.");
@@ -343,7 +394,7 @@ function TransactionForm({ ctx, year, data, editing }: { ctx: OrgContextValue; y
         </label>
         {!carryover && (
           <div className="space-y-1 text-sm">
-            {isFee ? (
+            {transfer ? (
               feeEvidenceOpen || evidence.kind !== "none" ? (
                 <label className="block">
                   거래 내역·증빙
@@ -417,11 +468,18 @@ function TransactionForm({ ctx, year, data, editing }: { ctx: OrgContextValue; y
         {isFee && fee && (
           <PaymentLinksField students={fee.students} fees={fees} links={links} txAmount={amountResult.value} disabled={busy} onChange={setLinks} />
         )}
-        {!carryover && !isFee && events.length > 0 && (eventOpen ? (
+        {!carryover && !isFee && (events.length > 0 || isEventFee || eventId !== "") && (eventOpen || isEventFee || eventId !== "" ? (
           <label className="block text-sm">
             행사
-            <select className={field} value={eventId} onChange={(e) => setEventId(e.target.value)}>
-              <option value="">선택 안 함</option>
+            <select
+              className={field}
+              value={eventId}
+              onChange={(e) => {
+                setEventId(e.target.value);
+                setEventLinks([]); // participants belong to one event, whatever the category is now
+              }}
+            >
+              <option value="">{isEventFee ? "선택" : "선택 안 함"}</option>
               {events.map((e) => (
                 <option key={e.id} value={e.id}>{e.name}</option>
               ))}
@@ -432,6 +490,12 @@ function TransactionForm({ ctx, year, data, editing }: { ctx: OrgContextValue; y
             + 행사 연결
           </button>
         ))}
+        {isEventFee && events.length === 0 && (
+          <p className="text-sm text-amber-700">이 연도에 행사가 없습니다. 설정의 항목·행사에서 행사를 추가해 주세요.</p>
+        )}
+        {isEventFee && event && eventId !== "" && (
+          <EventPaymentsField views={eventViews} links={eventLinks} txAmount={amountResult.value} disabled={busy} onChange={setEventLinks} />
+        )}
         {!carryover && prior && (
           <label className="flex items-center gap-2 text-sm">
             <input
@@ -451,7 +515,7 @@ function TransactionForm({ ctx, year, data, editing }: { ctx: OrgContextValue; y
           <input inputMode="numeric" className={field} value={amount} onChange={(e) => setAmount(e.target.value)} />
         </label>
         {amount !== "" && amountResult.error && <p role="alert" className="text-sm text-red-600">{amountResult.error}</p>}
-        {!isFee && (
+        {!transfer && (
           <>
             <label className="block text-sm">
               적요
@@ -476,7 +540,7 @@ function TransactionForm({ ctx, year, data, editing }: { ctx: OrgContextValue; y
             ref={submitButton}
             type="button"
             disabled={!valid || busy || reading}
-            onClick={() => (isFee ? setConfirming(true) : void save(true))}
+            onClick={() => (transfer ? setConfirming(true) : void save(true))}
             className="rounded bg-slate-900 px-3 py-1.5 text-sm text-white disabled:opacity-50"
           >
             저장 후 제출
@@ -484,12 +548,13 @@ function TransactionForm({ ctx, year, data, editing }: { ctx: OrgContextValue; y
         </div>
       </form>
       {confirming && amountResult.value != null && (
-        <FeeSubmitDialog
+        <SubmitDialog
+          title={isEventFee ? "행사 참가비 제출 확인" : "학생회비 제출 확인"}
+          listLabel={isEventFee ? "연결된 참가자" : "연결된 학생"}
+          emptyText={isEventFee ? "연결된 참가자가 없습니다." : "연결된 학생이 없습니다."}
           date={actualDate}
           amount={amountResult.value}
-          links={links}
-          students={fee?.students ?? []}
-          fees={fees}
+          rows={dialogRows}
           busy={busy}
           onCancel={() => setConfirming(false)}
           onConfirm={() => void save(true).finally(() => setConfirming(false))}
@@ -499,13 +564,22 @@ function TransactionForm({ ctx, year, data, editing }: { ctx: OrgContextValue; y
   );
 }
 
-/** 학생회비 제출 확인: the deposit and who it is linked to, before it goes to the approvers. */
-function FeeSubmitDialog(props: {
+/** One line of the submit dialog: who, how much, and a badge when the amount is off the standard. */
+interface DialogRow {
+  key: number;
+  label: string;
+  amount: number;
+  badge: { tone: "over" | "short"; text: string } | null;
+}
+
+/** 제출 확인 for 학생회비 and 행사 참가비: the deposit and who it is linked to, before it goes to the approvers. */
+function SubmitDialog(props: {
+  title: string;
+  listLabel: string;
+  emptyText: string;
   date: string;
   amount: number;
-  links: LinkDraft[];
-  students: Student[];
-  fees: Map<number, StudentFee>;
+  rows: DialogRow[];
   busy: boolean;
   onCancel(): void;
   onConfirm(): void;
@@ -518,44 +592,38 @@ function FeeSubmitDialog(props: {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [busy, onCancel]);
-  const byId = new Map(props.students.map((s) => [s.id, s]));
-  const linked = props.links.reduce((a, l) => a + Number(l.amount), 0);
+  const linked = props.rows.reduce((a, r) => a + r.amount, 0);
   const rest = props.amount - linked;
-  // Per student, so a +50,000 and a -50,000 that cancel out in the total still show
-  const checks = props.links.map((l) => checkPaymentAgainstCohort(props.fees.get(l.student_id), Number(l.amount)));
-  const off = checks.filter((c) => c.status !== "match").length;
+  // Per row, so a +50,000 and a -50,000 that cancel out in the total still show
+  const off = props.rows.filter((r) => r.badge).length;
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
       <div role="dialog" aria-modal="true" aria-labelledby="fee-submit-title" className="w-full max-w-md space-y-3 rounded-lg bg-white p-4 text-sm shadow-lg">
-        <h3 id="fee-submit-title" className="text-base font-semibold text-slate-900">학생회비 제출 확인</h3>
+        <h3 id="fee-submit-title" className="text-base font-semibold text-slate-900">{props.title}</h3>
         <p>
           {props.date} · {formatWon(props.amount)}
         </p>
-        {props.links.length > 0 ? (
-          <ul aria-label="연결된 학생" className="max-h-60 space-y-0.5 overflow-y-auto rounded border border-slate-200 p-2 text-slate-600">
-            {props.links.map((l, i) => {
-              const s = byId.get(l.student_id);
-              const c = checks[i];
-              return (
-                <li key={l.student_id} className="flex justify-between gap-2">
-                  <span>{s ? `${s.name} (${s.student_no})` : `학생 #${l.student_id}`}</span>
-                  <span>
-                    {formatWon(Number(l.amount))}
-                    {c.status !== "match" && (
-                      <span className={`ml-1 rounded px-1 text-xs ${c.status === "over" ? "bg-rose-50 text-rose-700" : "bg-amber-50 text-amber-700"}`}>
-                        {c.status === "no_fee" ? "기준 없음" : `${formatWon(c.diff)} ${c.status === "over" ? "초과" : "부족"}`}
-                      </span>
-                    )}
-                  </span>
-                </li>
-              );
-            })}
+        {props.rows.length > 0 ? (
+          <ul aria-label={props.listLabel} className="max-h-60 space-y-0.5 overflow-y-auto rounded border border-slate-200 p-2 text-slate-600">
+            {props.rows.map((r) => (
+              <li key={r.key} className="flex justify-between gap-2">
+                <span>{r.label}</span>
+                <span>
+                  {formatWon(r.amount)}
+                  {r.badge && (
+                    <span className={`ml-1 rounded px-1 text-xs ${r.badge.tone === "over" ? "bg-rose-50 text-rose-700" : "bg-amber-50 text-amber-700"}`}>
+                      {r.badge.text}
+                    </span>
+                  )}
+                </span>
+              </li>
+            ))}
           </ul>
         ) : (
-          <p className="text-slate-600">연결된 학생이 없습니다.</p>
+          <p className="text-slate-600">{props.emptyText}</p>
         )}
         {off > 0 && <p className="text-amber-700">기준과 다른 금액이 {off}명 있습니다.</p>}
-        {props.links.length > 0 && rest > 0 && <p className="text-amber-700">미연결 {formatWon(rest)}</p>}
+        {props.rows.length > 0 && rest > 0 && <p className="text-amber-700">미연결 {formatWon(rest)}</p>}
         <div className="flex justify-end gap-2">
           <button type="button" autoFocus disabled={busy} onClick={onCancel} className="rounded border border-slate-300 px-3 py-1.5 disabled:opacity-50">
             취소
