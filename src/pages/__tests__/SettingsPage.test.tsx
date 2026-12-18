@@ -15,7 +15,7 @@ vi.mock("../../components/Toast");
 
 const REQUESTED = "변경 요청을 등록했습니다. 승인되면 반영됩니다(승인 요청).";
 const cat = (id: number, kind: Category["kind"], name: string, hidden = false): Category => ({
-  id, org_id: 1, kind, name, sort_order: id, hidden, created_at: "", student_fee: false,
+  id, org_id: 1, kind, name, sort_order: id, hidden, created_at: "", student_fee: false, event_fee: false,
 });
 
 // Opens a settings tab by its name
@@ -249,7 +249,7 @@ describe("SettingsPage", () => {
   });
 
   it("학생회비 항목에는 숨기기 버튼이 없다(DB가 거부)", async () => {
-    vi.mocked(listCategories).mockResolvedValue([{ ...cat(1, "income", "학생회비"), student_fee: true }, cat(4, "income", "후원")]);
+    vi.mocked(listCategories).mockResolvedValue([{ ...cat(1, "income", "학생회비"), student_fee: true, event_fee: false }, cat(4, "income", "후원")]);
     renderPage(makeCtx(), "항목·행사");
     const list = await screen.findByRole("region", { name: "수입 항목" });
     expect(within(within(list).getByText("학생회비").closest("li")!).queryByRole("button", { name: "숨기기" })).not.toBeInTheDocument();

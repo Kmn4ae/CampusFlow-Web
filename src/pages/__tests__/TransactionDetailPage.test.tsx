@@ -6,12 +6,14 @@ import {
   cancelTransaction, clearDuplicate, listCategories, listEvents, listPaymentLinks, loadTransactionDetail, rejectTransaction, requestVoid,
   signTransaction, studentsByIds,
 } from "../../lib/db/ledger";
+import { listEventLinks, participantsByIds } from "../../lib/db/events";
 import { makeCtx, year } from "../../test/orgFixtures";
 import type { Transaction, TransactionAction, TransactionDetail } from "../../types/ledger";
 import { notify } from "../../components/Toast";
 import TransactionDetailPage from "../TransactionDetailPage";
 
 vi.mock("../../lib/db/ledger");
+vi.mock("../../lib/db/events");
 vi.mock("../../components/EvidenceView", () => ({ default: ({ path }: { path: string }) => <p>증빙 보기 {path}</p> }));
 vi.mock("../../components/Toast");
 
@@ -40,9 +42,11 @@ function renderPage(ctx = makeCtx()) {
 
 beforeEach(() => {
   vi.mocked(listPaymentLinks).mockResolvedValue([]);
+  vi.mocked(listEventLinks).mockResolvedValue([]);
+  vi.mocked(participantsByIds).mockResolvedValue([]);
   vi.mocked(studentsByIds).mockResolvedValue([]);
   vi.mocked(listCategories).mockResolvedValue([
-    { id: 2, org_id: 1, kind: "expense", name: "행사비", sort_order: 1, hidden: false, created_at: "", student_fee: false },
+    { id: 2, org_id: 1, kind: "expense", name: "행사비", sort_order: 1, hidden: false, created_at: "", student_fee: false, event_fee: false },
   ]);
   vi.mocked(listEvents).mockResolvedValue([{ id: 5, org_id: 1, fiscal_year_id: 2, name: "MT", hidden: false, created_at: "" }]);
   vi.mocked(rejectTransaction).mockResolvedValue();
@@ -210,7 +214,7 @@ describe("TransactionDetailPage", () => {
 
   it("학생회비 거래는 연결된 학생을 보여주고, 명단을 못 읽으면 연결을 부르지 않는다(0행을 '없음'으로 보이지 않게)", async () => {
     vi.mocked(listCategories).mockResolvedValue([
-      { id: 4, org_id: 1, kind: "income", name: "학생회비", sort_order: 1, hidden: false, created_at: "", student_fee: true },
+      { id: 4, org_id: 1, kind: "income", name: "학생회비", sort_order: 1, hidden: false, created_at: "", student_fee: true, event_fee: false },
     ]);
     vi.mocked(loadTransactionDetail).mockResolvedValue(detail([], { tx: { ...tx, kind: "income", category_id: 4, amount: 500000 } }));
     vi.mocked(listPaymentLinks).mockResolvedValue([
@@ -228,5 +232,43 @@ describe("TransactionDetailPage", () => {
     await screen.findByText("간식");
     expect(screen.queryByText("연결된 학생")).not.toBeInTheDocument();
     expect(listPaymentLinks).not.toHaveBeenCalled();
+  });
+
+  it("행사 참가비 거래는 연결된 참가자(학생은 학번·이름, 교수·외부는 이름)와 금액을 보여주고, 명단을 못 읽으면 부르지 않는다", async () => {
+    vi.mocked(listCategories).mockResolvedValue([
+      { id: 5, org_id: 1, kind: "income", name: "행사 참가비", sort_order: 1, hidden: false, created_at: "", student_fee: false, event_fee: true },
+    ]);
+    vi.mocked(loadTransactionDetail).mockResolvedValue(detail([], { tx: { ...tx, kind: "income", category_id: 5, event_id: 5, amount: 50000 } }));
+    vi.mocked(listEventLinks).mockResolvedValue([
+      { id: 1, org_id: 1, participant_id: 10, transaction_id: 7, amount: 20000, created_at: "" },
+      { id: 2, org_id: 1, participant_id: 11, transaction_id: 7, amount: 15000, created_at: "" },
+    ]);
+    vi.mocked(participantsByIds).mockResolvedValue([
+      { id: 10, org_id: 1, fiscal_year_id: 2, event_id: 5, kind: "student", student_id: 3, name: null, created_at: "" },
+      { id: 11, org_id: 1, fiscal_year_id: 2, event_id: 5, kind: "faculty", student_id: null, name: "김교수", created_at: "" },
+    ]);
+    vi.mocked(studentsByIds).mockResolvedValue([
+      { id: 3, org_id: 1, student_no: "2026000003", name: "박마바", status: "enrolled", cohort: 2026, created_at: "", updated_at: "" },
+    ]);
+    renderPage();
+    expect(await screen.findByText("2026000003 박마바")).toBeInTheDocument();
+    expect(screen.getByText("김교수")).toBeInTheDocument();
+    expect(screen.getByText(/합계 35,000원 · 미연결 15,000원/)).toBeInTheDocument();
+    cleanup();
+    vi.mocked(listEventLinks).mockClear();
+    renderPage(makeCtx({ canReadRoster: false }));
+    await screen.findByText("간식");
+    expect(screen.queryByText("연결된 참가자")).not.toBeInTheDocument();
+    expect(listEventLinks).not.toHaveBeenCalled();
+  });
+
+  it("취소 요청(void) 행에는 참가자 구역을 보이지 않는다", async () => {
+    vi.mocked(listCategories).mockResolvedValue([
+      { id: 5, org_id: 1, kind: "income", name: "행사 참가비", sort_order: 1, hidden: false, created_at: "", student_fee: false, event_fee: true },
+    ]);
+    vi.mocked(loadTransactionDetail).mockResolvedValue(detail([], { tx: { ...tx, kind: "income", category_id: 5, action: "void" } }));
+    renderPage();
+    await screen.findByText("거래 상세");
+    expect(screen.queryByText("연결된 참가자")).not.toBeInTheDocument();
   });
 });

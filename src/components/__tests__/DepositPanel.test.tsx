@@ -34,7 +34,7 @@ const renderPanel = (matches: DepositMatch[]) => {
 beforeEach(() => {
   vi.mocked(notify).mockReset();
   vi.mocked(createFromDeposit).mockReset().mockResolvedValue(1);
-  vi.mocked(listCategories).mockReset().mockResolvedValue([{ id: 3, student_fee: true } as Category]);
+  vi.mocked(listCategories).mockReset().mockResolvedValue([{ id: 3, student_fee: true, event_fee: false } as Category]);
   vi.spyOn(window, "confirm").mockReturnValue(true);
 });
 

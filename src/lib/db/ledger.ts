@@ -37,6 +37,7 @@ const CONSTRAINT_MESSAGES: [string, string][] = [
   ["events_fiscal_year_id_name_key", "이미 같은 이름의 행사가 있습니다."],
   ["cohort_fees_org_id_cohort_key", "이 학번의 회비 기준이 방금 정해졌습니다. 목록을 다시 확인해 주세요."],
   ["student_payments_one_link", "같은 학생이 이 거래에 두 번 연결될 수 없습니다."],
+  ["event_payments_transaction_id_participant_id_key", "같은 참가자가 이 거래에 두 번 연결될 수 없습니다."],
 ];
 
 /** Korean message for a failed write: the DB's own Korean text, a known constraint, or a generic notice. */

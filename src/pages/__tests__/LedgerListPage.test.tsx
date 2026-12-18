@@ -13,7 +13,7 @@ vi.mock("../../lib/db/ledger");
 vi.mock("../../lib/db/bank");
 
 const cat = (id: number, kind: "income" | "expense", name: string): Category => ({
-  id, org_id: 1, kind, name, sort_order: id, hidden: false, created_at: "", student_fee: false,
+  id, org_id: 1, kind, name, sort_order: id, hidden: false, created_at: "", student_fee: false, event_fee: false,
 });
 const tx = (id: number, over: Partial<Transaction>): Transaction => ({
   id, org_id: 1, fiscal_year_id: 2, kind: "expense", category_id: 2, occurred_on: "2026-04-01", amount: 1000,
@@ -128,6 +128,8 @@ describe("LedgerListPage", () => {
     await screen.findByRole("table", { name: "거래 목록" });
     expect(screen.queryByRole("link", { name: /은행 대조/ })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "회비 설정" })).not.toBeInTheDocument();
+    // 참가비 기준은 조직 임원 누구나 읽으므로 행사 화면 진입은 명단 권한과 무관하다
+    expect(screen.getByRole("link", { name: "행사" })).toHaveAttribute("href", "/ledger/events");
     expect(screen.getByRole("link", { name: "거래 작성" })).toBeInTheDocument();
     expect(countEvidenceNeeded).not.toHaveBeenCalled();
   });
