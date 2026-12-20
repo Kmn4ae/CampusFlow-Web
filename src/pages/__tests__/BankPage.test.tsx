@@ -311,9 +311,9 @@ describe("가져오기", () => {
 });
 
 describe("입금 정리", () => {
-  const student = { id: 1, org_id: 1, name: "홍길동", student_no: "2024000001", status: "enrolled", cohort: 2024, created_at: "", updated_at: "" } as const;
+  const student = { id: 1, org_id: 1, name: "홍길동", student_no: "2024000001", status: "enrolled", cohort: 2024, created_at: "", updated_at: "", entry_type: "regular" } as const;
   const feeData = (payments: FeeData["payments"] = []): FeeData => ({
-    students: [student], fees: [{ id: 1, org_id: 1, cohort: 2024, amount: 30000, created_at: "", updated_at: "" }], payments, entries: [],
+    students: [student], fees: [{ id: 1, org_id: 1, cohort: 2024, amount: 30000, created_at: "", updated_at: "" }], payments, entries: [], refunds: [], refundEntries: [],
   });
   const deposit = (over: Partial<BankRow> = {}) => bank(1, { out_amount: 0, in_amount: 30000, counterparty: "홍길동 001", ...over });
 

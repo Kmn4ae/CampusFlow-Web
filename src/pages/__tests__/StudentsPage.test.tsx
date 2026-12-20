@@ -12,13 +12,13 @@ vi.mock("../../lib/db/ledger");
 vi.mock("../../components/Toast");
 
 const stu = (id: number, student_no: string, name: string, status: StudentStatus = "enrolled", cohort = 2021): Student => ({
-  id, org_id: 1, student_no, name, status, cohort, created_at: "", updated_at: `2026-12-13T00:00:0${id}.123456+00:00`,
+  id, org_id: 1, student_no, name, status, cohort, created_at: "", updated_at: `2026-12-13T00:00:0${id}.123456+00:00`, entry_type: "regular",
 });
 const data: FeeData = {
   students: [stu(1, "2021000001", "김가나"), stu(2, "2021000002", "이다라", "leave"), stu(3, "2019000003", "박마바", "graduated", 2019)],
   fees: [{ id: 1, org_id: 1, cohort: 2021, amount: 300000, created_at: "", updated_at: "" }],
   payments: [{ id: 1, org_id: 1, student_id: 1, source: "legacy", transaction_id: null, amount: 300000, basis: "excel", request_id: 1, created_at: "" }],
-  entries: [],
+  entries: [], refunds: [], refundEntries: [],
 };
 
 const renderPage = (ctx = makeCtx()) =>
@@ -70,6 +70,41 @@ describe("StudentsPage", () => {
     await user.type(screen.getByLabelText("회비 기준 연도"), "2020");
     await user.click(screen.getByRole("button", { name: "변경 요청" }));
     expect(requestChange).toHaveBeenCalledWith(2, "student_cohort", { student_id: 2, cohort: 2020 });
+  });
+
+  it("입학 구분(일반·편입)을 보여 주고, 바꾸려면 student_entry_type 변경 요청으로 보낸다(같은 값이면 막는다)", async () => {
+    const user = userEvent.setup();
+    vi.mocked(loadFeeData).mockResolvedValue({ ...data, students: [{ ...data.students[0], entry_type: "transfer" }, ...data.students.slice(1)] });
+    renderPage();
+    const row = (await screen.findByText("김가나")).closest("tr")!;
+    expect(within(row).getByText("편입")).toBeInTheDocument();
+    await user.click(within(row).getByRole("button", { name: "수정" }));
+    expect(screen.getByRole("button", { name: "입학 구분 변경 요청" })).toBeDisabled();
+    await user.selectOptions(screen.getByLabelText("입학 구분"), "regular");
+    await user.click(screen.getByRole("button", { name: "입학 구분 변경 요청" }));
+    expect(requestChange).toHaveBeenCalledWith(2, "student_entry_type", { student_id: 1, entry_type: "regular" });
+    expect(updateStudent).not.toHaveBeenCalled(); // entry type never goes through update_student
+  });
+
+  it("전출·전과 학적: 목록에 라벨이 보이고 학적 필터로 찾으며, 환불 뒤 0원이 된 학생은 금액 불일치로 세지 않는다", async () => {
+    const user = userEvent.setup();
+    vi.mocked(loadFeeData).mockResolvedValue({
+      ...data,
+      students: [...data.students, stu(4, "2021000004", "최전출", "transferred_out")],
+      payments: [
+        ...data.payments,
+        { id: 8, org_id: 1, student_id: 4, source: "legacy", transaction_id: null, amount: 300000, basis: "excel", request_id: 1, created_at: "" },
+      ],
+      refunds: [{ id: 1, org_id: 1, fiscal_year_id: 2, student_id: 4, transaction_id: 70, policy_id: null, reason: "transferred_out", consumed_semesters: 0, deducted_items: [], applied_rate: 1, calculated_amount: 300000, applied_rule_snapshot: {}, created_at: "" }],
+      refundEntries: [{ id: 70, org_id: 1, fiscal_year_id: 2, kind: "expense", category_id: 8, occurred_on: "2026-05-01", amount: 300000, summary: "학생회비 환불", counterparty: "", memo: "", prior_year_correction: false, replaces_id: null, action: "record", status: "approved", author_id: "u1", rejected_reason: "", stage_entered_at: null, submitted_at: null, decided_at: null, created_at: "", updated_at: "", event_id: null, evidence_path: "", evidence_hash: "", evidence_fingerprint: "", evidence_total: null, duplicate_suspect: false }],
+    });
+    renderPage();
+    const row = (await screen.findByText("최전출")).closest("tr")!;
+    expect(within(row).getByText("전출·전과")).toBeInTheDocument();
+    expect(within(row).getByText(/환불 300,000원/)).toBeInTheDocument();
+    await user.selectOptions(screen.getByLabelText("학적 상태"), "transferred_out");
+    expect(screen.queryByText("김가나")).not.toBeInTheDocument();
+    expect(screen.getByText("최전출")).toBeInTheDocument();
   });
 
   it("명단 올리기: 고른 세 열만 보내고, 미리보기 뒤 상태 확인 필요가 생기면 확인을 받는다", async () => {
@@ -184,7 +219,7 @@ describe("StudentsPage", () => {
         { id: 2, org_id: 1, student_id: 2, source: "legacy", transaction_id: null, amount: 170000, basis: "excel", request_id: 1, created_at: "" },
         { id: 3, org_id: 1, student_id: 3, source: "legacy", transaction_id: null, amount: 150000, basis: "excel", request_id: 1, created_at: "" },
       ],
-      entries: [],
+      entries: [], refunds: [], refundEntries: [],
     });
     renderPage();
     await screen.findByText("김이삼");
@@ -224,14 +259,14 @@ describe("StudentsPage", () => {
         students: [stu(1, "2021000001", "김가나", "enrolled", 2021)],
         fees: [],
         payments: [],
-        entries: [],
+        entries: [], refunds: [], refundEntries: [],
       })
       .mockRejectedValueOnce(new Error("네트워크 오류"))
       .mockResolvedValueOnce({
         students: [stu(1, "2021000001", "김가나", "enrolled", 2021), stu(2, "2026000002", "정신입", "enrolled", 2026)],
         fees: [],
         payments: [],
-        entries: [],
+        entries: [], refunds: [], refundEntries: [],
       });
     renderPage();
     await screen.findByText("김가나");
@@ -273,7 +308,7 @@ describe("StudentsPage", () => {
   });
 
   it("빈 명단 안내는 올릴 수 있는 연도에서만 '+ 명단 올리기'를 권한다", async () => {
-    vi.mocked(loadFeeData).mockResolvedValue({ students: [], fees: [], payments: [], entries: [] });
+    vi.mocked(loadFeeData).mockResolvedValue({ students: [], fees: [], payments: [], entries: [], refunds: [], refundEntries: [] });
     renderPage(makeCtx({ readOnlyReason: "closed" }));
     expect(await screen.findByText("아직 명단이 없습니다.")).toBeInTheDocument();
     expect(screen.queryByText(/명단 올리기/)).not.toBeInTheDocument();

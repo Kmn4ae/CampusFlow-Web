@@ -15,7 +15,7 @@ vi.mock("../../components/Toast");
 
 const REQUESTED = "변경 요청을 등록했습니다. 승인되면 반영됩니다(승인 요청).";
 const cat = (id: number, kind: Category["kind"], name: string, hidden = false): Category => ({
-  id, org_id: 1, kind, name, sort_order: id, hidden, created_at: "", student_fee: false, event_fee: false,
+  id, org_id: 1, kind, name, sort_order: id, hidden, created_at: "", student_fee: false, event_fee: false, student_refund: false,
 });
 
 // Opens a settings tab by its name

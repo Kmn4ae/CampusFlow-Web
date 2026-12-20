@@ -1,5 +1,5 @@
 // 1:1 with CampusFlow-Engine supabase/migrations/20261212_ledger_approval.sql, 20261213_change_requests.sql
-// 20261215_evidence.sql, 20261216_students_fees.sql and 20261218_event_fees.sql.
+// 20261215_evidence.sql, 20261216_students_fees.sql, 20261218_event_fees.sql and 20261219_refund_engine.sql.
 // snake_case = DB columns.
 // timestamptz columns stay the raw strings PostgREST returns: sign/reject must send updated_at back unchanged.
 
@@ -37,6 +37,7 @@ export interface Category {
   created_at: string;
   student_fee: boolean; // the one income category '학생회비' whose rows may be linked to students; it cannot be hidden
   event_fee: boolean; // the one income category '행사 참가비' whose rows may be linked to event participants; it cannot be hidden
+  student_refund: boolean; // the one expense category '환불' whose rows are linked to the student paid back; it cannot be hidden
 }
 
 export interface Transaction {
@@ -103,7 +104,9 @@ export type ChangeRequestKind =
   | "cohort_fee" // payload { cohort: 2000..2100, amount: 1..100,000,000 }
   | "student_cohort" // payload { student_id, cohort }
   | "legacy_payments" // payload { rows: [{ student_id, amount (nonzero, ±1억), basis }] (1..5000), note?: string (≤200) }
-  | "event_fee"; // payload { event_id, kind: EventFeeKind, amount: 0..100,000,000 } (0 = 면제), an event of the request's year
+  | "event_fee" // payload { event_id, kind: EventFeeKind, amount: 0..100,000,000 } (0 = 면제), an event of the request's year
+  | "student_entry_type" // payload { student_id, entry_type } (roster readers only)
+  | "fee_policy"; // payload { policy: FeePolicyBody } exactly (the request's year gets the next version)
 
 export type ChangeRequestStatus = "confirming" | "approving" | "approved" | "rejected" | "cancelled";
 
@@ -154,7 +157,8 @@ export interface AuditLogEntry {
 
 // ---- 3계단 학생 명단·학생회비 (organization-wide; RLS: officers of an open or pending year only) ----
 
-export type StudentStatus = "enrolled" | "leave" | "graduated" | "withdrawn" | "unknown"; // unknown = 상태 확인 필요
+export type StudentStatus = "enrolled" | "leave" | "graduated" | "withdrawn" | "transferred_out" | "unknown"; // unknown = 상태 확인 필요
+export type EntryType = "regular" | "transfer"; // 일반 입학 / 편입: picks the refund rate table
 
 export interface Student {
   id: number; // the internal number requests and links use; 학번 may change
@@ -163,6 +167,7 @@ export interface Student {
   name: string;
   status: StudentStatus;
   cohort: number; // 회비 기준 연도, read from the 학번 on import; changes only by a student_cohort request
+  entry_type: EntryType; // changes only by a student_entry_type request
   created_at: string;
   updated_at: string; // raw string; pass unchanged as p_expected_updated_at
 }
@@ -198,12 +203,14 @@ export interface RosterRow {
   status: StudentStatus;
 }
 
-/** loadFeeData: the roster, fees, every payment row and the approved 학생회비 deposits of all years. */
+/** loadFeeData: the roster, fees, every payment row, the approved 학생회비 deposits and the refunds (approved ones count). */
 export interface FeeData {
   students: Student[];
   fees: CohortFee[];
   payments: StudentPayment[];
   entries: Transaction[];
+  refunds: StudentRefund[]; // every refund row the caller can read
+  refundEntries: Transaction[]; // approved 환불 expenses of all years: only their refunds count as paid back
 }
 
 export interface PaymentLink {
@@ -302,4 +309,82 @@ export type ParticipantInput = { kind: "student"; student_id: number } | { kind:
 export interface EventLink {
   participant_id: number;
   amount: number;
+}
+
+// ---- 5-2 학생회비 환불 + 추가 증빙 (Engine 20261219_refund_engine.sql) ----
+
+/** The rate table of one entry type: the rate by semesters used (index n; the last entry applies to that many or more). */
+export interface RateTable {
+  rates: number[];
+}
+export interface PersonalItem {
+  name: string;
+  unit_cost: number;
+}
+/** fee_policy payload's `policy`: exactly these keys (check_fee_policy). */
+export interface FeePolicyBody {
+  regular: RateTable;
+  transfer: RateTable;
+  early_days: number;
+  rounding_unit: number;
+  personal_items: PersonalItem[];
+}
+
+/** One version of a year's refund rules; the newest version of the latest year up to the refund's year is in force. Read by every officer. */
+export interface FeePolicy {
+  id: number;
+  org_id: number;
+  fiscal_year_id: number;
+  version: number;
+  policy: FeePolicyBody;
+  request_id: number | null;
+  created_at: string;
+}
+
+export type RefundReason = "withdrawn" | "transferred_out" | "admission_canceled" | "overpayment";
+
+export interface DeductedItem {
+  name: string;
+  qty: number; // 1..100
+  unit_cost: number;
+}
+
+/** The refund a transaction pays to a student (roster readers only). It counts while its transaction is approved. */
+export interface StudentRefund {
+  id: number;
+  org_id: number;
+  fiscal_year_id: number;
+  student_id: number;
+  transaction_id: number;
+  policy_id: number | null;
+  reason: RefundReason;
+  consumed_semesters: number;
+  deducted_items: DeductedItem[];
+  applied_rate: number; // 0..1, 3 decimals (the DB returns a number)
+  calculated_amount: number;
+  applied_rule_snapshot: Record<string, unknown>; // flat; `reason` here is the adjustment's reason, not the refund's
+  created_at: string;
+}
+
+/** set_refund_link's p_link. policy_id left out when no policy is in force. */
+export interface RefundLinkInput {
+  student_id: number;
+  policy_id?: number;
+  reason: RefundReason;
+  consumed_semesters: number;
+  deducted_items: DeductedItem[];
+  applied_rate: number;
+  calculated_amount: number;
+  applied_rule_snapshot: Record<string, number | boolean | number[] | string>;
+}
+
+/** One more document of a transaction (roster readers only); the receipt of transactions.evidence_path is separate. */
+export interface TransactionEvidence {
+  id: number;
+  org_id: number;
+  transaction_id: number;
+  label: string; // ≤ 50
+  path: string;
+  file_hash: string;
+  created_at: string;
 }

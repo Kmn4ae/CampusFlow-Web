@@ -7,6 +7,7 @@ import {
   signTransaction, studentsByIds,
 } from "../../lib/db/ledger";
 import { listEventLinks, participantsByIds } from "../../lib/db/events";
+import { getRefundLink, listLinkHistory, listTransactionEvidences } from "../../lib/db/refunds";
 import { makeCtx, year } from "../../test/orgFixtures";
 import type { Transaction, TransactionAction, TransactionDetail } from "../../types/ledger";
 import { notify } from "../../components/Toast";
@@ -14,6 +15,7 @@ import TransactionDetailPage from "../TransactionDetailPage";
 
 vi.mock("../../lib/db/ledger");
 vi.mock("../../lib/db/events");
+vi.mock("../../lib/db/refunds");
 vi.mock("../../components/EvidenceView", () => ({ default: ({ path }: { path: string }) => <p>증빙 보기 {path}</p> }));
 vi.mock("../../components/Toast");
 
@@ -41,12 +43,15 @@ function renderPage(ctx = makeCtx()) {
 }
 
 beforeEach(() => {
+  vi.mocked(getRefundLink).mockResolvedValue(null);
+  vi.mocked(listTransactionEvidences).mockResolvedValue([]);
+  vi.mocked(listLinkHistory).mockResolvedValue([]);
   vi.mocked(listPaymentLinks).mockResolvedValue([]);
   vi.mocked(listEventLinks).mockResolvedValue([]);
   vi.mocked(participantsByIds).mockResolvedValue([]);
   vi.mocked(studentsByIds).mockResolvedValue([]);
   vi.mocked(listCategories).mockResolvedValue([
-    { id: 2, org_id: 1, kind: "expense", name: "행사비", sort_order: 1, hidden: false, created_at: "", student_fee: false, event_fee: false },
+    { id: 2, org_id: 1, kind: "expense", name: "행사비", sort_order: 1, hidden: false, created_at: "", student_fee: false, event_fee: false, student_refund: false },
   ]);
   vi.mocked(listEvents).mockResolvedValue([{ id: 5, org_id: 1, fiscal_year_id: 2, name: "MT", hidden: false, created_at: "" }]);
   vi.mocked(rejectTransaction).mockResolvedValue();
@@ -214,14 +219,14 @@ describe("TransactionDetailPage", () => {
 
   it("학생회비 거래는 연결된 학생을 보여주고, 명단을 못 읽으면 연결을 부르지 않는다(0행을 '없음'으로 보이지 않게)", async () => {
     vi.mocked(listCategories).mockResolvedValue([
-      { id: 4, org_id: 1, kind: "income", name: "학생회비", sort_order: 1, hidden: false, created_at: "", student_fee: true, event_fee: false },
+      { id: 4, org_id: 1, kind: "income", name: "학생회비", sort_order: 1, hidden: false, created_at: "", student_fee: true, event_fee: false, student_refund: false },
     ]);
     vi.mocked(loadTransactionDetail).mockResolvedValue(detail([], { tx: { ...tx, kind: "income", category_id: 4, amount: 500000 } }));
     vi.mocked(listPaymentLinks).mockResolvedValue([
       { id: 1, org_id: 1, student_id: 3, source: "ledger", transaction_id: 7, amount: 300000, basis: null, request_id: null, created_at: "" },
     ]);
     vi.mocked(studentsByIds).mockResolvedValue([
-      { id: 3, org_id: 1, student_no: "2026000003", name: "박마바", status: "enrolled", cohort: 2026, created_at: "", updated_at: "" },
+      { id: 3, org_id: 1, student_no: "2026000003", name: "박마바", status: "enrolled", cohort: 2026, created_at: "", updated_at: "", entry_type: "regular" },
     ]);
     renderPage();
     expect(await screen.findByText("2026000003 박마바")).toBeInTheDocument();
@@ -236,7 +241,7 @@ describe("TransactionDetailPage", () => {
 
   it("행사 참가비 거래는 연결된 참가자(학생은 학번·이름, 교수·외부는 이름)와 금액을 보여주고, 명단을 못 읽으면 부르지 않는다", async () => {
     vi.mocked(listCategories).mockResolvedValue([
-      { id: 5, org_id: 1, kind: "income", name: "행사 참가비", sort_order: 1, hidden: false, created_at: "", student_fee: false, event_fee: true },
+      { id: 5, org_id: 1, kind: "income", name: "행사 참가비", sort_order: 1, hidden: false, created_at: "", student_fee: false, event_fee: true, student_refund: false },
     ]);
     vi.mocked(loadTransactionDetail).mockResolvedValue(detail([], { tx: { ...tx, kind: "income", category_id: 5, event_id: 5, amount: 50000 } }));
     vi.mocked(listEventLinks).mockResolvedValue([
@@ -248,7 +253,7 @@ describe("TransactionDetailPage", () => {
       { id: 11, org_id: 1, fiscal_year_id: 2, event_id: 5, kind: "faculty", student_id: null, name: "김교수", created_at: "" },
     ]);
     vi.mocked(studentsByIds).mockResolvedValue([
-      { id: 3, org_id: 1, student_no: "2026000003", name: "박마바", status: "enrolled", cohort: 2026, created_at: "", updated_at: "" },
+      { id: 3, org_id: 1, student_no: "2026000003", name: "박마바", status: "enrolled", cohort: 2026, created_at: "", updated_at: "", entry_type: "regular" },
     ]);
     renderPage();
     expect(await screen.findByText("2026000003 박마바")).toBeInTheDocument();
@@ -264,11 +269,72 @@ describe("TransactionDetailPage", () => {
 
   it("취소 요청(void) 행에는 참가자 구역을 보이지 않는다", async () => {
     vi.mocked(listCategories).mockResolvedValue([
-      { id: 5, org_id: 1, kind: "income", name: "행사 참가비", sort_order: 1, hidden: false, created_at: "", student_fee: false, event_fee: true },
+      { id: 5, org_id: 1, kind: "income", name: "행사 참가비", sort_order: 1, hidden: false, created_at: "", student_fee: false, event_fee: true, student_refund: false },
     ]);
     vi.mocked(loadTransactionDetail).mockResolvedValue(detail([], { tx: { ...tx, kind: "income", category_id: 5, action: "void" } }));
     renderPage();
     await screen.findByText("거래 상세");
     expect(screen.queryByText("연결된 참가자")).not.toBeInTheDocument();
+  });
+
+  describe("학생 환불 (5-2)", () => {
+    const refundTx = { ...tx, category_id: 8, amount: 150000, status: "approved" as const };
+    const link = {
+      id: 1, org_id: 1, fiscal_year_id: 2, student_id: 3, transaction_id: 7, policy_id: 5, reason: "transferred_out" as const,
+      consumed_semesters: 2, deducted_items: [{ name: "과잠", qty: 1, unit_cost: 50000 }], applied_rate: 0.5, calculated_amount: 125000,
+      applied_rule_snapshot: { applied_rate: 0.5, reason: "학과 합의" }, created_at: "",
+    };
+    beforeEach(() => {
+      vi.mocked(loadTransactionDetail).mockResolvedValue(detail([], { tx: refundTx }));
+      vi.mocked(getRefundLink).mockResolvedValue(link);
+      vi.mocked(studentsByIds).mockResolvedValue([
+        { id: 3, org_id: 1, student_no: "2026000003", name: "박마바", status: "transferred_out", cohort: 2026, created_at: "", updated_at: "", entry_type: "transfer" },
+      ]);
+      vi.mocked(listTransactionEvidences).mockResolvedValue([
+        { id: 1, org_id: 1, transaction_id: 7, label: "학적변동확인서", path: "u1/evidence/a.pdf", file_hash: "h", created_at: "" },
+      ]);
+      vi.mocked(listLinkHistory).mockResolvedValue([
+        { id: 90, org_id: 1, table_name: "student_refunds", row_id: 1, op: "INSERT", actor: "u1", old_row: null, new_row: { reason: "transferred_out", applied_rate: 0.5, calculated_amount: 125000, transaction_id: 7 }, created_at: "2026-04-01T02:00:00Z" },
+      ] as never);
+    });
+
+    it("환불 학생·사유·학기·환불율·뺀 물품·계산 금액과 실제 지급액, 조정 사유, 추가 증빙, 연결 이력을 보여 준다", async () => {
+      renderPage();
+      const section = await screen.findByLabelText("학생 환불");
+      expect(section).toHaveTextContent("2026000003 박마바 (편입)");
+      expect(section).toHaveTextContent("전출·전과");
+      expect(section).toHaveTextContent("50%");
+      expect(section).toHaveTextContent("과잠 1개(50,000원)");
+      expect(section).toHaveTextContent("계산 금액125,000원");
+      expect(section).toHaveTextContent("실제 지급150,000원");
+      expect(section).toHaveTextContent("조정 사유학과 합의");
+      expect(screen.getByText("학적변동확인서")).toBeInTheDocument();
+      expect(screen.getByText("증빙 보기 u1/evidence/a.pdf")).toBeInTheDocument();
+      expect(screen.getByText(/환불 연결 붙임: 전출·전과 · 환불율 50% · 계산 금액 125,000원/)).toBeInTheDocument();
+    });
+
+    it("지급액이 계산 금액과 같으면 조정 사유 줄이 없다", async () => {
+      vi.mocked(loadTransactionDetail).mockResolvedValue(detail([], { tx: { ...refundTx, amount: 125000 } }));
+      renderPage();
+      const section = await screen.findByLabelText("학생 환불");
+      expect(section).not.toHaveTextContent("조정 사유");
+    });
+
+    it("명단을 읽을 수 없으면 환불·추가 증빙·연결 이력을 조회하지 않는다", async () => {
+      renderPage(makeCtx({ canReadRoster: false }));
+      await screen.findByText("간식");
+      expect(screen.queryByLabelText("학생 환불")).not.toBeInTheDocument();
+      expect(getRefundLink).not.toHaveBeenCalled();
+      expect(listTransactionEvidences).not.toHaveBeenCalled();
+      expect(listLinkHistory).not.toHaveBeenCalled();
+    });
+
+    it("환불 정보를 읽지 못하면 그 부분만 오류를 보이고 거래는 그대로 보인다", async () => {
+      vi.mocked(getRefundLink).mockRejectedValue(new Error("x"));
+      renderPage();
+      expect(await screen.findByText("환불 정보를 불러오지 못했습니다.")).toBeInTheDocument();
+      expect(screen.getByText("간식")).toBeInTheDocument();
+      expect(screen.queryByLabelText("학생 환불")).not.toBeInTheDocument();
+    });
   });
 });

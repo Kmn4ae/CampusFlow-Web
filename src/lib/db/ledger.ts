@@ -16,6 +16,7 @@ import type {
   RosterRow,
   Student,
   StudentPayment,
+  StudentRefund,
   StudentStatus,
   RequestAction,
   Signoff,
@@ -376,6 +377,27 @@ export function listFeeEntries(orgId: number, feeCategoryId: number): Promise<Tr
   );
 }
 
+/** Every refund row of an organization the caller can read (roster readers; those of other officers' drafts are hidden by RLS). */
+export function listStudentRefunds(orgId: number): Promise<StudentRefund[]> {
+  return fetchAll<StudentRefund>((from, to) =>
+    supabase.from("student_refunds").select("*", { count: "exact" }).eq("org_id", orgId).order("id").range(from, to),
+  );
+}
+
+/** Approved 환불 expenses of every year: only their refunds count as paid back (the student paid in some earlier year). */
+export function listRefundEntries(orgId: number, refundCategoryId: number): Promise<Transaction[]> {
+  return fetchAll<Transaction>((from, to) =>
+    supabase
+      .from("ledger_entries")
+      .select("*", { count: "exact" })
+      .eq("org_id", orgId)
+      .eq("kind", "expense")
+      .eq("category_id", refundCategoryId)
+      .order("id")
+      .range(from, to),
+  );
+}
+
 /** Merge the department's roster by 학번 (officers of the open year). cohortDigits: how many leading digits give the year. */
 export function importRoster(
   orgId: number,
@@ -400,21 +422,25 @@ export async function setPaymentLinks(transactionId: number, links: PaymentLink[
 
 /** Everything the payment states need; empty rows for whoever cannot read the roster (RLS). */
 export async function loadFeeData(orgId: number): Promise<FeeData> {
-  const fee = (await listCategories(orgId)).find((c) => c.student_fee);
-  const [students, fees, payments, entries] = await Promise.all([
+  const categories = await listCategories(orgId);
+  const fee = categories.find((c) => c.student_fee);
+  const refund = categories.find((c) => c.student_refund);
+  const [students, fees, payments, entries, refunds, refundEntries] = await Promise.all([
     listStudents(orgId),
     listCohortFees(orgId),
     listStudentPayments(orgId),
     fee ? listFeeEntries(orgId, fee.id) : [],
+    listStudentRefunds(orgId),
+    refund ? listRefundEntries(orgId, refund.id) : [],
   ]);
-  return { students, fees, payments, entries };
+  return { students, fees, payments, entries, refunds, refundEntries };
 }
 
 /** "이름(학번)" of the students named in student_cohort and legacy_payments requests; empty when there are none. */
 export async function requestStudentNames(requests: ChangeRequest[]): Promise<Map<number, string>> {
   const ids: number[] = [];
   for (const r of requests) {
-    if (r.kind === "student_cohort") {
+    if (r.kind === "student_cohort" || r.kind === "student_entry_type") {
       ids.push(Number(r.payload.student_id));
     } else if (r.kind === "legacy_payments" && Array.isArray(r.payload.rows)) {
       for (const row of r.payload.rows as { student_id?: unknown }[]) {

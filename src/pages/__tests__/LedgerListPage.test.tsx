@@ -13,7 +13,7 @@ vi.mock("../../lib/db/ledger");
 vi.mock("../../lib/db/bank");
 
 const cat = (id: number, kind: "income" | "expense", name: string): Category => ({
-  id, org_id: 1, kind, name, sort_order: id, hidden: false, created_at: "", student_fee: false, event_fee: false,
+  id, org_id: 1, kind, name, sort_order: id, hidden: false, created_at: "", student_fee: false, event_fee: false, student_refund: false,
 });
 const tx = (id: number, over: Partial<Transaction>): Transaction => ({
   id, org_id: 1, fiscal_year_id: 2, kind: "expense", category_id: 2, occurred_on: "2026-04-01", amount: 1000,
@@ -110,7 +110,7 @@ describe("LedgerListPage", () => {
 
   it("입금 확인 필요가 있으면 은행 대조에 따로 건수를 단다", async () => {
     vi.mocked(listBankRows).mockResolvedValue([{ id: 1, counterparty: "홍길동", remit_memo: "", in_amount: 30000, out_amount: 0, occurred_at: "2026-06-16T01:00:00+00:00", transaction_id: null } as BankRow]);
-    vi.mocked(loadFeeData).mockResolvedValue({ students: [{ id: 1, org_id: 1, name: "홍길동", student_no: "2024000001", status: "enrolled", cohort: 2024, created_at: "", updated_at: "" }], fees: [], payments: [], entries: [] });
+    vi.mocked(loadFeeData).mockResolvedValue({ students: [{ id: 1, org_id: 1, name: "홍길동", student_no: "2024000001", status: "enrolled", cohort: 2024, created_at: "", updated_at: "", entry_type: "regular" }], fees: [], payments: [], entries: [], refunds: [], refundEntries: [] });
     renderPage();
     expect(await screen.findByLabelText("입금 확인 필요 1건")).toHaveTextContent("1");
     expect(screen.queryByLabelText(/증빙 필요/)).not.toBeInTheDocument();

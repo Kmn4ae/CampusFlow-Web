@@ -1,7 +1,7 @@
 // 입금 → 학생: which student a bank deposit most likely belongs to. Pure; nothing is stored. The DB checks every
 // step again (set_payment_links, submit_transaction, link_bank_row), this only decides what the screen proposes.
 import { kstDate, suggestions } from "./bank";
-import { PAY_STATE_LABELS, STUDENT_STATUS_LABELS, studentFees, type StudentFee } from "./fees";
+import { PAY_STATE_LABELS, STUDENT_STATUS_LABELS, countedRefunds, studentFees, type StudentFee } from "./fees";
 import { formatWon } from "./ledgerFormat";
 import type { BankRow } from "../types/bank";
 import type { FeeData, Student, Transaction } from "../types/ledger";
@@ -67,7 +67,7 @@ export function matchDeposits(
   year: { starts_on: string; ends_on: string },
 ): DepositMatch[] {
   const approved = new Set(data.entries.map((e) => e.id));
-  const fees = studentFees(data.students, data.fees, data.payments, approved);
+  const fees = studentFees(data.students, data.fees, data.payments, approved, countedRefunds(data.refunds, data.refundEntries));
   const status = new Map(txs.map((t) => [t.id, t.status]));
   // Students with a submitted but not yet approved payment: not counted as paid, but a second deposit is suspicious
   const waiting = new Set(
@@ -115,6 +115,8 @@ export function matchDeposits(
 function whyNotSure(s: Student, fee: StudentFee | undefined, amount: number): string {
   if (!fee || fee.due == null) return "이 학번의 회비 기준이 없습니다.";
   if (s.status !== "enrolled" && s.status !== "leave") return `학적이 '${STUDENT_STATUS_LABELS[s.status]}'입니다.`;
+  // A refunded student reads as unpaid again, but the deposit may be the very one that was refunded: a person decides
+  if (fee.refunded > 0) return "환불 이력이 있는 학생입니다. 이 입금이 새 납부인지 확인해 주세요.";
   if (fee.state !== "unpaid") return `이미 '${PAY_STATE_LABELS[fee.state]}' 상태인 학생입니다.`;
   if (amount !== fee.due) return `입금액이 기준 회비 ${formatWon(fee.due)}과 다릅니다.`;
   return "";

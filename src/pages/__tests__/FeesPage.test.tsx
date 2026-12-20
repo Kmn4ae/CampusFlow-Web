@@ -1,24 +1,26 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ledgerErrorMessage, loadFeeData, requestChange } from "../../lib/db/ledger";
+import { listFeePolicies } from "../../lib/db/refunds";
 import { notify } from "../../components/Toast";
 import { makeCtx } from "../../test/orgFixtures";
 import type { FeeData, Student, StudentStatus } from "../../types/ledger";
 import FeesPage from "../FeesPage";
 
 vi.mock("../../lib/db/ledger");
+vi.mock("../../lib/db/refunds");
 vi.mock("../../components/Toast");
 
 const stu = (id: number, student_no: string, name: string, status: StudentStatus = "enrolled", cohort = 2021): Student => ({
-  id, org_id: 1, student_no, name, status, cohort, created_at: "", updated_at: `2026-12-13T00:00:0${id}.123456+00:00`,
+  id, org_id: 1, student_no, name, status, cohort, created_at: "", updated_at: `2026-12-13T00:00:0${id}.123456+00:00`, entry_type: "regular",
 });
 const data: FeeData = {
   students: [stu(1, "2021000001", "김가나"), stu(2, "2021000002", "이다라", "leave"), stu(3, "2019000003", "박마바", "graduated", 2019)],
   fees: [{ id: 1, org_id: 1, cohort: 2021, amount: 300000, created_at: "", updated_at: "" }],
   payments: [{ id: 1, org_id: 1, student_id: 1, source: "legacy", transaction_id: null, amount: 300000, basis: "excel", request_id: 1, created_at: "" }],
-  entries: [],
+  entries: [], refunds: [], refundEntries: [],
 };
 
 const renderPage = (ctx = makeCtx()) =>
@@ -31,6 +33,7 @@ const openTab = (name: string) => fireEvent.click(screen.getByRole("tab", { name
 const paste = (text: string) => fireEvent.change(screen.getByLabelText("엑셀에서 표를 복사해 붙여넣기"), { target: { value: text } });
 
 beforeEach(() => {
+  vi.mocked(listFeePolicies).mockResolvedValue([]);
   vi.mocked(loadFeeData).mockResolvedValue(data);
   vi.mocked(ledgerErrorMessage).mockImplementation((e) => e?.message ?? "");
   vi.mocked(requestChange).mockResolvedValue(9);
@@ -50,7 +53,7 @@ describe("FeesPage", () => {
     const summary = await screen.findByLabelText("학생회비 요약");
     expect(summary).toHaveTextContent("받아야 할 금액");
     expect(summary).toHaveTextContent("미연결 입금");
-    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["회비 기준", "과거 납부"]);
+    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["회비 기준", "과거 납부", "환불 세칙", "환불 계산기"]);
     expect(screen.getByRole("tab", { name: "회비 기준" })).toHaveAttribute("aria-selected", "true");
   });
 
@@ -152,5 +155,130 @@ describe("FeesPage", () => {
     await user.type(screen.getByLabelText("입학년도"), "2027");
     await user.type(screen.getByLabelText("회비"), "310000");
     expect(screen.getByRole("button", { name: "변경 요청" })).toBeDisabled();
+  });
+
+  describe("환불 세칙·계산기 (5-2)", () => {
+    const policy = {
+      id: 5, org_id: 1, fiscal_year_id: 2, version: 2, request_id: 3, created_at: "2026-04-01T00:00:00Z",
+      policy: {
+        regular: { rates: [1, 0.7, 0.5, 0.35, 0.2, 0.1, 0] }, transfer: { rates: [1, 0.7, 0.4, 0.15, 0] },
+        early_days: 14, rounding_unit: 1000, personal_items: [{ name: "과잠", unit_cost: 50000 }],
+      },
+    };
+    const Where = () => <p>이동: {useLocation().pathname + useLocation().search}</p>;
+
+    it("세칙이 없으면 안내하고, 기본 세칙을 불러와 변경 요청으로 보낸다", async () => {
+      renderPage();
+      await screen.findByLabelText("학생회비 요약");
+      openTab("환불 세칙");
+      expect(await screen.findByText(/적용 중인 환불 세칙이 없습니다/)).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "기본 세칙 불러오기" }));
+      expect(screen.getByLabelText("일반 요율표")).toHaveValue("100, 70, 50, 35, 20, 10, 0");
+      expect(screen.getByLabelText("편입 요율표")).toHaveValue("100, 70, 40, 15, 0");
+      fireEvent.click(screen.getByRole("button", { name: "변경 요청" }));
+      await vi.waitFor(() => expect(requestChange).toHaveBeenCalledTimes(1));
+      const [yearId, kind, payload] = vi.mocked(requestChange).mock.calls[0];
+      expect([yearId, kind]).toEqual([2, "fee_policy"]);
+      expect(payload).toEqual({
+        policy: {
+          regular: { rates: [1, 0.7, 0.5, 0.35, 0.2, 0.1, 0] }, transfer: { rates: [1, 0.7, 0.4, 0.15, 0] },
+          early_days: 14, rounding_unit: 1000, personal_items: [{ name: "과잠", unit_cost: 50000 }],
+        },
+      });
+    });
+
+    it("DB가 거절할 세칙(오르는 요율·소수 넷째 자리·중복 물품)은 요청 버튼을 막는다", async () => {
+      renderPage();
+      await screen.findByLabelText("학생회비 요약");
+      openTab("환불 세칙");
+      fireEvent.click(await screen.findByRole("button", { name: "기본 세칙 불러오기" }));
+      fireEvent.change(screen.getByLabelText("일반 요율표"), { target: { value: "100, 50, 70" } });
+      expect(screen.getByRole("button", { name: "변경 요청" })).toBeDisabled();
+      expect(screen.getByRole("alert")).toBeInTheDocument();
+      fireEvent.change(screen.getByLabelText("일반 요율표"), { target: { value: "100, 70.12, 50" } });
+      expect(screen.getByRole("button", { name: "변경 요청" })).toBeDisabled();
+      fireEvent.change(screen.getByLabelText("일반 요율표"), { target: { value: "100, 70, 50" } });
+      expect(screen.getByRole("button", { name: "변경 요청" })).toBeEnabled();
+      fireEvent.click(screen.getByRole("button", { name: "+ 물품 추가" }));
+      fireEvent.change(screen.getByLabelText("물품 2 이름"), { target: { value: "과잠" } });
+      fireEvent.change(screen.getByLabelText("물품 2 단가"), { target: { value: "1000" } });
+      expect(screen.getByRole("button", { name: "변경 요청" })).toBeDisabled();
+      expect(requestChange).not.toHaveBeenCalled();
+    });
+
+    it("적용 중인 세칙과 버전 이력(연도 내림차순·최신 버전 먼저)을 보여 준다", async () => {
+      vi.mocked(listFeePolicies).mockResolvedValue([
+        { ...policy, id: 1, version: 1, fiscal_year_id: 1 },
+        { ...policy, id: 4, version: 1 },
+        policy,
+      ]);
+      renderPage();
+      await screen.findByLabelText("학생회비 요약");
+      openTab("환불 세칙");
+      const current = await screen.findByLabelText("현재 적용 세칙");
+      expect(current).toHaveTextContent("2026년도 세칙 v2");
+      expect(current).toHaveTextContent("100%, 70%, 50%, 35%, 20%, 10%, 0%");
+      expect(current).toHaveTextContent("과잠 50,000원");
+      const items = screen.getByLabelText("세칙 버전 이력").querySelectorAll("li");
+      expect([...items].map((li) => li.textContent?.slice(0, 11))).toEqual(["2026년도 v2 ·", "2026년도 v1 ·", "2025년도 v1 ·"]);
+      expect(items[0]).toHaveTextContent("(적용 중)");
+    });
+
+    it("계산기: 학생을 고르면 순납부액·기준·입학 구분과 계산 근거를 보이고, 환불 지출 작성은 계산을 주소로 넘긴다", async () => {
+      vi.mocked(listFeePolicies).mockResolvedValue([policy]);
+      render(
+        <MemoryRouter>
+          <Routes>
+            <Route path="/" element={<FeesPage ctx={makeCtx()} />} />
+            <Route path="/ledger/new" element={<Where />} />
+          </Routes>
+        </MemoryRouter>,
+      );
+      await screen.findByLabelText("학생회비 요약");
+      openTab("환불 계산기");
+      await userEvent.type(await screen.findByLabelText("학번·이름 검색"), "김가");
+      await userEvent.click(screen.getByRole("button", { name: "선택" }));
+      expect(screen.getByText("300,000원 · 완납")).toBeInTheDocument();
+      fireEvent.change(screen.getByLabelText("등록한 학기 수"), { target: { value: "1" } });
+      expect(screen.getByLabelText("계산 근거")).toHaveTextContent("계산된 환불 금액 210,000원"); // 300,000 × 70%
+      fireEvent.change(screen.getByLabelText("과잠 수량"), { target: { value: "1" } });
+      expect(screen.getByLabelText("계산 근거")).toHaveTextContent("계산된 환불 금액 175,000원"); // 300,000 − (300,000 − 50,000) × 30% − 50,000
+      await userEvent.click(screen.getByRole("button", { name: "환불 지출 작성" }));
+      expect(await screen.findByText(/이동: \/ledger\/new\?refund_student=1&r=withdrawn&n=1&e=0&i=/)).toBeInTheDocument();
+    });
+
+    it("계산 결과가 0원이면 환불 지출 작성을 막고, 세칙이 없으면 계산하지 않는다", async () => {
+      vi.mocked(listFeePolicies).mockResolvedValue([policy]);
+      renderPage();
+      await screen.findByLabelText("학생회비 요약");
+      openTab("환불 계산기");
+      await userEvent.type(await screen.findByLabelText("학번·이름 검색"), "김가");
+      await userEvent.click(screen.getByRole("button", { name: "선택" }));
+      fireEvent.change(screen.getByLabelText("등록한 학기 수"), { target: { value: "6" } }); // 0% from the 7th semester
+      expect(screen.getByRole("button", { name: "환불 지출 작성" })).toBeDisabled();
+      expect(screen.getByText(/0원이면 지출을 만들 수 없습니다/)).toBeInTheDocument();
+    });
+
+    it("쓰기 뒤 세칙을 다시 읽지 못하면 이전 세칙으로 계산하지 않고 세칙·계산기 탭을 비운다", async () => {
+      let fail = false;
+      vi.mocked(listFeePolicies).mockImplementation(() => (fail ? Promise.reject(new Error("x")) : Promise.resolve([policy])));
+      renderPage();
+      await screen.findByLabelText("학생회비 요약");
+      openTab("환불 세칙");
+      expect(await screen.findByLabelText("현재 적용 세칙")).toBeInTheDocument();
+      fail = true;
+      fireEvent.click(screen.getByRole("button", { name: "변경 요청" })); // a write: the data is read again
+      expect(await screen.findByText("환불 세칙을 불러오지 못했습니다.")).toBeInTheDocument();
+      expect(screen.queryByLabelText("현재 적용 세칙")).not.toBeInTheDocument();
+      openTab("환불 계산기");
+      expect(screen.queryByLabelText("학번·이름 검색")).not.toBeInTheDocument();
+    });
+
+    it("읽기 전용 연도에는 세칙 요청 입력과 환불 지출 작성이 없다", async () => {
+      renderPage(makeCtx({ readOnlyReason: "closed" }));
+      await screen.findByLabelText("학생회비 요약");
+      openTab("환불 세칙");
+      expect(screen.queryByRole("button", { name: "변경 요청" })).not.toBeInTheDocument();
+    });
   });
 });

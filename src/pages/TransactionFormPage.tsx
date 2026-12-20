@@ -18,13 +18,37 @@ import {
   uploadEvidence,
 } from "../lib/db/ledger";
 import { listEventLinks, loadEventData, setEventPayments, type EventData } from "../lib/db/events";
+import {
+  addTransactionEvidence,
+  getRefundLink,
+  listFeePolicies,
+  listTransactionEvidences,
+  removeTransactionEvidence,
+  setRefundLink,
+} from "../lib/db/refunds";
 import { ALLOWED_EXTENSIONS, fileError, ocrReceipt } from "../lib/api";
 import { KIND_LABELS, canWriteCarryover, counterpartyLabel, formatWon, parseAmount, priorYearForCorrection } from "../lib/ledgerFormat";
 import { notify } from "../components/Toast";
 import EvidenceView from "../components/EvidenceView";
 import PaymentLinksField, { checkLinks, type LinkDraft } from "../components/PaymentLinksField";
 import EventPaymentsField from "../components/EventPaymentsField";
-import { checkPaymentAgainstCohort, studentFees } from "../lib/fees";
+import ExtraEvidencesField, { draftKey, planEvidenceSync, type ExtraDraft } from "../components/ExtraEvidencesField";
+import RefundCalculator from "../components/RefundCalculator";
+import StudentPicker from "../components/StudentPicker";
+import { checkPaymentAgainstCohort, countedRefunds, studentFees } from "../lib/fees";
+import {
+  INITIAL_CALC,
+  MAX_ADJUST_REASON,
+  buildLink,
+  buildManualLink,
+  calcFromLink,
+  calcFromQuery,
+  calculateRefund,
+  currentPolicy,
+  parseCount,
+  toInput,
+  type CalcState,
+} from "../lib/refund";
 import { checkEventLinks, checkEventPayment, eventPaid, participantViews, type EventLinkDraft } from "../lib/eventFees";
 import type {
   Category,
@@ -32,10 +56,13 @@ import type {
   EventPayment,
   EvidenceInput,
   FeeData,
+  FeePolicy,
   LedgerEvent,
   StudentPayment,
+  StudentRefund,
   Transaction,
   TransactionDetail,
+  TransactionEvidence,
   TransactionKind,
 } from "../types/ledger";
 import type { FiscalYear, OrgContextValue } from "../types/org";
@@ -49,6 +76,9 @@ interface Loaded {
   links: StudentPayment[]; // the edited row's links, or the corrected original's (a correction starts with them)
   event: EventData | null; // participants and payments of the year's events; null for whoever cannot read the roster
   eventLinks: EventPayment[]; // the same for the row's participant links
+  policies: FeePolicy[]; // every version of the refund rules; empty for whoever cannot read the roster
+  refundLink: StudentRefund | null; // the edited row's refund link, or the corrected original's (a correction starts with it)
+  extras: TransactionEvidence[]; // the same for the row's extra documents
 }
 
 export default function TransactionFormPage({ ctx }: { ctx: OrgContextValue }) {
@@ -79,9 +109,12 @@ export default function TransactionFormPage({ ctx }: { ctx: OrgContextValue }) {
       roster && srcId != null ? listPaymentLinks(srcId) : [],
       roster ? loadEventData(orgId, yearId, true) : null,
       roster && srcId != null ? listEventLinks(srcId) : [],
+      roster ? listFeePolicies(orgId) : [],
+      roster && srcId != null ? getRefundLink(srcId) : null,
+      roster && srcId != null ? listTransactionEvidences(srcId) : [],
     ]).then(
-      ([categories, events, src, like, fee, links, event, eventLinks]) =>
-        !stale && setData({ categories, events, src, like: like?.tx ?? null, fee, links, event, eventLinks }),
+      ([categories, events, src, like, fee, links, event, eventLinks, policies, refundLink, extras]) =>
+        !stale && setData({ categories, events, src, like: like?.tx ?? null, fee, links, event, eventLinks, policies, refundLink, extras }),
       () => !stale && setError("거래 정보를 불러오지 못했습니다."),
     );
     return () => {
@@ -116,6 +149,7 @@ const CONFIRM_DUPLICATE =
 
 function TransactionForm({ ctx, year, data, editing }: { ctx: OrgContextValue; year: FiscalYear; data: Loaded; editing: boolean }) {
   const navigate = useNavigate();
+  const roster = ctx.canReadRoster;
   const tx = data.src?.tx ?? null;
   const like = data.like?.kind === "carryover" ? null : data.like;
   const start = tx ?? like; // kind, category and event; an event belongs to one year
@@ -123,7 +157,11 @@ function TransactionForm({ ctx, year, data, editing }: { ctx: OrgContextValue; y
   const likeCategory = like && data.categories.some((c) => c.id === like.category_id && !c.hidden) ? like.category_id : null;
   const likeEvent =
     like && like.fiscal_year_id === year.id && data.events.some((e) => e.id === like.event_id && !e.hidden) ? like.event_id : null;
-  const startCategory = tx ? tx.category_id : likeCategory;
+  const [search] = useSearchParams();
+  // From the fee settings page's calculator: ?refund_student=…&r=…&n=…: a new 환불 expense with the calculation filled in
+  const prefill = !tx && !like ? calcFromQuery(search) : null;
+  const refundCategory = data.categories.find((c) => c.student_refund && !c.hidden);
+  const startCategory = tx ? tx.category_id : (likeCategory ?? (prefill ? (refundCategory?.id ?? null) : null));
   const startEvent = tx ? tx.event_id : likeEvent;
   const prior = priorYearForCorrection(ctx.years, year);
   const [kind, setKind] = useState<TransactionKind>(start?.kind ?? "expense");
@@ -142,13 +180,23 @@ function TransactionForm({ ctx, year, data, editing }: { ctx: OrgContextValue; y
     data.eventLinks.map((l) => ({ participant_id: l.participant_id, amount: String(l.amount) })),
   );
   const fee = data.fee;
-  // The approved row this one replaces: its links stop counting once this is approved, so they are not "already paid"
+  // The approved row this one replaces: its links and its refund stop counting once this is approved, so they are not "already paid"
   const replacedId = editing ? (tx?.replaces_id ?? null) : (tx?.id ?? null);
   const fees = useMemo(() => {
     if (!fee) return new Map();
     const payments = fee.payments.filter((p) => p.transaction_id == null || p.transaction_id !== replacedId);
-    return studentFees(fee.students, fee.fees, payments, new Set(fee.entries.map((e) => e.id)));
+    return studentFees(fee.students, fee.fees, payments, new Set(fee.entries.map((e) => e.id)), countedRefunds(fee.refunds, fee.refundEntries, replacedId));
   }, [fee, replacedId]);
+  // 학생 환불 (5-2): the student, the calculator's inputs, the amount's own reason, and the extra documents
+  const [refundStudent, setRefundStudent] = useState<number | null>(data.refundLink?.student_id ?? prefill?.studentId ?? null);
+  const [calc, setCalc] = useState<CalcState>(data.refundLink ? calcFromLink(data.refundLink) : (prefill?.state ?? INITIAL_CALC));
+  const [adjust, setAdjust] = useState(typeof data.refundLink?.applied_rule_snapshot.reason === "string" ? data.refundLink.applied_rule_snapshot.reason : "");
+  const [amountTouched, setAmountTouched] = useState(tx != null); // a saved row keeps its amount until "계산 금액 넣기"
+  const [extras, setExtras] = useState<ExtraDraft[]>(() =>
+    data.extras.map((row) => (editing ? { key: draftKey(), kind: "saved", row } : { key: draftKey(), kind: "inherit", row, label: row.label })),
+  );
+  const uploadedExtras = useRef(new Map<File, { path: string; hash: string }>()); // reused when a save is retried
+  const policy = useMemo(() => currentPolicy(data.policies, ctx.years, year), [data.policies, ctx.years, year]);
   const event = data.event;
   // Each participant of the chosen event with the fee that applies to them (the original's own links do not count as paid)
   const eventViews = useMemo(() => {
@@ -202,7 +250,42 @@ function TransactionForm({ ctx, year, data, editing }: { ctx: OrgContextValue; y
   // Only 행사 참가비 income rows take participant links, like the 학생회비 ones
   const isEventFee = kind === "income" && data.categories.some((c) => String(c.id) === categoryId && c.event_fee);
   const eventLinkError = isEventFee && event ? checkEventLinks(eventLinks, amountResult.value).error : null;
-  const dialogRows: DialogRow[] = isEventFee
+  // Only 환불 expense rows take a student and extra documents; like the transfers below they carry no name in the ledger text
+  const isRefund = kind === "expense" && data.categories.some((c) => String(c.id) === categoryId && c.student_refund);
+  const refundStudentRow = fee?.students.find((s) => s.id === refundStudent) ?? null;
+  const refundFee = refundStudentRow ? fees.get(refundStudentRow.id) : undefined;
+  const refundInput =
+    isRefund && refundStudentRow
+      ? toInput(calc, refundStudentRow, { netPaid: refundFee?.paid ?? 0, due: refundFee?.due ?? null }, policy?.policy ?? null)
+      : null;
+  const refundResult = refundInput ? calculateRefund(refundInput) : null;
+  // With no calculation (no policy in force) the amount is the officer's and needs its reason: the calculated amount is then 0
+  const manualRefund = isRefund && refundStudentRow != null && refundInput == null && calc.reason !== "overpayment" && !policy;
+  const calculated = refundResult?.calculatedAmount ?? 0;
+  const needsAdjust = isRefund && amountResult.value != null && amountResult.value !== calculated;
+  const adjustError = needsAdjust && (adjust.trim() === "" || [...adjust].length > MAX_ADJUST_REASON);
+  const overNet = isRefund && refundFee != null && amountResult.value != null && amountResult.value > Math.max(refundFee.paid, 0);
+  const refundError = isRefund
+    ? !roster
+      ? "학생 환불은 학생 명단을 볼 수 있는 임원만 작성할 수 있습니다."
+      : refundStudentRow == null
+        ? "환불받는 학생을 고르세요."
+        : refundInput == null && !manualRefund
+          ? "환불 계산에 필요한 값을 확인하세요(등록한 학기 수 0~20, 물품 수량 0~100)."
+          : adjustError
+            ? "계산된 금액과 다른 금액입니다. 사유를 적어 주세요(200자까지)."
+            : overNet
+              ? "환불 금액이 이 학생의 순납부액보다 큽니다."
+              : null
+    : null;
+  const noEvidence = isRefund && evidence.kind === "none" && extras.length === 0; // the DB wants one document before a refund is submitted
+  // The calculated amount fills the amount until the officer types their own
+  useEffect(() => {
+    if (isRefund && !amountTouched && refundResult) setAmount(refundResult.calculatedAmount > 0 ? String(refundResult.calculatedAmount) : "");
+  }, [isRefund, amountTouched, refundResult?.calculatedAmount]); // eslint-disable-line react-hooks/exhaustive-deps
+  const dialogRows: DialogRow[] = isRefund
+    ? [{ key: refundStudent ?? 0, label: refundStudentRow ? `${refundStudentRow.name} (${refundStudentRow.student_no})` : "학생", amount: amountResult.value ?? 0, badge: null }]
+    : isEventFee
     ? eventLinks.map((l) => {
         const v = eventViews.find((x) => x.participant.id === l.participant_id);
         const c = checkEventPayment(v?.due ?? null, v?.paid ?? 0, Number(l.amount));
@@ -226,11 +309,14 @@ function TransactionForm({ ctx, year, data, editing }: { ctx: OrgContextValue; y
       });
   // 학생회비 and 참가비 deposits come by bank transfer: no receipt or depositor; the summary names no one (the ledger
   // is read beyond the roster's readers), and who paid is in the links
-  const transfer = isFee || isEventFee;
-  const feeSummaryText = isEventFee
-    ? `행사 참가비${eventLinks.length > 0 ? ` (${eventLinks.length}명)` : ""}`
-    : `학생회비 납부${links.length > 0 ? ` (${links.length}명)` : ""}`;
+  const transfer = isFee || isEventFee || isRefund;
+  const feeSummaryText = isRefund
+    ? "학생회비 환불"
+    : isEventFee
+      ? `행사 참가비${eventLinks.length > 0 ? ` (${eventLinks.length}명)` : ""}`
+      : `학생회비 납부${links.length > 0 ? ` (${links.length}명)` : ""}`;
   const valid =
+    refundError == null &&
     linkError == null &&
     eventLinkError == null &&
     amountResult.value != null &&
@@ -321,6 +407,41 @@ function TransactionForm({ ctx, year, data, editing }: { ctx: OrgContextValue; y
     return true;
   }
 
+  function makeLink(studentId: number) {
+    if (refundInput && refundResult) {
+      return buildLink({ studentId, policyId: policy?.id ?? null, input: refundInput, result: refundResult, adjustment: needsAdjust ? adjust : "" });
+    }
+    return buildManualLink({
+      studentId,
+      reason: calc.reason,
+      consumedSemesters: parseCount(calc.consumed, 0, 20) ?? 0,
+      netPaid: refundFee?.paid ?? 0,
+      entryType: refundStudentRow!.entry_type,
+      adjustment: adjust,
+    });
+  }
+
+  /** Make the stored extra documents match the form. It reads what the row holds first, so a retry after a partial failure never meets "이미 붙인 파일입니다". */
+  async function syncExtras(rowId: number, uid: string | null, drafts: ExtraDraft[]) {
+    const current = await listTransactionEvidences(rowId);
+    const plan = planEvidenceSync(current, drafts, (f) => uploadedExtras.current.get(f)?.path);
+    for (const row of plan.remove) await removeTransactionEvidence(row.id); // first: it frees room under the limit of ten
+    for (const d of plan.add) {
+      if (d.kind === "inherit") {
+        // A correction takes over the original's document with the original's own hash
+        await addTransactionEvidence(rowId, d.row.path, d.row.file_hash, d.label.trim());
+        continue;
+      }
+      let up = uploadedExtras.current.get(d.file);
+      if (!up) {
+        const [path, hash] = await Promise.all([uploadEvidence(d.file, uid), fileSha256(d.file)]);
+        up = { path, hash };
+        uploadedExtras.current.set(d.file, up);
+      }
+      await addTransactionEvidence(rowId, up.path, up.hash, d.label.trim());
+    }
+  }
+
   async function save(thenSubmit: boolean) {
     if (!valid || amountResult.value == null) return;
     const input: DraftInput = {
@@ -335,12 +456,13 @@ function TransactionForm({ ctx, year, data, editing }: { ctx: OrgContextValue; y
       counterparty: transfer ? "" : counterparty,
       memo,
       prior_year_correction: !carryover && correction,
-      event_id: carryover || isFee || eventId === "" ? null : Number(eventId),
+      event_id: carryover || isFee || isRefund || eventId === "" ? null : Number(eventId),
     };
     setBusy(true);
     setError(null);
     try {
-      const uid = evidence.kind === "new" ? await currentUserId() : null; // the account this save belongs to
+      const newFile = evidence.kind === "new" || (isRefund && extras.some((d) => d.kind === "new"));
+      const uid = newFile ? await currentUserId() : null; // the account this save belongs to
       const newId = await saveDraft(input);
       setSavedId(newId);
       // Before the evidence: declining a duplicate stops there, and the links must already be saved
@@ -348,6 +470,9 @@ function TransactionForm({ ctx, year, data, editing }: { ctx: OrgContextValue; y
       if (isEventFee && event) {
         await setEventPayments(newId, eventLinks.map((l) => ({ participant_id: l.participant_id, amount: Number(l.amount) })));
       }
+      // Never without roster access: null would remove a link the caller cannot see. A row moved out of 환불 loses its link in save_draft
+      if (roster && isRefund && refundStudentRow) await setRefundLink(newId, makeLink(refundStudentRow.id));
+      if (roster && (isRefund || data.extras.length > 0)) await syncExtras(newId, uid, isRefund ? extras : []);
       if (!(await syncEvidence(newId, uid))) {
         // The draft is saved; the uploaded file stays for a retry, and nothing is submitted
         setError("임시저장은 했지만 증빙은 붙이지 않았습니다. 다른 파일을 고르거나 다시 저장해 중복 의심으로 붙일 수 있습니다.");
@@ -468,7 +593,31 @@ function TransactionForm({ ctx, year, data, editing }: { ctx: OrgContextValue; y
         {isFee && fee && (
           <PaymentLinksField students={fee.students} fees={fees} links={links} txAmount={amountResult.value} disabled={busy} onChange={setLinks} />
         )}
-        {!carryover && !isFee && (events.length > 0 || isEventFee || eventId !== "") && (eventOpen || isEventFee || eventId !== "" ? (
+        {isRefund && (
+          <fieldset className="space-y-2 rounded border border-slate-200 p-3 text-sm" disabled={busy}>
+            <legend className="px-1 font-medium">학생 환불</legend>
+            {!roster || !fee ? (
+              <p role="alert" className="text-amber-700">학생 환불은 학생 명단을 볼 수 있는 임원만 작성할 수 있습니다.</p>
+            ) : (
+              <>
+                <StudentPicker students={fee.students} value={refundStudent} onChange={setRefundStudent} disabled={busy} />
+                {refundStudentRow && (
+                  <RefundCalculator
+                    student={refundStudentRow}
+                    fee={refundFee}
+                    policy={policy?.policy ?? null}
+                    state={calc}
+                    result={refundResult}
+                    disabled={busy}
+                    onChange={setCalc}
+                  />
+                )}
+              </>
+            )}
+          </fieldset>
+        )}
+        {isRefund && roster && fee && <ExtraEvidencesField drafts={extras} disabled={busy} onChange={setExtras} />}
+        {!carryover && !isFee && !isRefund && (events.length > 0 || isEventFee || eventId !== "") && (eventOpen || isEventFee || eventId !== "" ? (
           <label className="block text-sm">
             행사
             <select
@@ -512,9 +661,27 @@ function TransactionForm({ ctx, year, data, editing }: { ctx: OrgContextValue; y
         </label>
         <label className="block text-sm">
           금액
-          <input inputMode="numeric" className={field} value={amount} onChange={(e) => setAmount(e.target.value)} />
+          <input inputMode="numeric" className={field} value={amount} onChange={(e) => { setAmount(e.target.value); setAmountTouched(true); }} />
         </label>
         {amount !== "" && amountResult.error && <p role="alert" className="text-sm text-red-600">{amountResult.error}</p>}
+        {isRefund && refundResult && (
+          <p className="text-sm text-slate-600">
+            계산된 환불 금액 {formatWon(refundResult.calculatedAmount)}
+            {amountResult.value !== refundResult.calculatedAmount && (
+              <button type="button" className="ml-2 rounded border border-slate-300 px-2 py-0.5 text-xs" onClick={() => { setAmountTouched(false); setAmount(refundResult.calculatedAmount > 0 ? String(refundResult.calculatedAmount) : ""); }}>
+                계산 금액 넣기
+              </button>
+            )}
+          </p>
+        )}
+        {needsAdjust && refundStudentRow && (
+          <label className="block text-sm">
+            금액 조정 사유 (계산 금액과 다른 금액입니다 · 200자까지, 학생 이름·계좌는 적지 마세요)
+            <textarea aria-label="조정 사유" maxLength={MAX_ADJUST_REASON} className={field} value={adjust} onChange={(e) => setAdjust(e.target.value)} />
+          </label>
+        )}
+        {isRefund && refundError && <p role="status" className="text-sm text-amber-700">{refundError}</p>}
+        {noEvidence && <p role="status" className="text-sm text-amber-700">제출하려면 이체확인증·학적변동확인서 등 증빙을 1건 이상 붙여 주세요(임시저장은 증빙 없이도 됩니다).</p>}
         {!transfer && (
           <>
             <label className="block text-sm">
@@ -539,7 +706,7 @@ function TransactionForm({ ctx, year, data, editing }: { ctx: OrgContextValue; y
           <button
             ref={submitButton}
             type="button"
-            disabled={!valid || busy || reading}
+            disabled={!valid || busy || reading || noEvidence}
             onClick={() => (transfer ? setConfirming(true) : void save(true))}
             className="rounded bg-slate-900 px-3 py-1.5 text-sm text-white disabled:opacity-50"
           >
@@ -549,9 +716,10 @@ function TransactionForm({ ctx, year, data, editing }: { ctx: OrgContextValue; y
       </form>
       {confirming && amountResult.value != null && (
         <SubmitDialog
-          title={isEventFee ? "행사 참가비 제출 확인" : "학생회비 제출 확인"}
-          listLabel={isEventFee ? "연결된 참가자" : "연결된 학생"}
+          title={isRefund ? "학생 환불 제출 확인" : isEventFee ? "행사 참가비 제출 확인" : "학생회비 제출 확인"}
+          listLabel={isRefund ? "환불받는 학생" : isEventFee ? "연결된 참가자" : "연결된 학생"}
           emptyText={isEventFee ? "연결된 참가자가 없습니다." : "연결된 학생이 없습니다."}
+          note={needsAdjust ? `계산 금액 ${formatWon(calculated)}과 다른 금액입니다.` : undefined}
           date={actualDate}
           amount={amountResult.value}
           rows={dialogRows}
@@ -580,6 +748,7 @@ function SubmitDialog(props: {
   date: string;
   amount: number;
   rows: DialogRow[];
+  note?: string;
   busy: boolean;
   onCancel(): void;
   onConfirm(): void;
@@ -623,6 +792,7 @@ function SubmitDialog(props: {
           <p className="text-slate-600">{props.emptyText}</p>
         )}
         {off > 0 && <p className="text-amber-700">기준과 다른 금액이 {off}명 있습니다.</p>}
+        {props.note && <p className="text-amber-700">{props.note}</p>}
         {props.rows.length > 0 && rest > 0 && <p className="text-amber-700">미연결 {formatWon(rest)}</p>}
         <div className="flex justify-end gap-2">
           <button type="button" autoFocus disabled={busy} onClick={onCancel} className="rounded border border-slate-300 px-3 py-1.5 disabled:opacity-50">

@@ -151,6 +151,31 @@ describe("RequestsPanel", () => {
     expect(await screen.findByText("회비 기준 연도 변경: 김가나(2026000009) → 2025년도")).toBeInTheDocument();
   });
 
+  it("입학 구분 변경 요청은 이름(학번)과 구분으로 보여 주고, 명단을 읽을 수 없으면 목록에서 뺀다", async () => {
+    vi.mocked(requestStudentNames).mockResolvedValue(new Map([[9, "김가나(2026000009)"]]));
+    const list = [req(1, { kind: "student_entry_type", payload: { student_id: 9, entry_type: "transfer" } }), req(2)];
+    renderPanel(makeCtx(), [], list);
+    expect(await screen.findByText("입학 구분 변경: 김가나(2026000009) → 편입")).toBeInTheDocument();
+    cleanup();
+    vi.mocked(requestStudentNames).mockClear();
+    renderPanel(makeCtx({ canReadRoster: false }), [], list);
+    expect(await screen.findByText(/회의비/)).toBeInTheDocument();
+    expect(screen.queryByText(/입학 구분 변경/)).not.toBeInTheDocument();
+    expect(requestStudentNames).not.toHaveBeenCalled();
+  });
+
+  it("환불 세칙 요청은 요율·기한·단위·개인 물품을 보여 준다", async () => {
+    const policy = {
+      regular: { rates: [1, 0.7, 0] }, transfer: { rates: [1, 0.4] }, early_days: 14, rounding_unit: 1000,
+      personal_items: [{ name: "과잠", unit_cost: 50000 }],
+    };
+    renderPanel(makeCtx(), [], [req(1, { kind: "fee_policy", payload: { policy } })]);
+    const text = (await screen.findByText(/환불 세칙/)).textContent ?? "";
+    expect(text).toContain("100%, 70%, 0%");
+    expect(text).toContain("14일");
+    expect(text).toContain("과잠");
+  });
+
   it("과거 납부 요청은 명단 열람 가능 임원에게만 펼쳐 보는 상세 목록(이름·학번·금액·근거·메모)을 보여준다", async () => {
     vi.mocked(requestStudentNames).mockResolvedValue(new Map([[9, "김가나(2023000009)"]]));
     const legacyReq = req(1, {

@@ -1,14 +1,21 @@
-import { useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router";
 import FeeSummaryView from "../components/FeeSummaryView";
 import { FeesTab, LegacyTab, btn } from "../components/FeeTabs";
+import PolicyTab from "../components/PolicyTab";
+import RefundCalcTab from "../components/RefundCalcTab";
 import { useRosterData } from "../hooks/useRosterData";
+import { listFeePolicies } from "../lib/db/refunds";
 import { feeSummary } from "../lib/fees";
+import { currentPolicy } from "../lib/refund";
+import type { FeePolicy } from "../types/ledger";
 import type { OrgContextValue } from "../types/org";
 
 const TABS = [
   ["fees", "회비 기준"],
   ["legacy", "과거 납부"],
+  ["policy", "환불 세칙"],
+  ["refund", "환불 계산기"],
 ] as const;
 type Tab = (typeof TABS)[number][0];
 
@@ -18,6 +25,28 @@ export default function FeesPage({ ctx }: { ctx: OrgContextValue }) {
   const yearId = ctx.year?.id;
   const [tab, setTab] = useState<Tab>("fees");
   const { data, fees, error, loading, busy, actionError, act, reload } = useRosterData(ctx);
+  const orgId = ctx.organization?.id;
+  const roster = ctx.canReadRoster;
+  const [policies, setPolicies] = useState<FeePolicy[] | null>(null);
+  const [policyError, setPolicyError] = useState<string | null>(null);
+  // A policy request is approved elsewhere: the list is read again whenever a write here has finished (loading ends)
+  useEffect(() => {
+    if (orgId == null || !roster || loading) return;
+    let stale = false;
+    setPolicyError(null);
+    listFeePolicies(orgId).then(
+      (p) => !stale && setPolicies(p),
+      () => {
+        if (stale) return;
+        setPolicies(null); // never calculate from rules that may have been replaced meanwhile
+        setPolicyError("환불 세칙을 불러오지 못했습니다.");
+      },
+    );
+    return () => {
+      stale = true;
+    };
+  }, [orgId, roster, loading]);
+  const current = useMemo(() => (policies && ctx.year ? currentPolicy(policies, ctx.years, ctx.year) : null), [policies, ctx.years, ctx.year]);
 
   if (!ctx.organization) return <p className="text-slate-500">선택된 학과가 없습니다.</p>;
   if (!ctx.canReadRoster) return <p className="text-slate-500">회비 설정은 진행 중이거나 인계 대기 중인 연도의 임원만 볼 수 있습니다.</p>;
@@ -73,9 +102,14 @@ export default function FeesPage({ ctx }: { ctx: OrgContextValue }) {
           </div>
         )}
         {!error && !data && <p className="text-slate-500">불러오는 중…</p>}
+        {policyError && <p role="alert" className="text-sm text-red-600">{policyError}</p>}
         {data && tab === "fees" && (
           <FeesTab students={data.students} fees={data.fees} writable={writable} busy={busy || loading || error != null} act={act} yearId={yearId} />
         )}
+        {data && policies && tab === "policy" && (
+          <PolicyTab policies={policies} years={ctx.years} current={current} writable={writable} busy={busy || loading || error != null} act={act} yearId={yearId} />
+        )}
+        {data && policies && tab === "refund" && <RefundCalcTab students={data.students} fees={fees} policy={current} writable={writable} />}
         {data && tab === "legacy" &&
           (writable ? (
             <LegacyTab students={data.students} fees={data.fees} busy={busy || loading || error != null} act={act} yearId={yearId!} />

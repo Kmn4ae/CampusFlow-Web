@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { countEvidenceNeeded, listBankRows } from "../../lib/db/bank";
 import { listCategories, listLedgerEntries, listTransactions, loadFeeData, myInbox, myRequestInbox } from "../../lib/db/ledger";
 import type { BankRow } from "../../types/bank";
-import type { Category, ChangeRequest, Transaction } from "../../types/ledger";
+import type { Category, ChangeRequest, Student, Transaction } from "../../types/ledger";
 import { makeCtx } from "../../test/orgFixtures";
 import DashboardPage from "../DashboardPage";
 
@@ -22,7 +22,7 @@ const renderDash = (ctx = makeCtx()) =>
   );
 
 beforeEach(() => {
-  vi.mocked(loadFeeData).mockReset().mockResolvedValue({ students: [], fees: [], payments: [], entries: [] });
+  vi.mocked(loadFeeData).mockReset().mockResolvedValue({ students: [], fees: [], payments: [], entries: [], refunds: [], refundEntries: [] });
   vi.mocked(listLedgerEntries).mockReset().mockResolvedValue([]);
   vi.mocked(myInbox).mockReset().mockResolvedValue([]);
   vi.mocked(myRequestInbox).mockReset().mockResolvedValue([]);
@@ -128,14 +128,14 @@ describe("DashboardPage", () => {
   });
 
   it("명단을 읽을 수 있으면 학생 명단 특이사항을 인원수로만 보여주고(금액 카드 없음), 아니면 명단을 부르지도 않는다", async () => {
-    const student = (id: number, status: "enrolled" | "unknown" = "enrolled") => ({
-      id, org_id: 1, student_no: `202600000${id}`, name: `학생${id}`, status, cohort: 2026, created_at: "", updated_at: "",
+    const student = (id: number, status: "enrolled" | "unknown" = "enrolled"): Student => ({
+      id, org_id: 1, student_no: `202600000${id}`, name: `학생${id}`, status, cohort: 2026, created_at: "", updated_at: "", entry_type: "regular",
     });
     vi.mocked(loadFeeData).mockResolvedValue({
       students: [student(1), student(2), student(3, "unknown")],
       fees: [{ id: 1, org_id: 1, cohort: 2026, amount: 300000, created_at: "", updated_at: "" }],
       payments: [{ id: 1, org_id: 1, student_id: 2, source: "legacy", transaction_id: null, amount: 100000, basis: "excel", request_id: 1, created_at: "" }],
-      entries: [],
+      entries: [], refunds: [], refundEntries: [],
     });
     renderDash();
     const link = await screen.findByRole("link", { name: /학생 명단 특이사항/ });
@@ -168,7 +168,7 @@ describe("DashboardPage", () => {
   it("입금 확인 필요 건수 링크는 은행 대조로 간다; 확인할 입금이 없으면 줄이 없다", async () => {
     vi.mocked(listBankRows).mockResolvedValue([{ id: 1, counterparty: "홍길동", remit_memo: "", in_amount: 30000, out_amount: 0, occurred_at: "2026-06-16T01:00:00+00:00", transaction_id: null } as BankRow]);
     vi.mocked(listTransactions).mockResolvedValue([]);
-    vi.mocked(loadFeeData).mockResolvedValue({ students: [{ id: 1, org_id: 1, name: "홍길동", student_no: "2024000001", status: "enrolled", cohort: 2024, created_at: "", updated_at: "" }], fees: [], payments: [], entries: [] });
+    vi.mocked(loadFeeData).mockResolvedValue({ students: [{ id: 1, org_id: 1, name: "홍길동", student_no: "2024000001", status: "enrolled", cohort: 2024, created_at: "", updated_at: "", entry_type: "regular" }], fees: [], payments: [], entries: [], refunds: [], refundEntries: [] });
     renderDash();
     expect(await screen.findByRole("link", { name: "입금 확인 필요 1건" })).toHaveAttribute("href", "/ledger/bank");
     cleanup();

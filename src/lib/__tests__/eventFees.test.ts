@@ -14,7 +14,7 @@ import { studentFees } from "../fees";
 import type { CohortFee, EventFee, EventParticipant, EventPayment, Student, StudentPayment, StudentStatus } from "../../types/ledger";
 
 const st = (id: number, status: StudentStatus = "enrolled", cohort = 2024): Student => ({
-  id, org_id: 1, student_no: `${cohort}00000${id}`, name: `학생${id}`, status, cohort, created_at: "", updated_at: "",
+  id, org_id: 1, student_no: `${cohort}00000${id}`, name: `학생${id}`, status, cohort, created_at: "", updated_at: "", entry_type: "regular",
 });
 const cohortFee = (cohort: number, amount: number): CohortFee => ({ id: cohort, org_id: 1, cohort, amount, created_at: "", updated_at: "" });
 const legacy = (student_id: number, amount: number): StudentPayment => ({

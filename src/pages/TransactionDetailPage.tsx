@@ -21,13 +21,28 @@ import {
   STATUS_LABELS,
   auditChanges,
   counterpartyLabel,
+  describeLinkAudit,
   formatWon,
   isBlankReason,
 } from "../lib/ledgerFormat";
 import { listEventLinks, participantsByIds } from "../lib/db/events";
+import { getRefundLink, listLinkHistory, listTransactionEvidences } from "../lib/db/refunds";
+import { ENTRY_TYPE_LABELS, REFUND_REASON_LABELS } from "../lib/refund";
 import { notify } from "../components/Toast";
 import EvidenceView from "../components/EvidenceView";
-import type { Category, EventParticipant, EventPayment, LedgerEvent, Student, StudentPayment, TransactionAction, TransactionDetail } from "../types/ledger";
+import type {
+  AuditLogEntry,
+  Category,
+  EventParticipant,
+  EventPayment,
+  LedgerEvent,
+  Student,
+  StudentPayment,
+  StudentRefund,
+  TransactionAction,
+  TransactionDetail,
+  TransactionEvidence,
+} from "../types/ledger";
 
 /** A row's student links with the linked students (both only for whoever can read the roster). */
 async function loadLinks(id: number): Promise<{ links: StudentPayment[]; students: Map<number, Student> }> {
@@ -49,6 +64,18 @@ async function loadEventLinks(id: number): Promise<{ links: EventPayment[]; labe
 }
 import type { OrgContextValue } from "../types/org";
 
+/** A row's refund link, extra documents and their history, with the refunded student; roster readers only. Throws when any read fails. */
+async function loadRefund(id: number): Promise<{
+  refund: StudentRefund | null;
+  evidences: TransactionEvidence[];
+  history: AuditLogEntry[];
+  student: Student | null;
+}> {
+  const [refund, evidences, history] = await Promise.all([getRefundLink(id), listTransactionEvidences(id), listLinkHistory(id)]);
+  const student = refund ? ((await studentsByIds([refund.student_id]))[0] ?? null) : null;
+  return { refund, evidences, history, student };
+}
+
 const day = (s: string) => s.slice(0, 10);
 
 export default function TransactionDetailPage({ ctx }: { ctx: OrgContextValue }) {
@@ -61,6 +88,8 @@ export default function TransactionDetailPage({ ctx }: { ctx: OrgContextValue })
   const [events, setEvents] = useState<LedgerEvent[]>([]);
   const [links, setLinks] = useState<Awaited<ReturnType<typeof loadLinks>> | null>(null);
   const [eventLinks, setEventLinks] = useState<Awaited<ReturnType<typeof loadEventLinks>> | null>(null);
+  const [refundInfo, setRefundInfo] = useState<Awaited<ReturnType<typeof loadRefund>> | null>(null);
+  const [refundError, setRefundError] = useState(false);
   const roster = ctx.canReadRoster;
   const [error, setError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
@@ -78,9 +107,13 @@ export default function TransactionDetailPage({ ctx }: { ctx: OrgContextValue })
       yearId == null ? [] : listEvents(yearId),
       roster ? loadLinks(Number(id)) : null, // RLS gives others no links at all: "none" would be false, so nothing is shown
       roster ? loadEventLinks(Number(id)) : null,
+      // A failed refund read only blanks its own section: the rest of the page still works
+      roster ? loadRefund(Number(id)).then((r) => ({ r }), () => ({ r: null })) : { r: null },
     ]).then(
-      ([d, cats, evs, ls, els]) => {
+      ([d, cats, evs, ls, els, ref]) => {
         if (stale) return;
+        setRefundInfo(ref.r);
+        setRefundError(roster && ref.r == null);
         setDetail(d);
         setCategories(cats);
         setEvents(evs);
@@ -212,6 +245,10 @@ export default function TransactionDetailPage({ ctx }: { ctx: OrgContextValue })
           <EvidenceView path={tx.evidence_path} />
         </section>
       )}
+      {refundError && <p role="alert" className="text-sm text-red-600">환불 정보를 불러오지 못했습니다.</p>}
+      {refundInfo && tx.action === "record" && (refundInfo.refund || refundInfo.evidences.length > 0) && (
+        <RefundSection info={refundInfo} amount={tx.amount} />
+      )}
       {tx.evidence_total != null && tx.evidence_total !== tx.amount && (
         <p role="status" className="text-sm text-amber-700">
           영수증 합계 {formatWon(tx.evidence_total)}과 거래 금액 {formatWon(tx.amount)}이 다릅니다.
@@ -322,6 +359,11 @@ export default function TransactionDetailPage({ ctx }: { ctx: OrgContextValue })
       <section>
         <h3 className="mb-1 font-medium text-slate-900">변경 이력</h3>
         <ul className="space-y-2 text-sm">
+          {refundInfo?.history.map((h) => (
+            <li key={`l${h.id}`}>
+              {h.created_at.slice(0, 16).replace("T", " ")} · {who(h.actor)} · {describeLinkAudit(h)}
+            </li>
+          ))}
           {history.map((h) => (
             <li key={h.id}>
               {h.created_at.slice(0, 16).replace("T", " ")} · {who(h.actor)}
@@ -337,5 +379,56 @@ export default function TransactionDetailPage({ ctx }: { ctx: OrgContextValue })
         </ul>
       </section>
     </div>
+  );
+}
+
+/** The refund: who, why, the calculation against the amount actually paid, and the extra documents. */
+function RefundSection({ info, amount }: { info: Awaited<ReturnType<typeof loadRefund>>; amount: number }) {
+  const { refund, evidences, student } = info;
+  const snap = refund?.applied_rule_snapshot ?? {};
+  const adjustment = typeof snap.reason === "string" ? snap.reason : "";
+  return (
+    <section aria-label="학생 환불" className="max-w-lg space-y-2 text-sm">
+      {refund && (
+        <>
+          <h3 className="font-medium text-slate-900">학생 환불</h3>
+          <dl className="grid grid-cols-[8rem_1fr] gap-y-1">
+            <dt className="text-slate-500">환불받는 학생</dt>
+            <dd>{student ? `${student.student_no} ${student.name} (${ENTRY_TYPE_LABELS[student.entry_type]})` : `학생 #${refund.student_id}`}</dd>
+            <dt className="text-slate-500">사유</dt>
+            <dd>{REFUND_REASON_LABELS[refund.reason]}</dd>
+            <dt className="text-slate-500">등록한 학기 수</dt>
+            <dd>{refund.consumed_semesters}</dd>
+            <dt className="text-slate-500">환불율</dt>
+            <dd>{Math.round(Number(refund.applied_rate) * 1000) / 10}%</dd>
+            <dt className="text-slate-500">뺀 개인 물품</dt>
+            <dd>{refund.deducted_items.length === 0 ? "없음" : refund.deducted_items.map((i) => `${i.name} ${i.qty}개(${formatWon(i.unit_cost)})`).join(", ")}</dd>
+            <dt className="text-slate-500">계산 금액</dt>
+            <dd>{formatWon(refund.calculated_amount)}</dd>
+            <dt className="text-slate-500">실제 지급</dt>
+            <dd>{formatWon(amount)}</dd>
+            {amount !== refund.calculated_amount && (
+              <>
+                <dt className="text-slate-500">조정 사유</dt>
+                <dd>{adjustment || "(없음)"}</dd>
+              </>
+            )}
+          </dl>
+        </>
+      )}
+      {evidences.length > 0 && (
+        <div className="space-y-2">
+          <h3 className="font-medium text-slate-900">추가 증빙 ({evidences.length})</h3>
+          <ul className="space-y-2">
+            {evidences.map((e) => (
+              <li key={e.id} className="space-y-1">
+                <p className="font-medium">{e.label || "(이름 없음)"}</p>
+                <EvidenceView path={e.path} />
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </section>
   );
 }

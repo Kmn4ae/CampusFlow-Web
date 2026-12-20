@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
-import { checkPaymentAgainstCohort, cohortLabel, cohortOf, feeSummary, guessStatus, parseCohortInput, previewLegacy, previewRoster, remaining, rosterAlerts, studentFees } from "../fees";
-import type { CohortFee, Student, StudentPayment, StudentStatus, Transaction } from "../../types/ledger";
+import { checkPaymentAgainstCohort, cohortLabel, cohortOf, countedRefunds, feeSummary, guessStatus, parseCohortInput, previewLegacy, previewRoster, remaining, rosterAlerts, studentFees } from "../fees";
+import type { CohortFee, Student, StudentPayment, StudentRefund, StudentStatus, Transaction } from "../../types/ledger";
 
 const st = (id: number, student_no: string, status: StudentStatus = "enrolled", cohort = 2024, name = `학생${id}`): Student => ({
-  id, org_id: 1, student_no, name, status, cohort, created_at: "", updated_at: "",
+  id, org_id: 1, student_no, name, status, cohort, entry_type: "regular", created_at: "", updated_at: "",
 });
 const fee = (cohort: number, amount: number): CohortFee => ({ id: cohort, org_id: 1, cohort, amount, created_at: "", updated_at: "" });
 const link = (student_id: number, transaction_id: number, amount: number): StudentPayment => ({
@@ -26,14 +26,62 @@ describe("studentFees", () => {
       legacy(5, 1000),
     ];
     const f = studentFees(students, [fee(2024, 300000)], payments, new Set([10]));
-    expect(f.get(1)).toEqual({ due: 300000, paid: 300000, state: "paid" });
-    expect(f.get(2)).toEqual({ due: 300000, paid: 100000, state: "partial" });
-    expect(f.get(3)).toEqual({ due: 300000, paid: 350000, state: "over" });
+    expect(f.get(1)).toEqual({ due: 300000, paid: 300000, refunded: 0, state: "paid" });
+    expect(f.get(2)).toEqual({ due: 300000, paid: 100000, refunded: 0, state: "partial" });
+    expect(f.get(3)).toEqual({ due: 300000, paid: 350000, refunded: 0, state: "over" });
     expect(f.get(4)?.state).toBe("unpaid");
-    expect(f.get(5)).toEqual({ due: null, paid: 1000, state: "no_fee" });
+    expect(f.get(5)).toEqual({ due: null, paid: 1000, refunded: 0, state: "no_fee" });
     expect(remaining(f.get(2))).toBe(200000);
     expect(remaining(f.get(3))).toBe(0);
     expect(remaining(f.get(5))).toBeNull();
+  });
+});
+
+const refund = (student_id: number, transaction_id: number): StudentRefund =>
+  ({ id: transaction_id, org_id: 1, student_id, transaction_id }) as StudentRefund;
+
+describe("환불 (5-2): 순납부액 = 낸 돈 − 승인된 환불", () => {
+  const students = [st(1, "2024000001"), st(2, "2024000002", "withdrawn")];
+  const payments = [link(1, 10, 300000), link(2, 10, 300000)];
+  const approved = new Set([10]);
+
+  it("승인된 환불만 빼고, 승인 전 환불과 다른 학생의 환불은 영향이 없다", () => {
+    const refunds = [refund(1, 20), refund(1, 21), refund(2, 22)];
+    const entries = [entry(20, 100000), entry(22, 200000)]; // 21 is still a draft: not in the approved entries
+    const f = studentFees(students, [fee(2024, 300000)], payments, approved, countedRefunds(refunds, entries));
+    expect(f.get(1)).toEqual({ due: 300000, paid: 200000, refunded: 100000, state: "partial" });
+    expect(f.get(2)).toEqual({ due: 300000, paid: 100000, refunded: 200000, state: "partial" });
+  });
+
+  it("수정본이 바꾸는 원본의 환불은 빼지 않는다 (승인되면 원본은 대체됨)", () => {
+    const refunds = [refund(1, 20)];
+    const entries = [entry(20, 100000)];
+    expect(countedRefunds(refunds, entries, 20)).toEqual([]);
+    const f = studentFees(students, [fee(2024, 300000)], payments, approved, countedRefunds(refunds, entries, 20));
+    expect(f.get(1)).toEqual({ due: 300000, paid: 300000, refunded: 0, state: "paid" });
+  });
+
+  it("전액 환불하면 미납으로 돌아간다", () => {
+    const f = studentFees(students, [fee(2024, 300000)], payments, approved, [{ student_id: 1, amount: 300000 }]);
+    expect(f.get(1)?.state).toBe("unpaid");
+  });
+
+  it("떠난 학생의 환불 뒤 부족분은 금액 불일치로 세지 않지만, 재학생과 환불 없는 학생은 센다", () => {
+    const all = [st(1, "2024000001"), st(2, "2024000002", "withdrawn"), st(3, "2024000003", "transferred_out"), st(4, "2024000004", "withdrawn")];
+    const pays = [link(1, 10, 100000), link(2, 10, 300000), link(3, 10, 300000), link(4, 10, 100000)];
+    const f = studentFees(all, [fee(2024, 300000)], pays, approved, [
+      { student_id: 1, amount: 50000 },
+      { student_id: 2, amount: 100000 },
+      { student_id: 3, amount: 300000 },
+    ]);
+    // 1: 재학 부분 납부(환불도 받음) → 센다 / 2·3: 떠났고 환불함 → 안 센다 / 4: 떠났지만 환불 없음 → 센다
+    expect(rosterAlerts(all, f).mismatch).toBe(2);
+  });
+
+  it("전출·전과 상태 라벨과 파일의 값 추측", () => {
+    expect(guessStatus("전출")).toBe("transferred_out");
+    expect(guessStatus("전과")).toBe("transferred_out");
+    expect(guessStatus("자퇴")).toBe("withdrawn");
   });
 });
 

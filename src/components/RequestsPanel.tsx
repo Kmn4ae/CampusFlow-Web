@@ -124,7 +124,9 @@ export default function RequestsPanel({ ctx }: { ctx: OrgContextValue }) {
     let stale = false;
     setError(null);
     Promise.all([listCategories(orgId), listEvents(yearId), listRequests(yearId)])
-      .then(async ([categories, events, { requests, names }]) => {
+      .then(async ([categories, events, { requests: listed, names }]) => {
+        // The DB shows these to roster readers only; whoever cannot read the roster is shown none, whatever arrives
+        const requests = roster ? listed : listed.filter((r) => r.kind !== "student_entry_type");
         const pending = requests.filter(waiting);
         const [lists, students] = await Promise.all([
           // One failed lookup leaves that request without buttons; the others still render
