@@ -134,6 +134,45 @@ describe("SettlementPage", () => {
     expect(screen.getByRole("button", { name: "엑셀 내려받기" })).toBeEnabled();
   });
 
+  it("내부용을 고른 뒤 명단 권한이 사라지면 공개용으로 내려받는다", async () => {
+    const user = userEvent.setup();
+    const ctx = makeCtx();
+    const view = renderPage(ctx);
+    await user.click(screen.getByRole("tab", { name: "엑셀" }));
+    await user.click(screen.getByLabelText("내부용"));
+    view.rerender(
+      <MemoryRouter initialEntries={["/ledger/settlement"]}>
+        <SettlementPage ctx={{ ...ctx, canReadRoster: false }} />
+      </MemoryRouter>,
+    );
+    expect(screen.getByLabelText("공개용")).toBeChecked();
+    await user.click(screen.getByRole("button", { name: "엑셀 내려받기" }));
+    expect(exportSettlementExcel).toHaveBeenLastCalledWith(2, expect.anything(), "public");
+  });
+
+  it("연도를 바꾸면 이전 연도의 임원은 서명란에 남지 않고, 새 임원을 읽을 때까지 인쇄할 수 없다", async () => {
+    let finish!: (o: Awaited<ReturnType<typeof listYearOfficers>>) => void;
+    vi.mocked(listYearOfficers)
+      .mockResolvedValueOnce([officer(1, role(1, "총무"), "홍총무")])
+      .mockReturnValueOnce(new Promise((r) => (finish = r)));
+    const ctx = makeCtx();
+    const view = renderPage(ctx);
+    const sheet = await screen.findByRole("heading", { name: /수지결산서/ });
+    expect(within(sheet.closest("article")!).getByLabelText("결재자 서명란")).toHaveTextContent("홍총무");
+    const next = { ...ctx.year!, id: 3, year: 2027, starts_on: "2027-03-01", ends_on: "2028-02-29" };
+    view.rerender(
+      <MemoryRouter initialEntries={["/ledger/settlement"]}>
+        <SettlementPage ctx={{ ...ctx, year: next }} />
+      </MemoryRouter>,
+    );
+    await screen.findByRole("heading", { name: /2027년도 수지결산서/ });
+    expect(screen.queryByText("홍총무")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "인쇄" })).toBeDisabled();
+    finish([officer(2, role(1, "총무"), "김신임")]);
+    expect(await screen.findByText("김신임")).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole("button", { name: "인쇄" })).toBeEnabled());
+  });
+
   it("증빙철: 학생 돈은 빠지고, 사진 서명 URL을 받아 모두 불러온 뒤에야 인쇄할 수 있다", async () => {
     vi.mocked(evidenceUrls).mockResolvedValue(new Map([["u/evidence/a.jpg", "https://s/a"]]));
     const user = userEvent.setup();

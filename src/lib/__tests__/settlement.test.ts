@@ -197,6 +197,43 @@ describe("reconcile", () => {
     expect(rec.difference).toBe(0);
   });
 
+  it("rows of one second are ordered by the balance chain, not by id", () => {
+    // the withdrawal (id 2) came first: 100 -> 80, then the deposit (id 1): 80 -> 130; id order would say the opposite
+    const rec = reconcile({
+      bankRows: [bank(1, "2026-04-01T01:00:00+00:00", 0, 50, 130, null), bank(2, "2026-04-01T01:00:00+00:00", 20, 0, 80, null)],
+      ledgerClosing: 130,
+    });
+    expect(rec.rows.map((r) => r.id)).toEqual([2, 1]);
+    expect([rec.bankOpening, rec.bankClosing, rec.difference]).toEqual([100, 130, 0]);
+  });
+
+  it("a second's rows follow the row before them, and an unchainable tie keeps the id order", () => {
+    const rec = reconcile({
+      bankRows: [
+        bank(5, "2026-04-01T01:00:00+00:00", 0, 10, 110, null), // the day's first row: 100 -> 110
+        bank(8, "2026-04-02T01:00:00+00:00", 0, 20, 150, null), // 130 -> 150
+        bank(7, "2026-04-02T01:00:00+00:00", 0, 20, 130, null), // 110 -> 130, listed after id 8 by the import
+      ],
+      ledgerClosing: 150,
+    });
+    expect(rec.rows.map((r) => r.id)).toEqual([5, 7, 8]);
+    const tie = reconcile({ bankRows: [bank(4, "2026-04-01T01:00:00+00:00", 0, 5, 500, null), bank(3, "2026-04-01T01:00:00+00:00", 0, 5, 900, null)], ledgerClosing: 0 });
+    expect(tie.rows.map((r) => r.id)).toEqual([3, 4]); // no chain at all: id order, never a crash
+  });
+
+  it("when the balance returns to where it was, the row before decides which comes first", () => {
+    // 90 -> 100, then in one second +10 (100 -> 110) and -10 (110 -> 100): both could lead, only the +10 follows the 100
+    const rec = reconcile({
+      bankRows: [
+        bank(9, "2026-04-01T00:00:00+00:00", 0, 10, 100, null),
+        bank(5, "2026-04-01T01:00:00+00:00", 10, 0, 100, null),
+        bank(6, "2026-04-01T01:00:00+00:00", 0, 10, 110, null),
+      ],
+      ledgerClosing: 100,
+    });
+    expect(rec.rows.map((r) => r.id)).toEqual([9, 6, 5]);
+  });
+
   it("no rows: all three are null", () => {
     expect(reconcile({ bankRows: [], ledgerClosing: 42 })).toEqual({
       rows: [], linked: 0, needEvidence: 0, unlinkedIn: 0, bankOpening: null, bankClosing: null, ledgerClosing: 42, difference: null,
@@ -220,5 +257,10 @@ describe("periodError", () => {
     expect(msgs[0]).toBe(msgs[1]);
     expect(new Set([msgs[0], msgs[2], msgs[3]]).size).toBe(3);
     expect(msgs[3]).toBe(msgs[4]);
+    // a month or day that does not exist is a message, not an exception
+    for (const bad of ["2026-13-01", "2026-00-10", "2026-04-00", "2026-04-31"]) {
+      expect(periodError({ from: bad, to: "2026-04-30" }, year)).toBe(msgs[0]);
+      expect(periodError({ from: "2026-04-01", to: bad }, year)).toBe(msgs[0]);
+    }
   });
 });

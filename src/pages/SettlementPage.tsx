@@ -38,8 +38,8 @@ export default function SettlementPage({ ctx }: { ctx: OrgContextValue }) {
   const [chosenTab, setTab] = useState<Tab>("report");
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
-  const [officers, setOfficers] = useState<Officer[]>([]);
-  const [mode, setMode] = useState<SettlementMode>("public");
+  const [officers, setOfficers] = useState<{ yearId: number; list: Officer[] } | null>(null);
+  const [chosenMode, setMode] = useState<SettlementMode>("public");
   const [busy, setBusy] = useState(false);
   const [downloadError, setDownloadError] = useState<string | null>(null);
   const [bankRows, setBankRows] = useState<BankRow[] | null>(null);
@@ -54,6 +54,7 @@ export default function SettlementPage({ ctx }: { ctx: OrgContextValue }) {
   const yearId = year?.id;
   const orgId = organization?.id;
   const roster = ctx.canReadRoster;
+  const mode: SettlementMode = roster ? chosenMode : "public"; // a chosen 내부용 does not outlive the right to it (another organization)
   const tab: Tab = chosenTab === "bank" && !roster ? "report" : chosenTab; // the right can go (another organization): never keep showing bank rows
   const problem = year ? periodError(period, year) : "회계연도를 고르세요.";
   const ok = year != null && problem == null;
@@ -69,8 +70,8 @@ export default function SettlementPage({ ctx }: { ctx: OrgContextValue }) {
       .catch((e) => live && setLoadError(e instanceof Error ? e.message : "결산 자료를 불러오지 못했습니다."));
     // The signature boxes name the officers; a failure only leaves the names blank
     listYearOfficers(yearId, ctx.roles)
-      .then((o) => live && setOfficers(o))
-      .catch(() => live && setOfficers([]));
+      .then((list) => live && setOfficers({ yearId, list }))
+      .catch(() => live && setOfficers({ yearId, list: [] }));
     return () => {
       live = false;
     };
@@ -154,8 +155,9 @@ export default function SettlementPage({ ctx }: { ctx: OrgContextValue }) {
     });
   const tabs = (Object.keys(TAB_LABELS) as Tab[]).filter((t) => t !== "bank" || roster);
   // A revoked officer (resigned, removed) is not who signs today
-  const signers = officers.filter((o) => o.membership.status === "active").map((o) => ({ title: o.role.name, name: o.fullName ?? "" }));
-  const printable = tab !== "excel" && ok && !loadError && (tab === "report" ? report != null : tab === "evidence" ? evidence != null && (imagePaths === "" || urlsFor === imagePaths) && photosReady : recon != null);
+  const officersReady = officers?.yearId === yearId; // the previous year's officers never sign this year's sheet
+  const signers = (officers && officersReady ? officers.list : []).filter((o) => o.membership.status === "active").map((o) => ({ title: o.role.name, name: o.fullName ?? "" }));
+  const printable = tab !== "excel" && ok && !loadError && (tab === "report" ? report != null && officersReady : tab === "evidence" ? evidence != null && (imagePaths === "" || urlsFor === imagePaths) && photosReady : recon != null);
 
   if (!year || !organization) return <p className="text-sm text-slate-600">회계연도를 고르세요.</p>;
 

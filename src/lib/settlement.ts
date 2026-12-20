@@ -17,7 +17,10 @@ import type {
 import { kstText } from "./bank";
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
-const isDate = (s: string) => DATE.test(s) && new Date(`${s}T00:00:00Z`).toISOString().slice(0, 10) === s;
+const isDate = (s: string) => {
+  const t = Date.parse(`${s}T00:00:00Z`); // NaN for 2026-13-01, which would make toISOString() throw
+  return DATE.test(s) && Number.isFinite(t) && new Date(t).toISOString().slice(0, 10) === s;
+};
 
 /** Korean reason the period cannot be used, or null. */
 export function periodError(period: SettlementPeriod, year: Pick<FiscalYear, "starts_on" | "ends_on">): string | null {
@@ -149,9 +152,32 @@ export function evidenceSheet(args: {
   return data;
 }
 
+// Rows of one second have no reliable id order (the import numbers equal-second rows by amount, not by their place in the file):
+// the balance chain says which came first. A row follows the one whose balance is its "before" balance.
+const before = (r: BankRow) => r.balance - r.in_amount + r.out_amount;
+function chained(sorted: BankRow[]): BankRow[] {
+  const out: BankRow[] = [];
+  for (let i = 0; i < sorted.length; ) {
+    let j = i + 1;
+    while (j < sorted.length && Date.parse(sorted[j].occurred_at) === Date.parse(sorted[i].occurred_at)) j++;
+    const rest = sorted.slice(i, j);
+    while (rest.length > 1) {
+      const prev = out.length ? out[out.length - 1].balance : null;
+      const follows = prev == null ? undefined : rest.find((r) => before(r) === prev);
+      const head = rest.find((r) => !rest.some((o) => o !== r && o.balance === before(r))); // nobody leads into it
+      const pick = follows ?? head ?? rest[0];
+      rest.splice(rest.indexOf(pick), 1);
+      out.push(pick);
+    }
+    out.push(...rest);
+    i = j;
+  }
+  return out;
+}
+
 /** bankRows are already cut to the period. */
 export function reconcile(args: { bankRows: BankRow[]; ledgerClosing: number }): BankRecon {
-  const sorted = [...args.bankRows].sort((a, b) => Date.parse(a.occurred_at) - Date.parse(b.occurred_at) || a.id - b.id);
+  const sorted = chained([...args.bankRows].sort((a, b) => Date.parse(a.occurred_at) - Date.parse(b.occurred_at) || a.id - b.id));
   const rows: ReconRow[] = sorted.map((b) => {
     const status: ReconStatus = b.transaction_id != null ? "linked" : b.out_amount > 0 ? "need_evidence" : "unlinked_in";
     return {
