@@ -10,6 +10,7 @@ export type ExtraDraft =
   | { key: string; kind: "new"; file: File; label: string };
 
 export const MAX_EXTRA = 10;
+const CONVERTING = "사진을 변환하는 중…";
 export const MAX_LABEL = 50;
 export const LABEL_PRESETS = ["학적변동확인서", "통장사본", "이체확인증"];
 
@@ -54,7 +55,8 @@ export default function ExtraEvidencesField({
   const [fileKey, setFileKey] = useState(0);
   const full = drafts.length >= MAX_EXTRA;
   const latest = useRef(drafts); // the list as it is after a slow HEIC conversion, not as it was when the file was picked
-  latest.current = drafts;
+  const seen = useRef(drafts);
+  if (seen.current !== drafts) latest.current = seen.current = drafts; // only a new list from the parent replaces it, not a local re-render
   const pending = useRef(0);
   const alive = useRef(true);
   const busyCb = useRef(onBusyChange);
@@ -76,7 +78,7 @@ export default function ExtraEvidencesField({
     let file = chosen;
     const entryLabel = label.trim().slice(0, MAX_LABEL);
     if (isHeic(chosen)) {
-      setNote("사진을 변환하는 중…");
+      setNote(CONVERTING);
       if (pending.current++ === 0) onBusyChange?.(true);
       try {
         file = await heicToJpeg(chosen); // Storage keeps the picked file and only Safari can draw a HEIC
@@ -87,7 +89,7 @@ export default function ExtraEvidencesField({
         if (--pending.current === 0 && alive.current) busyCb.current?.(false);
       }
       if (!alive.current) return;
-      setNote(null);
+      setNote((n) => (n === CONVERTING && pending.current === 0 ? null : n)); // another file's failure stays on screen
       if (latest.current.length >= MAX_EXTRA) return setNote(`추가 증빙은 최대 ${MAX_EXTRA}개까지 붙일 수 있습니다.`);
     }
     // the parent renders later than a second conversion may finish: build on what this field already handed over

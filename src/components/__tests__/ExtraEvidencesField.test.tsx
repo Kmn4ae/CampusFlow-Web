@@ -1,5 +1,6 @@
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
 import ExtraEvidencesField, { planEvidenceSync, type ExtraDraft } from "../ExtraEvidencesField";
 import type { TransactionEvidence } from "../../types/ledger";
@@ -48,19 +49,54 @@ describe("ExtraEvidencesField: 아이폰 사진", () => {
   const jpeg = (name: string) => new File(["j"], name, { type: "image/jpeg" });
   const newDraft = (key: string, file: File): ExtraDraft => ({ key, kind: "new", file, label: "x" });
 
-  it("HEIC는 JPEG로 바꿔서 목록에 더하고, 일반 사진은 그대로 더한다", async () => {
+  it("HEIC는 JPEG로 바꿔서 목록에 더하고, 일반 사진은 그대로 더한다(앞의 것은 남는다)", async () => {
     api.heicToJpeg.mockReset().mockResolvedValue(jpeg("IMG.jpg"));
-    const onChange = vi.fn();
+    const seen: ExtraDraft[][] = [];
+    function Parent() {
+      const [d, setD] = useState<ExtraDraft[]>([]);
+      return <ExtraEvidencesField drafts={d} onChange={(next) => (seen.push(next), setD(next))} />;
+    }
     const user = userEvent.setup();
-    render(<ExtraEvidencesField drafts={[]} onChange={onChange} />);
+    render(<Parent />);
     await user.upload(screen.getByLabelText(/파일/), new File(["h"], "IMG.HEIC"));
-    await waitFor(() => expect(onChange).toHaveBeenCalledTimes(1));
-    expect((onChange.mock.calls[0][0] as ExtraDraft[])[0]).toMatchObject({ kind: "new", file: { name: "IMG.jpg", type: "image/jpeg" } });
-    onChange.mockClear();
+    await waitFor(() => expect(seen).toHaveLength(1));
+    expect(seen[0][0]).toMatchObject({ kind: "new", file: { name: "IMG.jpg", type: "image/jpeg" } });
     api.heicToJpeg.mockClear();
     await user.upload(screen.getByLabelText(/파일/), jpeg("plain.jpg"));
     expect(api.heicToJpeg).not.toHaveBeenCalled();
-    expect((onChange.mock.calls[0][0] as ExtraDraft[])[0]).toMatchObject({ file: { name: "plain.jpg" } });
+    expect(seen[1].map((x) => (x.kind === "new" ? x.file.name : ""))).toEqual(["IMG.jpg", "plain.jpg"]);
+  });
+
+  it("한 건이 끝나 다시 그려져도 아직 반영되지 않은 앞 결과를 잃지 않는다", async () => {
+    const done: Array<(f: File) => void> = [];
+    api.heicToJpeg.mockReset().mockImplementation(() => new Promise<File>((r) => done.push(r)));
+    const onChange = vi.fn(); // a parent that has not taken the first result yet
+    const user = userEvent.setup();
+    render(<ExtraEvidencesField drafts={[]} onChange={onChange} />);
+    await user.upload(screen.getByLabelText(/파일/), new File(["h"], "one.heic"));
+    await user.upload(screen.getByLabelText(/파일/), new File(["h"], "two.heic"));
+    await waitFor(() => expect(done).toHaveLength(2));
+    done[0](jpeg("one.jpg"));
+    await waitFor(() => expect(onChange).toHaveBeenCalledTimes(1));
+    await screen.findByText("사진을 변환하는 중…"); // the field re-rendered on its own (note changed) while the second is pending
+    done[1](jpeg("two.jpg"));
+    await waitFor(() => expect(onChange).toHaveBeenCalledTimes(2));
+    expect((onChange.mock.calls[1][0] as ExtraDraft[]).map((x) => (x.kind === "new" ? x.file.name : ""))).toEqual(["one.jpg", "two.jpg"]);
+  });
+
+  it("다른 사진의 변환 실패 안내는 성공한 변환이 지우지 않는다", async () => {
+    const done: Array<{ ok(f: File): void; fail(e: Error): void }> = [];
+    api.heicToJpeg.mockReset().mockImplementation(() => new Promise<File>((ok, fail) => done.push({ ok, fail })));
+    const user = userEvent.setup();
+    render(<ExtraEvidencesField drafts={[]} onChange={() => {}} />);
+    await user.upload(screen.getByLabelText(/파일/), new File(["h"], "bad.heic"));
+    await user.upload(screen.getByLabelText(/파일/), new File(["h"], "good.heic"));
+    await waitFor(() => expect(done).toHaveLength(2));
+    done[0].fail(new Error("파일을 처리할 수 없습니다."));
+    expect(await screen.findByText("파일을 처리할 수 없습니다.")).toBeInTheDocument();
+    done[1].ok(jpeg("good.jpg"));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(screen.getByText("파일을 처리할 수 없습니다.")).toBeInTheDocument();
   });
 
   it("변환 실패는 사유만 보이고 목록은 그대로다", async () => {
