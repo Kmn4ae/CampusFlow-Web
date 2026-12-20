@@ -349,6 +349,8 @@ describe("환불 연결·추가 증빙 (5-2)", () => {
     await listLinkHistory(7);
     const ops = calls.find((c) => c.table === "audit_log")!.ops;
     expect(ops.find(([op]) => op === "in")![1]).toEqual(["table_name", ["student_refunds", "transaction_evidences"]]);
-    expect(ops.find(([op]) => op === "or")![1][0]).toContain("new_row->>transaction_id.eq.7");
+    expect(ops.find(([op]) => op === "eq")![1]).toEqual(["transaction_id", 7]); // the indexed generated column, not a JSON path
+    expect(ops.some(([op]) => op === "or")).toBe(false);
+    expect(ops.find(([op]) => op === "order")![1][0]).toBe("id");
   });
 });

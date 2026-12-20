@@ -46,13 +46,13 @@ export async function removeTransactionEvidence(id: number): Promise<void> {
   await write<null>("remove_transaction_evidence", { p_id: id });
 }
 
-/** Audit entries of a transaction's refund link and extra documents (their row_id is their own id, so they are found by transaction_id). */
+/** Audit entries of a transaction's refund link and extra documents (their row_id is their own id, so they are found by the generated audit_log.transaction_id, Engine 20261221). */
 export async function listLinkHistory(transactionId: number): Promise<AuditLogEntry[]> {
   const r = await supabase
     .from("audit_log")
     .select("*")
     .in("table_name", ["student_refunds", "transaction_evidences"])
-    .or(`new_row->>transaction_id.eq.${transactionId},old_row->>transaction_id.eq.${transactionId}`)
+    .eq("transaction_id", transactionId)
     .order("id");
   if (r.error) throw new Error(LOAD_FAILED);
   return r.data as AuditLogEntry[];
