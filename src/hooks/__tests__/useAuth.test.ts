@@ -1,5 +1,6 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { cached } from "../../lib/db/cache";
 import { supabase } from "../../lib/supabase";
 import { useAuth } from "../useAuth";
 
@@ -61,5 +62,45 @@ describe("OAuth error return", () => {
     const { result } = renderHook(() => useAuth());
     await act(async () => {});
     expect(result.current.notice).toBeNull();
+  });
+});
+
+describe("failure paths", () => {
+  it("a failed session read ends loading (signed-out screen, not an endless spinner)", async () => {
+    auth.getSession.mockRejectedValue(new Error("storage"));
+    const { result } = renderHook(() => useAuth());
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.session).toBeNull();
+  });
+
+  it("a thrown sign-out does not leave the next expiry looking like a deliberate sign-out", async () => {
+    let listener: (event: string, session: null) => void = () => {};
+    auth.onAuthStateChange.mockImplementation(((cb: typeof listener) => {
+      listener = cb;
+      return { data: { subscription: { unsubscribe: vi.fn() } } };
+    }) as never);
+    auth.signOut.mockRejectedValue(new Error("network"));
+    const { result } = renderHook(() => useAuth());
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    await expect(result.current.signOut()).rejects.toThrow("network");
+    act(() => listener("SIGNED_OUT", null)); // the session later expires by itself
+    expect(result.current.notice).toBe("세션이 만료되어 로그아웃되었습니다. 다시 로그인해 주세요.");
+  });
+
+  it("signing in or out forgets what was read for the previous account", async () => {
+    let listener: (event: string, session: null) => void = () => {};
+    auth.onAuthStateChange.mockImplementation(((cb: typeof listener) => {
+      listener = cb;
+      return { data: { subscription: { unsubscribe: vi.fn() } } };
+    }) as never);
+    const load = vi.fn(() => Promise.resolve(1));
+    renderHook(() => useAuth());
+    await cached("inbox:1", load);
+    act(() => listener("TOKEN_REFRESHED", null));
+    await cached("inbox:1", load);
+    expect(load).toHaveBeenCalledTimes(1); // a token refresh keeps it
+    act(() => listener("SIGNED_OUT", null));
+    await cached("inbox:1", load);
+    expect(load).toHaveBeenCalledTimes(2);
   });
 });

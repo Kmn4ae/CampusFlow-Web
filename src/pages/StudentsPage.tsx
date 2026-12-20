@@ -1,5 +1,5 @@
-import { useState } from "react";
-import { Problems, PreviewList, REQUESTED, btn, input, primary, type Act } from "../components/FeeTabs";
+import { useEffect, useMemo, useState } from "react";
+import { PREVIEW_MAX, Problems, PreviewList, REQUESTED, btn, input, primary, type Act } from "../components/FeeTabs";
 import TableInput, { type ColumnSpec } from "../components/TableInput";
 import { useRosterData } from "../hooks/useRosterData";
 import { importRoster, requestChange, updateStudent } from "../lib/db/ledger";
@@ -22,6 +22,7 @@ import type { EntryType, RosterRow, Student, StudentStatus } from "../types/ledg
 import type { OrgContextValue } from "../types/org";
 
 const STATUSES = Object.keys(STUDENT_STATUS_LABELS) as StudentStatus[];
+const ROWS_PER_PAGE = 100; // a department of thousands: the table draws 100 at a time
 
 /** 학생 명단: the roster only. Money (fee standards, past payments, totals) is on the ledger's 회비 설정 page. */
 export default function StudentsPage({ ctx }: { ctx: OrgContextValue }) {
@@ -29,6 +30,7 @@ export default function StudentsPage({ ctx }: { ctx: OrgContextValue }) {
   const yearId = ctx.year?.id;
   const { data, fees, error, loading, busy, actionError, act, reload } = useRosterData(ctx);
   const [importing, setImporting] = useState(false);
+  const alerts = useMemo(() => (data ? rosterAlerts(data.students, fees) : null), [data, fees]);
 
   if (!ctx.organization) return <p className="text-slate-500">선택된 학과가 없습니다.</p>;
   if (!ctx.canReadRoster) return <p className="text-slate-500">학생 명단은 진행 중이거나 인계 대기 중인 연도의 임원만 볼 수 있습니다.</p>;
@@ -37,7 +39,6 @@ export default function StudentsPage({ ctx }: { ctx: OrgContextValue }) {
   const writable = !ctx.readOnlyReason && yearId != null;
   // Write controls stay locked from a write until the refreshed roster has arrived (or failed: then 다시 불러오기)
   const locked = busy || loading || error != null;
-  const alerts = data ? rosterAlerts(data.students, fees) : null;
 
   return (
     <div className="space-y-4">
@@ -105,17 +106,25 @@ function RosterTab(props: {
   const [cohortFilter, setCohortFilter] = useState("");
   const [payFilter, setPayFilter] = useState<PayState | "mismatch" | "">("");
   const [editing, setEditing] = useState<number | null>(null);
-  const cohorts = [...new Set(props.students.map((s) => s.cohort))].sort((a, b) => a - b);
+  const [limit, setLimit] = useState(ROWS_PER_PAGE);
+  const cohorts = useMemo(() => [...new Set(props.students.map((s) => s.cohort))].sort((a, b) => a - b), [props.students]);
   const q = query.trim();
-  const shown = props.students.filter((s) => {
-    if (status !== "" && s.status !== status) return false;
-    if (cohortFilter !== "" && String(s.cohort) !== cohortFilter) return false;
-    if (payFilter !== "") {
-      const f = props.fees.get(s.id);
-      if (payFilter === "mismatch" ? !isMismatch(s, f) : f?.state !== payFilter) return false;
-    }
-    return q === "" || s.student_no.startsWith(q) || s.name.includes(q);
-  });
+  const shown = useMemo(
+    () =>
+      props.students.filter((s) => {
+        if (status !== "" && s.status !== status) return false;
+        if (cohortFilter !== "" && String(s.cohort) !== cohortFilter) return false;
+        if (payFilter !== "") {
+          const f = props.fees.get(s.id);
+          if (payFilter === "mismatch" ? !isMismatch(s, f) : f?.state !== payFilter) return false;
+        }
+        return q === "" || s.student_no.startsWith(q) || s.name.includes(q);
+      }),
+    [props.students, props.fees, status, cohortFilter, payFilter, q],
+  );
+  // A new search or filter starts from the first page again (a reload after an edit keeps the pages already opened)
+  useEffect(() => setLimit(ROWS_PER_PAGE), [q, status, cohortFilter, payFilter]);
+  const page = shown.slice(0, limit);
   if (props.students.length === 0) {
     return <p className="text-sm text-slate-500">아직 명단이 없습니다.{props.writable && " '+ 명단 올리기'로 올려 주세요."}</p>;
   }
@@ -152,7 +161,7 @@ function RosterTab(props: {
           </tr>
         </thead>
         <tbody>
-          {shown.map((s) => {
+          {page.map((s) => {
             const f = props.fees.get(s.id);
             const payCls =
               f?.state === "paid"
@@ -187,6 +196,11 @@ function RosterTab(props: {
           })}
         </tbody>
       </table>
+      {shown.length > page.length && (
+        <button type="button" className={btn} onClick={() => setLimit((n) => n + ROWS_PER_PAGE)}>
+          {Math.min(ROWS_PER_PAGE, shown.length - page.length)}명 더 보기 ({page.length} / {shown.length}명 표시 중)
+        </button>
+      )}
     </div>
   );
 }
@@ -282,18 +296,26 @@ function ImportTab({ students, orgId, busy, act, onDone }: { students: Student[]
   const hasStatus = rows.some((r) => r.status !== "");
   const values = hasStatus ? [...new Set(rows.map((r) => r.status))] : [];
   const statusOf = (v: string) => mapping[v] ?? guessStatus(v);
-  const rosterRows: RosterRow[] = rows.map((r) => ({
-    student_no: r.student_no,
-    name: r.name,
-    status: hasStatus ? statusOf(r.status) : defaultStatus,
-  }));
-  const preview = rows.length > 0 ? previewRoster(students, rosterRows, 4) : null;
+  // Worked out again only when the pasted rows, the state mapping or the roster change, not on every render
+  const rosterRows = useMemo<RosterRow[]>(
+    () =>
+      rows.map((r) => ({
+        student_no: r.student_no,
+        name: r.name,
+        status: hasStatus ? (mapping[r.status] ?? guessStatus(r.status)) : defaultStatus,
+      })),
+    [rows, hasStatus, mapping, defaultStatus],
+  );
+  const preview = useMemo(() => (rows.length > 0 ? previewRoster(students, rosterRows, 4) : null), [rows.length, students, rosterRows]);
   // The department's 학번 starts with the 4-digit year (2023… → 2023년도; previewRoster flags any prefix outside 2000~2100)
-  const newCohorts = new Map<number, number>();
-  for (const r of preview?.added ?? []) {
-    const c = cohortOf(r.student_no, 4);
-    newCohorts.set(c, (newCohorts.get(c) ?? 0) + 1);
-  }
+  const newCohorts = useMemo(() => {
+    const m = new Map<number, number>();
+    for (const r of preview?.added ?? []) {
+      const c = cohortOf(r.student_no, 4);
+      m.set(c, (m.get(c) ?? 0) + 1);
+    }
+    return m;
+  }, [preview]);
 
   function apply() {
     if (!preview) return;
@@ -360,18 +382,20 @@ function ImportTab({ students, orgId, busy, act, onDone }: { students: Student[]
           <Problems errors={preview.errors} />
           <PreviewList
             title="추가"
-            items={preview.added.map(
+            total={preview.added.length}
+            items={preview.added.slice(0, PREVIEW_MAX).map(
               (r) => `${r.student_no} ${r.name} · ${STUDENT_STATUS_LABELS[r.status]} · ${cohortLabel(cohortOf(r.student_no, 4))}`,
             )}
           />
           <PreviewList
             title="변경"
-            items={preview.changed.map(
+            total={preview.changed.length}
+            items={preview.changed.slice(0, PREVIEW_MAX).map(
               ({ student: s, row: r }) =>
                 `${s.student_no} ${s.name} · ${STUDENT_STATUS_LABELS[s.status]} → ${r.name} · ${STUDENT_STATUS_LABELS[r.status]}`,
             )}
           />
-          <PreviewList title="상태 확인 필요로 바뀜" items={preview.unknown.map((s) => `${s.student_no} ${s.name}`)} />
+          <PreviewList title="상태 확인 필요로 바뀜" total={preview.unknown.length} items={preview.unknown.slice(0, PREVIEW_MAX).map((s) => `${s.student_no} ${s.name}`)} />
           <button type="button" className={primary} disabled={busy || preview.errors.length > 0} onClick={apply}>
             반영
           </button>

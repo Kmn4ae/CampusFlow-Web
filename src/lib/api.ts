@@ -86,6 +86,16 @@ async function currentUserId(): Promise<string | undefined> {
   return (await supabase.auth.getSession()).data.session?.user?.id;
 }
 
+// Concurrent 401s share one refresh: a second refreshSession with the already-rotated refresh token can be rejected,
+// and a rejection signs the (healthy) session out
+let refreshing: ReturnType<typeof supabase.auth.refreshSession> | null = null;
+function refreshOnce() {
+  refreshing ??= supabase.auth.refreshSession().finally(() => {
+    refreshing = null;
+  });
+  return refreshing;
+}
+
 async function send(path: string, init: RequestInit): Promise<Response> {
   const { data } = await supabase.auth.getSession();
   const attempt = async (token: string | undefined) => {
@@ -100,7 +110,7 @@ async function send(path: string, init: RequestInit): Promise<Response> {
 
   let res = await attempt(data.session?.access_token);
   if (res.status === 401) {
-    const { data: refreshed, error } = await supabase.auth.refreshSession();
+    const { data: refreshed, error } = await refreshOnce();
     // Transient failure (network / 429 / 5xx): keep the session, only a definitive rejection signs out
     if (error && (!error.status || error.status === 429 || error.status >= 500)) {
       throw new ApiError(503, "인증 서버에 일시적으로 연결할 수 없습니다. 잠시 후 다시 시도해 주세요.");

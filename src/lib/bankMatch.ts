@@ -24,6 +24,13 @@ export interface DepositMatch {
 
 const squash = (s: string) => s.replace(/\s+/g, "");
 
+/** A student with the squashed name and the last three digits worked out once, not once per deposit. */
+interface Prepared {
+  s: Student;
+  name: string;
+  tail: string;
+}
+
 /** `name` directly followed by `digits` (spaces anywhere are ignored by squash), with no further digit and no letter before the name ("김민수001" is not 민수). */
 function hasNameDigits(text: string, name: string, digits: string): boolean {
   const key = name + digits;
@@ -42,12 +49,10 @@ function hasNumber(text: string, no: string): boolean {
 }
 
 /** shortcut: 이름이 다른 낱말 안에 들어 있어도 일치로 본다(이름만 일치는 항상 확인 필요라 해가 없음), 오탐이 많으면 낱말 경계를 본다. */
-function matchStudents(texts: string[], students: Student[]): { exact: Student[]; byName: Student[] } {
+function matchStudents(texts: string[], students: Prepared[]): { exact: Student[]; byName: Student[] } {
   const exact: Student[] = [];
   const byName: Student[] = [];
-  for (const s of students) {
-    const name = squash(s.name);
-    const tail = s.student_no.slice(-3);
+  for (const { s, name, tail } of students) {
     if (texts.some((t) => hasNumber(t, s.student_no) || (name.length >= 2 && (hasNameDigits(t, name, s.student_no) || hasNameDigits(t, name, tail))))) exact.push(s);
     else if (name.length < 2) continue;
     else if (texts.some((t) => t.includes(name))) byName.push(s);
@@ -76,7 +81,22 @@ export function matchDeposits(
       .map((p) => p.student_id),
   );
   const linkedTx = new Set(rows.flatMap((r) => (r.transaction_id == null ? [] : [r.transaction_id])));
-  const linksOf = (txId: number) => new Set(data.payments.filter((p) => p.transaction_id === txId).map((p) => p.student_id));
+  // One pass over the payments and the transactions; the per-deposit work below only looks things up
+  const linksByTx = new Map<number, Set<number>>();
+  for (const p of data.payments) {
+    if (p.transaction_id == null) continue;
+    const set = linksByTx.get(p.transaction_id) ?? new Set<number>();
+    set.add(p.student_id);
+    linksByTx.set(p.transaction_id, set);
+  }
+  const incomeByAmount = new Map<number, Transaction[]>(); // deposits are income: only same-amount ones can match
+  for (const t of txs) {
+    if (t.kind !== "income") continue;
+    const list = incomeByAmount.get(t.amount);
+    if (list) list.push(t);
+    else incomeByAmount.set(t.amount, [t]);
+  }
+  const prepared: Prepared[] = data.students.map((s) => ({ s, name: squash(s.name), tail: s.student_no.slice(-3) }));
 
   const open = rows
     .filter((r) => r.in_amount > 0 && r.out_amount === 0 && r.transaction_id == null)
@@ -90,14 +110,14 @@ export function matchDeposits(
   const out: DepositMatch[] = [];
   for (const row of open) {
     const texts = [squash(row.counterparty), squash(row.remit_memo)];
-    const { exact, byName } = matchStudents(texts, data.students);
+    const { exact, byName } = matchStudents(texts, prepared);
     const found = exact.length > 0 ? exact : byName;
     if (found.length === 0) continue;
-    const close = suggestions(row, txs, linkedTx);
+    const close = suggestions(row, incomeByAmount.get(row.in_amount) ?? [], linkedTx);
     const candidates = found.map((student) => ({
       student,
       due: fees.get(student.id)?.due ?? null,
-      existing: close.filter((t) => linksOf(t.id).has(student.id)),
+      existing: close.filter((t) => linksByTx.get(t.id)?.has(student.id)),
     }));
 
     let reason = "";

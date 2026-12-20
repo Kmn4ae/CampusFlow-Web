@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { clearDbCache } from "../lib/db/cache";
 import { loadOrgData, type OrgData } from "../lib/db/org";
 import type { FiscalYear, Membership, OrgContextValue, ReadOnlyReason } from "../types/org";
 
@@ -67,7 +68,10 @@ export function useOrgContext(userId: string): OrgContextValue {
     setYearId(null);
   }, []);
   const selectYear = useCallback((id: number) => setYearId(id), []);
-  const reload = useCallback(() => setTick((t) => t + 1), []);
+  const reload = useCallback(() => {
+    clearDbCache(); // the reload is asked for because something changed: read it again, not from the short-lived cache
+    setTick((t) => t + 1);
+  }, []);
 
   return {
     loading,

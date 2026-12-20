@@ -152,4 +152,33 @@ describe("DepositPanel", () => {
     rerender(ui([match(2, "김철수002", [B])])); // the reload arrived
     expect(screen.getByRole("button", { name: "선택한 1건 만들기" })).toBeEnabled();
   });
+
+  it("부분 실패 뒤 목록이 비거나 null이 되어도 어디서 멈췄는지 알리는 문구는 남는다", async () => {
+    vi.mocked(createFromDeposit).mockRejectedValue(new PartialDepositError(77, new Error("연결할 수 없습니다")));
+    const ui = (matches: DepositMatch[] | null) => (
+      <MemoryRouter><DepositPanel ctx={makeCtx()} matches={matches} onChanged={vi.fn()} /></MemoryRouter>
+    );
+    const { rerender } = render(ui([match(1, "홍길동001", [A])]));
+    await userEvent.click(screen.getByRole("button", { name: "선택한 1건 만들기" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("거래 #77");
+    rerender(ui([])); // the reload: the submitted transaction left the list
+    expect(screen.getByRole("alert")).toHaveTextContent("거래 #77");
+    expect(screen.queryByRole("button", { name: /만들기/ })).not.toBeInTheDocument();
+    rerender(ui(null));
+    expect(screen.getByRole("alert")).toHaveTextContent("거래 #77");
+  });
+
+  it("화면을 벗어나면 다음 입금은 만들지 않는다", async () => {
+    let release: (id: number) => void = () => {};
+    vi.mocked(createFromDeposit).mockImplementationOnce(() => new Promise((r) => (release = r)));
+    const view = render(
+      <MemoryRouter><DepositPanel ctx={makeCtx()} matches={[match(1, "홍길동001", [A]), match(2, "김철수002", [B])]} onChanged={vi.fn()} /></MemoryRouter>,
+    );
+    await userEvent.click(screen.getByRole("button", { name: "선택한 2건 만들기" }));
+    await waitFor(() => expect(createFromDeposit).toHaveBeenCalledTimes(1));
+    view.unmount();
+    release(1);
+    await waitFor(() => expect(notify).toHaveBeenCalled());
+    expect(createFromDeposit).toHaveBeenCalledTimes(1); // the first finished, the second was never started
+  });
 });

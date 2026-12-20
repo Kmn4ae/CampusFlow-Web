@@ -29,9 +29,15 @@ export default function FeesPage({ ctx }: { ctx: OrgContextValue }) {
   const roster = ctx.canReadRoster;
   const [policies, setPolicies] = useState<FeePolicy[] | null>(null);
   const [policyError, setPolicyError] = useState<string | null>(null);
-  // A policy request is approved elsewhere: the list is read again whenever a write here has finished (loading ends)
+  // Another organization (or no roster access): the previous one's rules must not be visible, not even for a moment
   useEffect(() => {
-    if (orgId == null || !roster || loading) return;
+    setPolicies(null);
+    setPolicyError(null);
+  }, [orgId, roster]);
+  // A policy request is approved elsewhere: the list is read again whenever a load of the roster data has finished, which
+  // also follows every write here. Waiting for `data` keeps mounting at one read (`loading` is false before the first load starts).
+  useEffect(() => {
+    if (orgId == null || !roster || loading || !data) return;
     let stale = false;
     setPolicyError(null);
     listFeePolicies(orgId).then(
@@ -47,6 +53,8 @@ export default function FeesPage({ ctx }: { ctx: OrgContextValue }) {
     };
   }, [orgId, roster, loading]);
   const current = useMemo(() => (policies && ctx.year ? currentPolicy(policies, ctx.years, ctx.year) : null), [policies, ctx.years, ctx.year]);
+
+  const tabKey = `${orgId}:${yearId}:${current?.id ?? 0}`;
 
   if (!ctx.organization) return <p className="text-slate-500">선택된 학과가 없습니다.</p>;
   if (!ctx.canReadRoster) return <p className="text-slate-500">회비 설정은 진행 중이거나 인계 대기 중인 연도의 임원만 볼 수 있습니다.</p>;
@@ -107,9 +115,9 @@ export default function FeesPage({ ctx }: { ctx: OrgContextValue }) {
           <FeesTab students={data.students} fees={data.fees} writable={writable} busy={busy || loading || error != null} act={act} yearId={yearId} />
         )}
         {data && policies && tab === "policy" && (
-          <PolicyTab policies={policies} years={ctx.years} current={current} writable={writable} busy={busy || loading || error != null} act={act} yearId={yearId} />
+          <PolicyTab key={tabKey} policies={policies} years={ctx.years} current={current} writable={writable} busy={busy || loading || error != null} act={act} yearId={yearId} />
         )}
-        {data && policies && tab === "refund" && <RefundCalcTab students={data.students} fees={fees} policy={current} writable={writable} />}
+        {data && policies && tab === "refund" && <RefundCalcTab key={tabKey} students={data.students} fees={fees} policy={current} writable={writable} />}
         {data && tab === "legacy" &&
           (writable ? (
             <LegacyTab students={data.students} fees={data.fees} busy={busy || loading || error != null} act={act} yearId={yearId!} />

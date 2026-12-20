@@ -1,4 +1,4 @@
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -1011,6 +1011,29 @@ describe("학생 환불 (5-2)", () => {
     expect(ocrReceipt).not.toHaveBeenCalled();
     const order = [saveDraft, setRefundLink, addTransactionEvidence].map((f) => vi.mocked(f).mock.invocationCallOrder.at(-1)!);
     expect(order).toEqual([...order].sort((a, b) => a - b));
+  });
+
+  it("환불로 저장해 추가 증빙을 붙인 뒤(제출 실패) 항목을 바꿔 다시 저장하면 붙인 증빙을 떼어 낸다", async () => {
+    const user = userEvent.setup();
+    vi.mocked(submitTransaction).mockRejectedValueOnce(new Error("제출할 수 없습니다"));
+    renderPage();
+    await openRefund(user);
+    await semesters(user, "1");
+    await user.upload(screen.getByLabelText("추가 증빙 파일"), photo());
+    await user.click(screen.getByRole("button", { name: "저장 후 제출" }));
+    await user.click(within(await screen.findByRole("dialog", { name: "학생 환불 제출 확인" })).getByRole("button", { name: "제출" }));
+    await waitFor(() => expect(submitTransaction).toHaveBeenCalled());
+    await waitFor(() => expect(screen.getByRole("button", { name: "임시저장" })).toBeEnabled()); // the failed submit ended the save
+    expect(addTransactionEvidence).toHaveBeenCalledTimes(1);
+    // the server now holds the document; the officer turns the row into an ordinary expense and saves again
+    vi.mocked(listTransactionEvidences).mockResolvedValue([
+      { id: 5, org_id: 1, transaction_id: 11, label: "학적변동확인서", path: "me/evidence/f.jpg", file_hash: "hash1", created_at: "" },
+    ]);
+    await user.selectOptions(screen.getByLabelText("항목"), "2");
+    await user.type(screen.getByLabelText("적요"), "회의 간식");
+    await user.click(screen.getByRole("button", { name: "임시저장" }));
+    expect(await screen.findByText("상세 화면")).toBeInTheDocument();
+    expect(removeTransactionEvidence).toHaveBeenCalledWith(5);
   });
 
   it("계산과 다른 금액은 조정 사유가 있어야 저장되고, 사유는 스냅샷 reason 하나로만 간다", async () => {

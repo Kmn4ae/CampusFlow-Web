@@ -102,6 +102,19 @@ describe("401 handling", () => {
     expect(auth.signOut).not.toHaveBeenCalled();
   });
 
+  it("two requests that both get 401 share one refresh", async () => {
+    // the first call of each request is 401, the retries succeed
+    fetchMock.mockImplementation(async (_url: string, init: RequestInit) =>
+      new Headers(init.headers).get("Authorization") === "Bearer tok2" ? jsonRes([]) : jsonRes({ detail: "x" }, 401),
+    );
+    await expect(Promise.all([listReceipts(1, 0), listReceipts(1, 1)])).resolves.toEqual([[], []]);
+    expect(auth.refreshSession).toHaveBeenCalledTimes(1);
+    // the shared promise is released: a later 401 refreshes again
+    await listReceipts(1, 2);
+    expect(auth.refreshSession).toHaveBeenCalledTimes(2);
+    expect(auth.signOut).not.toHaveBeenCalled();
+  });
+
   it("signs out and throws ApiError 401 when still 401", async () => {
     fetchMock.mockResolvedValue(jsonRes({ detail: "x" }, 401));
     await expect(listReceipts(1, 0)).rejects.toMatchObject({ name: "ApiError", status: 401 });

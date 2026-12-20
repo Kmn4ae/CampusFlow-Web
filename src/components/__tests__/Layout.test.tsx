@@ -131,6 +131,32 @@ describe("Layout", () => {
     expect(await screen.findByRole("link", { name: "승인 요청" })).toBeInTheDocument();
   });
 
+  it("화면을 옮겨 다녀도 배지는 다시 세지 않고, 탭이 다시 보일 때만 다시 센다", async () => {
+    renderLayout(makeCtx());
+    await waitFor(() => expect(myInbox).toHaveBeenCalledTimes(1));
+    expect(myRequestInbox).toHaveBeenCalledTimes(1);
+    await userEvent.click(screen.getByRole("link", { name: "설정" }));
+    await userEvent.click(screen.getByRole("link", { name: "대시보드" }));
+    expect(myInbox).toHaveBeenCalledTimes(1);
+    expect(myRequestInbox).toHaveBeenCalledTimes(1);
+    expect(countEvidenceNeeded).toHaveBeenCalledTimes(1);
+    vi.mocked(myInbox).mockResolvedValue([{ id: 1 } as Transaction]);
+    const visibility = vi.spyOn(document, "visibilityState", "get");
+    visibility.mockReturnValue("hidden");
+    act(() => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    await new Promise((r) => setTimeout(r, 350));
+    expect(myInbox).toHaveBeenCalledTimes(1); // hiding the tab changes nothing
+    visibility.mockReturnValue("visible");
+    act(() => {
+      document.dispatchEvent(new Event("visibilitychange"));
+    });
+    expect(await screen.findByRole("link", { name: "승인 요청1" })).toBeInTheDocument();
+    expect(myInbox).toHaveBeenCalledTimes(2);
+    visibility.mockRestore();
+  });
+
   it("건수 조회가 실패하면 배지가 없다", async () => {
     vi.mocked(myInbox).mockRejectedValue(new Error("x"));
     renderLayout(makeCtx());

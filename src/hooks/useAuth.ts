@@ -1,5 +1,6 @@
 import type { Session } from "@supabase/supabase-js";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { clearDbCache } from "../lib/db/cache";
 import { supabase } from "../lib/supabase";
 
 const OAUTH_FAILED_NOTICE = "구글 로그인에 실패했습니다. 운영자에게 등록된 계정인지 확인해 주세요.";
@@ -23,13 +24,19 @@ export function useAuth() {
       setNotice(OAUTH_FAILED_NOTICE);
       window.history.replaceState(null, "", pathname);
     }
-    supabase.auth.getSession().then(({ data }) => {
-      if (!active) return;
-      setSession(data.session);
-      setLoading(false);
-    });
+    supabase.auth
+      .getSession()
+      .then(({ data }) => {
+        if (!active) return;
+        setSession(data.session);
+        setLoading(false);
+      })
+      .catch(() => {
+        if (active) setLoading(false); // a failed read is a signed-out screen, not an endless spinner
+      });
     const { data } = supabase.auth.onAuthStateChange((event, next) => {
       setSession(next);
+      if (event === "SIGNED_IN" || event === "SIGNED_OUT" || event === "USER_UPDATED") clearDbCache(); // never show one account's reads to the next
       if (event === "SIGNED_IN") setNotice(null);
       if (event === "SIGNED_OUT") {
         if (!userSignOut.current) setNotice(EXPIRED_NOTICE);
@@ -60,10 +67,13 @@ export function useAuth() {
 
   const signOut = useCallback(async () => {
     userSignOut.current = true;
-    // Offline / 5xx keeps the session on a global sign-out; clear this browser's session regardless
-    const { error } = await supabase.auth.signOut();
-    if (error) await supabase.auth.signOut({ scope: "local" });
-    userSignOut.current = false;
+    try {
+      // Offline / 5xx keeps the session on a global sign-out; clear this browser's session regardless
+      const { error } = await supabase.auth.signOut();
+      if (error) await supabase.auth.signOut({ scope: "local" });
+    } finally {
+      userSignOut.current = false; // a thrown sign-out must not make the next expiry look like a deliberate one
+    }
   }, []);
 
   return { session, loading, notice, signIn, signInWithGoogle, signOut };

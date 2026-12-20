@@ -58,9 +58,11 @@ export const SIGNOFF_LABELS: Record<"confirm" | "approve" | "audit" | "reject", 
   reject: "반려",
 };
 
+const WON = new Intl.NumberFormat("ko-KR"); // built once: a table of thousands of rows calls formatWon for every cell
+
 /** "1,234,000원" */
 export function formatWon(n: number): string {
-  return `${n.toLocaleString("ko-KR")}원`;
+  return `${WON.format(n)}원`;
 }
 
 /** Totals of ledger_entries rows; anything else passed in is the caller's bug, so only kinds are read. */
