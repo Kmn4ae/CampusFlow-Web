@@ -5,7 +5,7 @@ import type { CohortFee, FeeData, Student, StudentPayment, StudentStatus, Transa
 
 const YEAR = { starts_on: "2026-03-01", ends_on: "2027-02-28" };
 const st = (id: number, name: string, student_no: string, status: StudentStatus = "enrolled", cohort = 2024): Student => ({
-  id, org_id: 1, student_no, name, status, cohort, created_at: "", updated_at: "",
+  id, org_id: 1, student_no, name, status, cohort, created_at: "", updated_at: "", entry_type: "regular",
 });
 const fee = (cohort: number, amount: number): CohortFee => ({ id: cohort, org_id: 1, cohort, amount, created_at: "", updated_at: "" });
 const link = (student_id: number, transaction_id: number, amount = 30000): StudentPayment => ({
@@ -18,7 +18,7 @@ const tx = (id: number, over: Partial<Transaction> = {}): Transaction =>
   ({ id, kind: "income", amount: 30000, summary: "학생회비 납부 (1명)", occurred_on: "2026-06-16", action: "record", status: "confirming", ...over }) as Transaction;
 
 const STUDENTS = [st(1, "홍길동", "2024000001"), st(2, "김철수", "2024000002"), st(3, "박영희", "2023000003", "enrolled", 2023)];
-const data = (over: Partial<FeeData> = {}): FeeData => ({ students: STUDENTS, fees: [fee(2024, 30000), fee(2023, 28000)], payments: [], entries: [], ...over });
+const data = (over: Partial<FeeData> = {}): FeeData => ({ students: STUDENTS, fees: [fee(2024, 30000), fee(2023, 28000)], payments: [], entries: [], refunds: [], refundEntries: [], ...over });
 const run = (rows: BankRow[], d = data(), txs: Transaction[] = []) => matchDeposits(rows, txs, d, YEAR);
 
 describe("matchDeposits", () => {
@@ -52,6 +52,20 @@ describe("matchDeposits", () => {
       expect(m.kind).toBe("review");
       expect(m.reason).toContain("30,000원");
     }
+  });
+
+  it("전액 환불받아 미납으로 돌아간 학생의 같은 금액 입금도 자동으로 만들지 않고 확인 필요로 둔다", () => {
+    const refundTx = { id: 70, amount: 30000 } as Transaction;
+    const refunded = data({
+      payments: [{ ...link(1, 9), source: "legacy", transaction_id: null, amount: 30000 }],
+      refunds: [{ student_id: 1, transaction_id: 70 } as never],
+      refundEntries: [refundTx],
+    });
+    const m = run([dep(1, "홍길동001")], refunded)[0];
+    expect(m.kind).toBe("review");
+    expect(m.reason).toContain("환불 이력");
+    // a student who never got a refund is still matched automatically
+    expect(run([dep(1, "김철수002")], refunded)[0].kind).toBe("sure");
   });
 
   it("이미 완납·일부 납부한 학생, 기준 없는 학번, 재학·휴학이 아닌 학적은 확인 필요", () => {

@@ -1,9 +1,13 @@
 import type { FiscalYear, OrgRole } from "../types/org";
+import { ENTRY_TYPE_LABELS, REFUND_REASON_LABELS, ratesText } from "./refund";
 import type {
   AuditLogEntry,
   ChangeRequest,
   ChangeRequestStatus,
+  EntryType,
   EventFeeKind,
+  FeePolicyBody,
+  RefundReason,
   ParticipantKind,
   RequestAction,
   FieldChange,
@@ -162,6 +166,23 @@ export function auditChanges(
   return changes;
 }
 
+/**
+ * One line for an audit_log entry of a refund link (student_refunds) or an extra document (transaction_evidences).
+ * The log never keeps a document's label or an adjustment's reason, so neither can be shown; a link that is
+ * rewritten on every save appears as a removal and an addition.
+ */
+export function describeLinkAudit(e: Pick<AuditLogEntry, "table_name" | "op" | "old_row" | "new_row">): string | null {
+  const row = e.new_row ?? e.old_row;
+  if (!row) return null;
+  const verb = e.op === "DELETE" ? "떼어 냄" : "붙임";
+  if (e.table_name === "student_refunds") {
+    const reason = REFUND_REASON_LABELS[row.reason as RefundReason] ?? String(row.reason);
+    return `환불 연결 ${verb}: ${reason} · 환불율 ${Math.round(Number(row.applied_rate) * 1000) / 10}% · 계산 금액 ${formatWon(Number(row.calculated_amount))}`;
+  }
+  if (e.table_name === "transaction_evidences") return `추가 증빙 ${verb}: ${String(row.path ?? "").split("/").pop() ?? ""}`;
+  return null;
+}
+
 /** The four fee standards of an event; students are told apart by whether they have paid the 학생회비. */
 export const EVENT_FEE_KIND_LABELS: Record<EventFeeKind, string> = {
   student_paid: "학생(학생회비 납부)",
@@ -225,6 +246,16 @@ export function describeRequest(
       const rows = Array.isArray(p.rows) ? (p.rows as { amount?: unknown }[]) : [];
       const sum = rows.reduce((a, r) => a + Number(r.amount ?? 0), 0);
       return `과거 납부: ${rows.length}명 · 합계 ${formatWon(sum)}`;
+    }
+    case "student_entry_type":
+      return `입학 구분 변경: ${studentNames.get(Number(p.student_id)) ?? `학생 #${p.student_id}`} → ${ENTRY_TYPE_LABELS[p.entry_type as EntryType] ?? String(p.entry_type)}`;
+    case "fee_policy": {
+      const pol = p.policy as Partial<FeePolicyBody> | undefined;
+      const items = (pol?.personal_items ?? []).map((i) => `${i.name} ${formatWon(i.unit_cost)}`).join(", ");
+      return (
+        `환불 세칙 변경: 일반 ${ratesText(pol?.regular?.rates ?? [])} · 편입 ${ratesText(pol?.transfer?.rates ?? [])}` +
+        ` · 신청 기한 ${pol?.early_days ?? "?"}일 · ${formatWon(pol?.rounding_unit ?? 0)} 단위 내림 · 개인 물품 ${items || "없음"}`
+      );
     }
     case "event_fee": {
       const event = eventNames.get(Number(p.event_id)) ?? `#${p.event_id}`;

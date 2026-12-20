@@ -1,13 +1,14 @@
 // 학생회비: per-student payment state, the roster merge preview and the summary. Pure functions; the DB checks
 // everything again (import_roster, set_payment_links, the legacy_payments request).
 import { MAX_AMOUNT } from "./ledgerFormat";
-import type { CohortFee, LegacyBasis, RosterRow, Student, StudentPayment, StudentStatus, Transaction } from "../types/ledger";
+import type { CohortFee, LegacyBasis, RosterRow, Student, StudentPayment, StudentRefund, StudentStatus, Transaction } from "../types/ledger";
 
 export const STUDENT_STATUS_LABELS: Record<StudentStatus, string> = {
   enrolled: "재학",
   leave: "휴학",
   graduated: "졸업",
   withdrawn: "제적·자퇴",
+  transferred_out: "전출·전과",
   unknown: "상태 확인 필요",
 };
 
@@ -24,19 +25,33 @@ export const PAY_STATE_LABELS: Record<PayState, string> = {
 
 export interface StudentFee {
   due: number | null; // the cohort's fee; null = no fee set for that cohort yet (not 0: nobody is 완납 by default)
-  paid: number;
+  paid: number; // 순납부액: deposits and past payments minus the refunds already approved
+  refunded: number; // of that, what was paid back
   state: PayState;
 }
 
 /** Students who owe the fee; unknown (상태 확인 필요) is reported on its own line. */
 const OWES = (s: StudentStatus) => s === "enrolled" || s === "leave";
 
-/** paid = legacy rows + links of approved deposits (approvedIds: ids of listFeeEntries). */
+/** What students got back: one entry per refund whose transaction is an approved record (entries: loadFeeData's refundEntries). */
+export interface RefundAmount {
+  student_id: number;
+  amount: number;
+}
+
+/** excludeTx: the approved original that a correction in progress replaces; its refund stops counting once the correction is approved. */
+export function countedRefunds(refunds: StudentRefund[], entries: Transaction[], excludeTx: number | null = null): RefundAmount[] {
+  const amount = new Map(entries.map((e) => [e.id, e.amount]));
+  return refunds.flatMap((r) => (r.transaction_id !== excludeTx && amount.has(r.transaction_id) ? [{ student_id: r.student_id, amount: amount.get(r.transaction_id)! }] : []));
+}
+
+/** paid = legacy rows + links of approved deposits (approvedIds: ids of listFeeEntries) − approved refunds (refundAmounts). */
 export function studentFees(
   students: Student[],
   fees: CohortFee[],
   payments: StudentPayment[],
   approvedIds: Set<number>,
+  refundAmounts: RefundAmount[] = [],
 ): Map<number, StudentFee> {
   const feeOf = new Map(fees.map((f) => [f.cohort, f.amount]));
   const paid = new Map<number, number>();
@@ -45,13 +60,16 @@ export function studentFees(
       paid.set(p.student_id, (paid.get(p.student_id) ?? 0) + p.amount);
     }
   }
+  const refunded = new Map<number, number>();
+  for (const r of refundAmounts) refunded.set(r.student_id, (refunded.get(r.student_id) ?? 0) + r.amount);
   const out = new Map<number, StudentFee>();
   for (const s of students) {
     const due = feeOf.get(s.cohort) ?? null;
-    const p = paid.get(s.id) ?? 0;
+    const back = refunded.get(s.id) ?? 0;
+    const p = (paid.get(s.id) ?? 0) - back;
     const state: PayState =
       due == null ? "no_fee" : p <= 0 ? "unpaid" : p < due ? "partial" : p === due ? "paid" : "over";
-    out.set(s.id, { due, paid: p, state });
+    out.set(s.id, { due, paid: p, refunded: back, state });
   }
   return out;
 }
@@ -81,7 +99,7 @@ export interface PaymentCheck {
 }
 
 /** Compare a student's paid total (including an in-progress deposit amount) against their cohort's fee. */
-export function checkPaymentAgainstCohort(fee: StudentFee | undefined, addAmount: number): PaymentCheck {
+export function checkPaymentAgainstCohort(fee: Pick<StudentFee, "due" | "paid" | "state"> | undefined, addAmount: number): PaymentCheck {
   const after = (fee?.paid ?? 0) + addAmount;
   const due = fee?.due ?? null;
   if (due == null) return { status: "no_fee", due: null, after, diff: 0 };
@@ -135,9 +153,13 @@ export function feeSummary(
 export interface RosterAlerts {
   total: number;
   unpaid: number; // 미납: 재학·휴학 students with a fee standard and nothing paid
-  mismatch: number; // 금액 불일치: partial or over, any status (the same set as the roster's 납부 상태 filter)
+  mismatch: number; // 금액 불일치 (isMismatch)
   unknown: number; // 상태 확인 필요
 }
+
+/** 금액 불일치: partial or over (any status), except a leaver who was refunded: short of the fee by design. One rule for the count and the filter. */
+export const isMismatch = (s: Student, f: StudentFee | undefined): boolean =>
+  (f?.state === "partial" || f?.state === "over") && !(f.refunded > 0 && !OWES(s.status));
 
 /** Head counts for the dashboard and the students page; amounts live on the fee settings page (feeSummary). */
 export function rosterAlerts(students: Student[], fees: Map<number, StudentFee>): RosterAlerts {
@@ -145,7 +167,7 @@ export function rosterAlerts(students: Student[], fees: Map<number, StudentFee>)
   for (const s of students) {
     const state = fees.get(s.id)?.state;
     if (s.status === "unknown") out.unknown++;
-    if (state === "partial" || state === "over") out.mismatch++;
+    if (isMismatch(s, fees.get(s.id))) out.mismatch++;
     if (state === "unpaid" && OWES(s.status)) out.unpaid++;
   }
   return out;
@@ -166,6 +188,7 @@ export function guessStatus(value: string): StudentStatus {
   if (value.includes("휴학")) return "leave";
   if (value.includes("졸업")) return "graduated";
   if (/제적|자퇴|퇴학/.test(value)) return "withdrawn";
+  if (/전출|전과/.test(value)) return "transferred_out";
   return "unknown";
 }
 

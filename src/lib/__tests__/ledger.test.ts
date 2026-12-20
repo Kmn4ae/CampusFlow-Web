@@ -23,6 +23,7 @@ import {
   updateStudent,
 } from "../db/ledger";
 import { addEventParticipants, listEventLinks, loadEventData, removeEventParticipant, setEventPayments } from "../db/events";
+import { addTransactionEvidence, getRefundLink, listLinkHistory, listTransactionEvidences, removeTransactionEvidence, setRefundLink } from "../db/refunds";
 import { supabase } from "../supabase";
 
 const storageBucket = { upload: vi.fn(), createSignedUrl: vi.fn() };
@@ -57,7 +58,7 @@ beforeEach(() => {
     const q: Record<string, unknown> = {
       then: (res: (v: unknown) => unknown, rej: (e: unknown) => unknown) => Promise.resolve(result()).then(res, rej),
     };
-    for (const op of ["select", "order", "eq", "in", "maybeSingle", "range"]) {
+    for (const op of ["select", "order", "eq", "in", "maybeSingle", "range", "limit", "or"]) {
       q[op] = (...args: unknown[]) => {
         call.ops.push([op, args]);
         return q;
@@ -308,5 +309,40 @@ describe("5-1 행사 참가비 db", () => {
   it("한 거래의 연결을 못 읽으면 빈 목록이 아니라 오류를 던진다", async () => {
     results.event_payments = { data: null, error: { message: "boom" } };
     await expect(listEventLinks(7)).rejects.toThrow("불러오지 못했습니다");
+  });
+});
+
+describe("환불 연결·추가 증빙 (5-2)", () => {
+  it("한 거래의 환불 연결·추가 증빙을 못 읽으면 '없음'이 아니라 오류를 던진다(읽지 못한 폼이 덮어쓰지 않게)", async () => {
+    results.student_refunds = { data: null, error: { message: "boom" } };
+    await expect(getRefundLink(7)).rejects.toThrow("불러오지 못했습니다");
+    results.transaction_evidences = { data: null, error: { message: "boom" } };
+    await expect(listTransactionEvidences(7)).rejects.toThrow("불러오지 못했습니다");
+    results.audit_log = { data: null, error: { message: "boom" } };
+    await expect(listLinkHistory(7)).rejects.toThrow("불러오지 못했습니다");
+  });
+
+  it("빈 결과만 '없음'이다", async () => {
+    results.student_refunds = { data: [], error: null };
+    expect(await getRefundLink(7)).toBeNull();
+    results.transaction_evidences = { data: [], error: null };
+    expect(await listTransactionEvidences(7)).toEqual([]);
+  });
+
+  it("연결·증빙 RPC는 인자 이름 그대로 부르고, null은 연결 제거로 보낸다", async () => {
+    await setRefundLink(7, null);
+    expect(supabase.rpc).toHaveBeenCalledWith("set_refund_link", { p_transaction_id: 7, p_link: null });
+    rpcResults.add_transaction_evidence = { data: 12, error: null };
+    expect(await addTransactionEvidence(7, "me/evidence/a.jpg", "h", "통장사본")).toBe(12);
+    expect(supabase.rpc).toHaveBeenCalledWith("add_transaction_evidence", { p_transaction_id: 7, p_path: "me/evidence/a.jpg", p_hash: "h", p_label: "통장사본" });
+    await removeTransactionEvidence(12);
+    expect(supabase.rpc).toHaveBeenCalledWith("remove_transaction_evidence", { p_id: 12 });
+  });
+
+  it("연결 이력은 자기 id가 아니라 transaction_id로 찾는다", async () => {
+    await listLinkHistory(7);
+    const ops = calls.find((c) => c.table === "audit_log")!.ops;
+    expect(ops.find(([op]) => op === "in")![1]).toEqual(["table_name", ["student_refunds", "transaction_evidences"]]);
+    expect(ops.find(([op]) => op === "or")![1][0]).toContain("new_row->>transaction_id.eq.7");
   });
 });

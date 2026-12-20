@@ -1,0 +1,124 @@
+import { useState } from "react";
+import EvidenceView from "./EvidenceView";
+import { ALLOWED_EXTENSIONS, fileError } from "../lib/api";
+import type { TransactionEvidence } from "../types/ledger";
+
+/** One more document of the form: already on this row (saved), the original's taken over by a correction (inherit), or a file picked now (new). */
+export type ExtraDraft =
+  | { key: string; kind: "saved"; row: TransactionEvidence }
+  | { key: string; kind: "inherit"; row: TransactionEvidence; label: string }
+  | { key: string; kind: "new"; file: File; label: string };
+
+export const MAX_EXTRA = 10;
+export const MAX_LABEL = 50;
+export const LABEL_PRESETS = ["학적변동확인서", "통장사본", "이체확인증"];
+
+/** What the save has to do to make the stored documents match the form: take off the rows no draft keeps, add the rest. */
+export function planEvidenceSync(
+  current: TransactionEvidence[],
+  drafts: ExtraDraft[],
+  uploadedPath: (file: File) => string | undefined,
+): { remove: TransactionEvidence[]; add: Exclude<ExtraDraft, { kind: "saved" }>[] } {
+  // A new file already uploaded by an earlier try is kept too: it may be attached already, and must not be taken off then
+  const kept = new Set(drafts.flatMap((d) => (d.kind === "new" ? (uploadedPath(d.file) ?? []) : [d.row.path])));
+  const have = new Set(current.map((c) => c.path));
+  return {
+    remove: current.filter((c) => !kept.has(c.path)),
+    add: drafts.flatMap((d) => {
+      if (d.kind === "saved") return [];
+      const path = d.kind === "inherit" ? d.row.path : uploadedPath(d.file);
+      return path !== undefined && have.has(path) ? [] : [d];
+    }),
+  };
+}
+
+const field = "rounded border border-slate-300 px-2 py-1 text-sm";
+let seq = 0;
+export const draftKey = () => `d${++seq}`;
+
+/** 추가 증빙: up to ten more documents (학적변동확인서, 통장사본 …), each with a name. No OCR: they are read by roster readers only. */
+export default function ExtraEvidencesField({
+  drafts,
+  disabled,
+  onChange,
+}: {
+  drafts: ExtraDraft[];
+  disabled?: boolean;
+  onChange(d: ExtraDraft[]): void;
+}) {
+  const [label, setLabel] = useState(LABEL_PRESETS[0]);
+  const [note, setNote] = useState<string | null>(null);
+  const [fileKey, setFileKey] = useState(0);
+  const full = drafts.length >= MAX_EXTRA;
+
+  function pick(file: File | undefined) {
+    if (!file) return;
+    const bad = fileError(file);
+    setNote(bad);
+    setFileKey((k) => k + 1);
+    if (bad) return;
+    onChange([...drafts, { key: draftKey(), kind: "new", file, label: label.trim().slice(0, MAX_LABEL) }]);
+  }
+
+  return (
+    <fieldset className="space-y-2 rounded border border-slate-200 p-3 text-sm" disabled={disabled}>
+      <legend className="px-1 font-medium">추가 증빙 ({drafts.length}/{MAX_EXTRA})</legend>
+      {drafts.length > 0 && (
+        <ul className="space-y-2" aria-label="추가 증빙 목록">
+          {drafts.map((d) => (
+            <li key={d.key} className="space-y-1">
+              <div className="flex flex-wrap items-center gap-2">
+                {d.kind === "saved" ? (
+                  <span className="font-medium">{d.row.label || "(이름 없음)"}</span>
+                ) : (
+                  <input
+                    aria-label="증빙 이름"
+                    maxLength={MAX_LABEL}
+                    className={`${field} w-48`}
+                    value={d.label}
+                    onChange={(e) => onChange(drafts.map((x) => (x.key === d.key && x.kind !== "saved" ? { ...x, label: e.target.value } : x)))}
+                  />
+                )}
+                <span className="text-xs text-slate-500">
+                  {d.kind === "new" ? d.file.name : d.kind === "inherit" ? "원본 거래의 증빙" : "붙어 있음"}
+                </span>
+                <button type="button" className="text-xs text-slate-600 underline" onClick={() => onChange(drafts.filter((x) => x.key !== d.key))}>
+                  떼기
+                </button>
+              </div>
+              {d.kind !== "new" && <EvidenceView path={d.row.path} />}
+            </li>
+          ))}
+        </ul>
+      )}
+      {!full && (
+        <div className="space-y-1">
+          <div className="flex flex-wrap items-center gap-1">
+            {LABEL_PRESETS.map((p) => (
+              <button key={p} type="button" className="rounded border border-slate-300 px-2 py-0.5 text-xs" onClick={() => setLabel(p)}>
+                {p}
+              </button>
+            ))}
+          </div>
+          <label className="block">
+            증빙 이름(50자까지)
+            <input aria-label="새 증빙 이름" maxLength={MAX_LABEL} className={`${field} ml-1 w-56`} value={label} onChange={(e) => setLabel(e.target.value)} />
+          </label>
+          <label className="block">
+            파일(사진·PDF, 10MB 이하)
+            <input
+              key={fileKey}
+              aria-label="추가 증빙 파일"
+              type="file"
+              accept={ALLOWED_EXTENSIONS.join(",")}
+              className={`${field} ml-1`}
+              onChange={(e) => pick(e.target.files?.[0])}
+            />
+          </label>
+        </div>
+      )}
+      {full && <p className="text-slate-600">추가 증빙은 10개까지 붙일 수 있습니다.</p>}
+      {note && <p role="alert" className="text-red-600">{note}</p>}
+    </fieldset>
+  );
+}
