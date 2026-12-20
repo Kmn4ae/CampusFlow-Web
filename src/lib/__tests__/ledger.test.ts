@@ -4,6 +4,7 @@ import {
   attachEvidence,
   clearDuplicate,
   uploadEvidence,
+  evidenceUrls,
   reorderCategories,
   ledgerErrorMessage,
   listRequests,
@@ -26,7 +27,7 @@ import { addEventParticipants, listEventLinks, loadEventData, removeEventPartici
 import { addTransactionEvidence, getRefundLink, listLinkHistory, listTransactionEvidences, removeTransactionEvidence, setRefundLink } from "../db/refunds";
 import { supabase } from "../supabase";
 
-const storageBucket = { upload: vi.fn(), createSignedUrl: vi.fn() };
+const storageBucket = { upload: vi.fn(), createSignedUrl: vi.fn(), createSignedUrls: vi.fn() };
 vi.mock("../supabase", () => ({
   supabase: {
     from: vi.fn(),
@@ -252,6 +253,20 @@ describe("evidence", () => {
     storageBucket.upload.mockReset().mockResolvedValue({ data: {}, error: null });
     for (const name of ["a.heic", "a.HEIF"]) await expect(uploadEvidence(new File(["x"], name), "a")).rejects.toThrow("JPEG로 변환");
     expect(storageBucket.upload).not.toHaveBeenCalled();
+  });
+
+  it("signs many evidence paths in one call and leaves out the ones Storage could not sign", async () => {
+    storageBucket.createSignedUrls.mockResolvedValue({
+      data: [{ path: "a/1.jpg", signedUrl: "https://s/1", error: null }, { path: "a/2.jpg", signedUrl: null, error: "not found" }],
+      error: null,
+    });
+    expect([...(await evidenceUrls(["a/1.jpg", "a/2.jpg"]))]).toEqual([["a/1.jpg", "https://s/1"]]);
+    expect(storageBucket.createSignedUrls).toHaveBeenCalledWith(["a/1.jpg", "a/2.jpg"], 600);
+    storageBucket.createSignedUrls.mockClear();
+    expect((await evidenceUrls([])).size).toBe(0); // nothing to sign: no request
+    expect(storageBucket.createSignedUrls).not.toHaveBeenCalled();
+    storageBucket.createSignedUrls.mockResolvedValue({ data: null, error: { message: "x" } });
+    await expect(evidenceUrls(["a/1.jpg"])).rejects.toThrow("증빙을 불러오지 못했습니다");
   });
 
   it("reports a failed upload in Korean", async () => {

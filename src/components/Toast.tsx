@@ -26,7 +26,7 @@ export default function Toast() {
   }, []);
   // The live region stays mounted so screen readers announce each new message
   return (
-    <div role="status" className="fixed bottom-4 right-4 z-50">
+    <div role="status" className="fixed bottom-4 right-4 z-50 print:hidden">
       {message && (
         <div key={message.id} className="flex items-center gap-3 rounded-md bg-slate-900 px-4 py-2 text-sm text-white shadow-lg">
           {message.text}

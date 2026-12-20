@@ -101,7 +101,7 @@ export default function Layout({
 
   return (
     <div className="min-h-screen">
-      <header className="sticky top-0 z-30 flex h-14 items-center justify-between gap-2 border-b border-slate-200 bg-white px-4">
+      <header className="sticky top-0 z-30 flex h-14 print:hidden items-center justify-between gap-2 border-b border-slate-200 bg-white px-4">
         <div className="flex items-center gap-2">
           <button
             aria-expanded={menuOpen}
@@ -207,7 +207,7 @@ export default function Layout({
       <div className="md:flex">
         <aside
           id="sidebar"
-          className={`${menuOpen ? "block" : "hidden"} w-full space-y-4 border-r border-slate-200 bg-white p-4 md:block md:w-64 md:shrink-0`}
+          className={`${menuOpen ? "block" : "hidden"} print:hidden w-full space-y-4 border-r border-slate-200 bg-white p-4 md:block md:w-64 md:shrink-0`}
         >
           {organizations.length > 1 ? (
             <label className="block text-xs text-slate-500">
@@ -262,7 +262,7 @@ export default function Layout({
             ))}
           </nav>
         </aside>
-        <main className="min-w-0 flex-1 px-4 py-6">
+        <main className="min-w-0 flex-1 px-4 py-6 print:p-0">
           <Outlet />
           {/* Mounted at the first visit and kept, so the upload queue and open editors survive visits to other menus */}
           {(onReceipts || receiptsSeen) && (
@@ -281,7 +281,7 @@ export default function Layout({
         aria-hidden={!drawerOpen}
         inert={!drawerOpen}
         onClick={(e) => (e.target as Element).closest("a") && setPanel(null)} // also when the link is this very page
-        className={`fixed bottom-0 right-0 top-14 z-20 w-96 max-w-full overflow-y-auto border-l border-slate-200 bg-white p-4 transition-transform duration-200 ease-out ${
+        className={`print:hidden fixed bottom-0 right-0 top-14 z-20 w-96 max-w-full overflow-y-auto border-l border-slate-200 bg-white p-4 transition-transform duration-200 ease-out ${
           drawerOpen ? "translate-x-0 shadow-lg" : "pointer-events-none translate-x-full"
         }`}
       >

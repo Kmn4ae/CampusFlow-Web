@@ -1,1 +1,7 @@
 @import "tailwindcss";
+
+/* The settlement sheets (6-0) are printed from the browser */
+@page {
+  size: A4;
+  margin: 12mm;
+}
