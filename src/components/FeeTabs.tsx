@@ -11,7 +11,8 @@ export const input = "rounded border border-slate-300 px-2 py-1 text-sm";
 export const REQUESTED = "변경 요청을 등록했습니다. 승인되면 반영됩니다(승인 요청).";
 
 /** Runs one write; resolves to the toast text. Returns whether it succeeded. */
-export type Act = (fn: () => Promise<string>) => Promise<boolean>;
+/** `reload = false`: the write changes nothing this screen shows (a change request), so skip the re-read and its lock. */
+export type Act = (fn: () => Promise<string>, reload?: boolean) => Promise<boolean>;
 
 export function Problems({ errors }: { errors: string[] }) {
   if (errors.length === 0) return null;

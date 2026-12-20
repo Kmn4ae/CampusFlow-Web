@@ -55,14 +55,16 @@ export function useRosterData(ctx: OrgContextValue) {
     [data],
   );
 
-  const act: Act = async (fn) => {
+  const act: Act = async (fn, reload = true) => {
     setBusy(true);
     setActionError(null);
     let ok = true;
     try {
       notify(await fn());
-      setLoading(true);
-      setTick((t) => t + 1);
+      if (reload) {
+        setLoading(true);
+        setTick((t) => t + 1);
+      }
     } catch (e) {
       setActionError(ledgerErrorMessage(e as Error));
       ok = false;

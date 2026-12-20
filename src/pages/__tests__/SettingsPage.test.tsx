@@ -255,4 +255,16 @@ describe("SettingsPage", () => {
     expect(within(within(list).getByText("학생회비").closest("li")!).queryByRole("button", { name: "숨기기" })).not.toBeInTheDocument();
     expect(within(within(list).getByText("후원").closest("li")!).getByRole("button", { name: "숨기기" })).toBeInTheDocument();
   });
+
+  it("행사 참가비·환불 항목에도 숨기기 버튼이 없다(DB가 거부)", async () => {
+    vi.mocked(listCategories).mockResolvedValue([
+      { ...cat(1, "income", "행사 참가비"), event_fee: true },
+      { ...cat(2, "expense", "환불"), student_refund: true },
+    ]);
+    renderPage(makeCtx(), "항목·행사");
+    const income = await screen.findByRole("region", { name: "수입 항목" });
+    const expense = screen.getByRole("region", { name: "지출 항목" });
+    expect(within(within(income).getByText("행사 참가비").closest("li")!).queryByRole("button", { name: "숨기기" })).not.toBeInTheDocument();
+    expect(within(within(expense).getByText("환불").closest("li")!).queryByRole("button", { name: "숨기기" })).not.toBeInTheDocument();
+  });
 });

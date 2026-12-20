@@ -110,6 +110,7 @@ describe("EventsPage", () => {
     await user.click(within(screen.getByLabelText("외부 새 금액").closest("tr")!).getByRole("button", { name: "변경 요청" }));
     expect(requestChange).toHaveBeenCalledWith(2, "event_fee", { event_id: 5, kind: "external", amount: 20000 });
     expect(notify).toHaveBeenCalledWith(expect.stringContaining("변경 요청을 등록했습니다"));
+    await waitFor(() => expect(screen.getByLabelText("교수 새 금액")).toBeEnabled());
     await user.type(screen.getByLabelText("교수 새 금액"), "0");
     await user.click(within(screen.getByLabelText("교수 새 금액").closest("tr")!).getByRole("button", { name: "변경 요청" }));
     expect(requestChange).toHaveBeenLastCalledWith(2, "event_fee", { event_id: 5, kind: "faculty", amount: 0 });

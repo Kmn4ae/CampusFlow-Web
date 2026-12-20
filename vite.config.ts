@@ -10,6 +10,19 @@ export default defineConfig(({ mode }) => {
   const apiTarget = env.VITE_API_PROXY_TARGET || "http://127.0.0.1:8000";
   return {
     plugins: [react(), tailwindcss()],
+    build: {
+      // Libraries change less often than the app: a deploy then re-downloads only the app chunk
+      rolldownOptions: {
+        output: {
+          codeSplitting: {
+            groups: [
+              { name: "vendor-react", test: /node_modules[\\/](react|react-dom|react-router|scheduler)[\\/]/ },
+              { name: "vendor-supabase", test: /node_modules[\\/]@supabase[\\/]/ },
+            ],
+          },
+        },
+      },
+    },
     server: {
       proxy: {
         "/api": { target: apiTarget, changeOrigin: true },

@@ -11,6 +11,7 @@ import {
   requestStudentNames,
   signRequest,
 } from "../lib/db/ledger";
+import { kstDate } from "../lib/bank";
 import { BASIS_LABELS } from "../lib/fees";
 import { REQUEST_ACTION_LABELS, REQUEST_STATUS_LABELS, describeRequest, formatWon, isBlankReason } from "../lib/ledgerFormat";
 import type { ChangeRequest, LegacyBasis, RequestAction } from "../types/ledger";
@@ -71,7 +72,7 @@ function RequestRow(props: {
   const [reason, setReason] = useState("");
   return (
     <tr className="border-t border-slate-100 align-top">
-      <td className="py-1">{r.created_at.slice(0, 10)}</td>
+      <td className="py-1">{kstDate(r.created_at)}</td>
       <td className="py-1">
         {props.text}
         {props.canReadRoster && r.kind === "legacy_payments" && (
