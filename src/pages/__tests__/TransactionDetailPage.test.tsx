@@ -145,6 +145,21 @@ describe("TransactionDetailPage", () => {
     expect(screen.getByText(/운영자/)).toBeInTheDocument();
   });
 
+  it("UTC 시각은 한국 시각으로 바꿔 보인다(한국 새벽 기록이 전날로 보이지 않는다)", async () => {
+    vi.mocked(loadTransactionDetail).mockResolvedValue(
+      detail([], {
+        tx: { ...tx, prior_year_correction: true, created_at: "2026-04-01T16:30:00+00:00", decided_at: "2026-04-02T15:10:00+00:00" }, // 04-02 01:30 and 04-03 00:10 in Korea
+        history: [
+          { id: 1, table_name: "transactions", row_id: 7, op: "UPDATE", actor: null, created_at: "2026-04-03T09:30:00+00:00", old_row: { amount: 1000 }, new_row: { amount: 3000 } },
+        ],
+      }),
+    );
+    renderPage();
+    expect(await screen.findByText("2026-04-03 18:30", { exact: false })).toBeInTheDocument();
+    expect(screen.getByText("2026-04-02")).toBeInTheDocument(); // 기록일
+    expect(screen.getByText("2026-04-03")).toBeInTheDocument(); // 승인일
+  });
+
   it("선택한 연도의 거래가 아니면 내용·버튼 대신 안내와 목록 링크를 보여준다", async () => {
     vi.mocked(loadTransactionDetail).mockResolvedValue(detail(["approve"]));
     renderPage(makeCtx({ year: year(1, 2025) }));

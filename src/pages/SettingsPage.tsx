@@ -59,7 +59,7 @@ function SettingRow(props: {
 // Categories also reorder by dragging (mouse only: phones are told to use the PC version).
 function ItemList(props: {
   title: string;
-  items: { id: number; name: string; hidden: boolean; student_fee?: boolean }[];
+  items: { id: number; name: string; hidden: boolean; student_fee?: boolean; event_fee?: boolean; student_refund?: boolean }[];
   writable: boolean;
   busy: boolean;
   onAdd(name: string): Promise<boolean>;
@@ -104,8 +104,8 @@ function ItemList(props: {
             {canDrag && <GripVertical className="hidden h-4 w-4 cursor-grab text-slate-400 md:block" aria-hidden />}
             <span className={i.hidden ? "text-slate-400" : ""}>{i.name}</span>
             {i.hidden && <span className="text-xs text-slate-500">(숨김)</span>}
-            {/* 학생회비 holds the student links: the DB refuses to hide it */}
-            {props.writable && !(i.student_fee && !i.hidden) && (
+            {/* 학생회비·행사 참가비·환불 hold the student links: the DB refuses to hide them */}
+            {props.writable && !((i.student_fee || i.event_fee || i.student_refund) && !i.hidden) && (
               <button type="button" className={btn} disabled={props.busy} onClick={() => props.onToggle(i.id, i.hidden)}>
                 {i.hidden ? "다시 보이기" : "숨기기"}
               </button>

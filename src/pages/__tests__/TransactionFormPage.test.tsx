@@ -1046,6 +1046,18 @@ describe("학생 환불 (5-2)", () => {
     expect(link).toMatchObject({ reason: "overpayment", applied_rate: 1, calculated_amount: 50000, deducted_items: [] });
   });
 
+  it("환불에는 위쪽 일반 증빙 칸이 없다(학적 서류가 지난 임원에게 열리지 않도록 추가 증빙으로만 받는다)", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await user.selectOptions(await screen.findByLabelText("종류"), "expense");
+    expect(screen.getByText("영수증·증빙 파일 선택")).toBeInTheDocument(); // an ordinary expense still has it
+    await user.selectOptions(screen.getByLabelText("항목"), "8");
+    await screen.findByLabelText("학번·이름 검색");
+    expect(screen.queryByText("영수증·증빙 파일 선택")).toBeNull();
+    expect(screen.queryByText(/거래 내역·증빙 첨부/)).toBeNull();
+    expect(screen.getByText(/증빙을 1건 이상 붙여 주세요/)).toBeInTheDocument();
+  });
+
   it("환불 계산기에서 넘어오면(?refund_student=…) 환불 항목·학생·계산이 채워진 채로 열린다", async () => {
     renderPage(makeCtx(), "/ledger/new?refund_student=1&r=withdrawn&n=1&e=0&i=%EA%B3%BC%EC%9E%A0%3A1");
     expect(await screen.findByLabelText("과잠 수량")).toHaveValue("1");

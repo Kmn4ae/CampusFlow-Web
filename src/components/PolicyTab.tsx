@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { Problems, REQUESTED, btn, input, primary, type Act } from "./FeeTabs";
+import { kstDate } from "../lib/bank";
 import { requestChange } from "../lib/db/ledger";
 import { formatWon } from "../lib/ledgerFormat";
 import { DEFAULT_POLICY, checkPolicy, parseCount, parseRatesPercent, ratesText, ratesToPercent } from "../lib/refund";
@@ -172,7 +173,7 @@ export default function PolicyTab(props: {
           <ul className="space-y-1">
             {history.map((p) => (
               <li key={p.id} className={p.id === current?.id ? "font-medium" : "text-slate-600"}>
-                {yearNo.get(p.fiscal_year_id) ?? "?"}년도 v{p.version} · {p.created_at.slice(0, 10)} · 일반 {pct(p.policy.regular.rates)} · 편입 {pct(p.policy.transfer.rates)} · {p.policy.early_days}일 ·{" "}
+                {yearNo.get(p.fiscal_year_id) ?? "?"}년도 v{p.version} · {kstDate(p.created_at)} · 일반 {pct(p.policy.regular.rates)} · 편입 {pct(p.policy.transfer.rates)} · {p.policy.early_days}일 ·{" "}
                 {formatWon(p.policy.rounding_unit)}
                 {p.id === current?.id && " (적용 중)"}
               </li>

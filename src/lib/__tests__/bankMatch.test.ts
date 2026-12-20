@@ -46,6 +46,14 @@ describe("matchDeposits", () => {
     expect(run([dep(1, "20240000012")])).toEqual([]);
   });
 
+  it("이름 앞에 글자가 더 붙으면 다른 사람이다(김홍길동001은 홍길동이 아님: 확실로 자동 체크하지 않는다)", () => {
+    for (const text of ["김홍길동001", "kim홍길동001"]) {
+      const [m] = run([dep(1, text)]);
+      expect(m.kind, text).toBe("review");
+    }
+    expect(run([dep(1, "(주)홍길동001")])[0].kind).toBe("sure"); // punctuation before the name is fine
+  });
+
   it("금액이 다르면 확인 필요(부족·초과 모두), 사유에 기준 회비가 있다", () => {
     for (const amount of [20000, 40000]) {
       const [m] = run([dep(1, "홍길동001", { in_amount: amount })]);

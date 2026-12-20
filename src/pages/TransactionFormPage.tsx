@@ -278,7 +278,8 @@ function TransactionForm({ ctx, year, data, editing }: { ctx: OrgContextValue; y
               ? "환불 금액이 이 학생의 순납부액보다 큽니다."
               : null
     : null;
-  const noEvidence = isRefund && evidence.kind === "none" && extras.length === 0; // the DB wants one document before a refund is submitted
+  // A refund's documents (bank copy, 학적 papers) go only into the extra evidences: the top attachment is readable by every officer of the year, the extras by the roster readers only
+  const noEvidence = isRefund && extras.length === 0; // the DB wants one document before a refund is submitted
   // The calculated amount fills the amount until the officer types their own
   useEffect(() => {
     if (isRefund && !amountTouched && refundResult) setAmount(refundResult.calculatedAmount > 0 ? String(refundResult.calculatedAmount) : "");
@@ -374,7 +375,7 @@ function TransactionForm({ ctx, year, data, editing }: { ctx: OrgContextValue; y
 
   /** Bring the saved row's evidence in line with the form; false = the user declined a duplicate. */
   async function syncEvidence(rowId: number, uid: string | null): Promise<boolean> {
-    const ev = carryover ? NO_EVIDENCE : evidence;
+    const ev = carryover || isRefund ? NO_EVIDENCE : evidence;
     let input: EvidenceInput | null = null;
     if (ev.kind === "keep") {
       if (ev.path === attached) return true;
@@ -461,7 +462,7 @@ function TransactionForm({ ctx, year, data, editing }: { ctx: OrgContextValue; y
     setBusy(true);
     setError(null);
     try {
-      const newFile = evidence.kind === "new" || (isRefund && extras.some((d) => d.kind === "new"));
+      const newFile = (!isRefund && evidence.kind === "new") || (isRefund && extras.some((d) => d.kind === "new"));
       const uid = newFile ? await currentUserId() : null; // the account this save belongs to
       const newId = await saveDraft(input);
       setSavedId(newId);
@@ -517,7 +518,7 @@ function TransactionForm({ ctx, year, data, editing }: { ctx: OrgContextValue; y
             ))}
           </select>
         </label>
-        {!carryover && (
+        {!carryover && !isRefund && (
           <div className="space-y-1 text-sm">
             {transfer ? (
               feeEvidenceOpen || evidence.kind !== "none" ? (

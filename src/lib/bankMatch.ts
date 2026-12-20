@@ -24,11 +24,11 @@ export interface DepositMatch {
 
 const squash = (s: string) => s.replace(/\s+/g, "");
 
-/** `name` directly followed by `digits` (spaces anywhere are ignored by squash) and no further digit. */
+/** `name` directly followed by `digits` (spaces anywhere are ignored by squash), with no further digit and no letter before the name ("김민수001" is not 민수). */
 function hasNameDigits(text: string, name: string, digits: string): boolean {
   const key = name + digits;
   for (let i = text.indexOf(key); i >= 0; i = text.indexOf(key, i + 1)) {
-    if (!/\d/.test(text[i + key.length] ?? "")) return true;
+    if (!/\d/.test(text[i + key.length] ?? "") && !/[가-힣a-zA-Z]/.test(text[i - 1] ?? "")) return true;
   }
   return false;
 }

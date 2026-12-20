@@ -1,13 +1,14 @@
-import { useEffect, useRef, useState } from "react";
+import { Suspense, lazy, useEffect, useRef, useState } from "react";
 import { Link, NavLink, Outlet, useLocation, useMatch } from "react-router";
 import { Bell, Menu, LogOut, User } from "lucide-react";
 import { useDepositReview } from "../hooks/useDeposits";
 import { useEvidenceNeeded } from "../hooks/useEvidenceNeeded";
 import { LEDGER_CHANGED, myInbox, myRequestInbox } from "../lib/db/ledger";
 import { permissionLabel } from "../lib/ledgerFormat";
-import ReceiptsPage from "../pages/ReceiptsPage";
 import Toast from "./Toast";
 import { READ_ONLY_LABELS, type OrgContextValue } from "../types/org";
+
+const ReceiptsPage = lazy(() => import("../pages/ReceiptsPage")); // a legacy screen no menu links to: loaded on the first visit
 
 const NAV = [
   { to: "/", label: "대시보드", end: true },
@@ -28,6 +29,10 @@ export default function Layout({
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
   const onReceipts = useMatch("/receipts") !== null; // router matching also accepts "/receipts/"
+  const [receiptsSeen, setReceiptsSeen] = useState(false);
+  useEffect(() => {
+    if (onReceipts) setReceiptsSeen(true);
+  }, [onReceipts]);
   const { organizations, organization, years, year, myRoles, readOnlyReason } = ctx;
   const yearId = year?.id;
   const { pathname } = useLocation();
@@ -35,9 +40,17 @@ export default function Layout({
   const [waiting, setWaiting] = useState({ transactions: 0, requests: 0 });
   const [writes, setWrites] = useState(0); // bumped after every ledger write: a sign-off may empty the inbox in place
   useEffect(() => {
-    const bump = () => setWrites((n) => n + 1);
+    // A bulk action (several deposits created in a row) fires many events: read the badges once after the burst
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const bump = () => {
+      clearTimeout(timer);
+      timer = setTimeout(() => setWrites((n) => n + 1), 250);
+    };
     window.addEventListener(LEDGER_CHANGED, bump);
-    return () => window.removeEventListener(LEDGER_CHANGED, bump);
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener(LEDGER_CHANGED, bump);
+    };
   }, []);
   useEffect(() => {
     if (yearId == null) return setWaiting({ transactions: 0, requests: 0 });
@@ -243,10 +256,14 @@ export default function Layout({
         </aside>
         <main className="min-w-0 flex-1 px-4 py-6">
           <Outlet />
-          {/* Always mounted so the upload queue and open editors survive visits to other menus */}
-          <div hidden={!onReceipts}>
-            <ReceiptsPage visible={onReceipts} />
-          </div>
+          {/* Mounted at the first visit and kept, so the upload queue and open editors survive visits to other menus */}
+          {(onReceipts || receiptsSeen) && (
+            <Suspense fallback={null}>
+              <div hidden={!onReceipts}>
+                <ReceiptsPage visible={onReceipts} />
+              </div>
+            </Suspense>
+          )}
         </main>
       </div>
       <aside

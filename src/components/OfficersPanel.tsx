@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { kstDate } from "../lib/bank";
 import { loadWarningCounts } from "../lib/db/ledger";
 import { listYearOfficers } from "../lib/db/org";
 import type { OrgContextValue, Officer } from "../types/org";
@@ -84,7 +85,7 @@ export default function OfficersPanel({ ctx }: { ctx: OrgContextValue }) {
               <tr key={o.membership.id} className="border-t border-slate-100">
                 <td className="py-1">{o.role.name}</td>
                 <td className="py-1">{name(o)}</td>
-                <td className="py-1">{o.membership.revoked_at?.slice(0, 10)}</td>
+                <td className="py-1">{o.membership.revoked_at && kstDate(o.membership.revoked_at)}</td>
                 <td className="py-1">{o.membership.revoked_reason}</td>
               </tr>
             ))}

@@ -27,6 +27,7 @@ import {
 } from "../lib/ledgerFormat";
 import { listEventLinks, participantsByIds } from "../lib/db/events";
 import { getRefundLink, listLinkHistory, listTransactionEvidences } from "../lib/db/refunds";
+import { kstDate, kstText } from "../lib/bank";
 import { ENTRY_TYPE_LABELS, REFUND_REASON_LABELS } from "../lib/refund";
 import { notify } from "../components/Toast";
 import EvidenceView from "../components/EvidenceView";
@@ -76,7 +77,7 @@ async function loadRefund(id: number): Promise<{
   return { refund, evidences, history, student };
 }
 
-const day = (s: string) => s.slice(0, 10);
+const day = kstDate; // timestamptz comes back in UTC: cut after converting to Korean time
 
 export default function TransactionDetailPage({ ctx }: { ctx: OrgContextValue }) {
   const orgId = ctx.organization?.id;
@@ -361,12 +362,12 @@ export default function TransactionDetailPage({ ctx }: { ctx: OrgContextValue })
         <ul className="space-y-2 text-sm">
           {refundInfo?.history.map((h) => (
             <li key={`l${h.id}`}>
-              {h.created_at.slice(0, 16).replace("T", " ")} · {who(h.actor)} · {describeLinkAudit(h)}
+              {kstText(h.created_at)} · {who(h.actor)} · {describeLinkAudit(h)}
             </li>
           ))}
           {history.map((h) => (
             <li key={h.id}>
-              {h.created_at.slice(0, 16).replace("T", " ")} · {who(h.actor)}
+              {kstText(h.created_at)} · {who(h.actor)}
               <ul className="ml-4 list-disc">
                 {auditChanges(h, catNames, eventNames).map((c) => (
                   <li key={c.field}>

@@ -90,6 +90,7 @@ export default function EventsPage({ ctx }: { ctx: OrgContextValue }) {
             <select
               className={`${input} ml-2`}
               value={selected.id}
+              disabled={locked}
               onChange={(e) => setEventId(Number(e.target.value))}
             >
               {events.map((e) => (
@@ -102,7 +103,7 @@ export default function EventsPage({ ctx }: { ctx: OrgContextValue }) {
             eventId={selected.id}
             canRequest={writable && !selected.hidden}
             busy={locked}
-            act={act}
+            request={(fn) => rd.act(fn, false)}
             yearId={yearId!}
           />
           {roster ? (
@@ -131,7 +132,8 @@ function FeeStandards(props: {
   eventId: number;
   canRequest: boolean;
   busy: boolean;
-  act(fn: () => Promise<string>): Promise<boolean>;
+  /** A change request alone changes nothing this page shows: no re-read of the roster and events. */
+  request(fn: () => Promise<string>): Promise<boolean>;
   yearId: number;
 }) {
   const { data, eventId, busy } = props;
@@ -178,7 +180,7 @@ function FeeStandards(props: {
                       className={btn}
                       disabled={busy || text.trim() === "" || parsed.value == null}
                       onClick={async () => {
-                        if (await props.act(async () => {
+                        if (await props.request(async () => {
                           await requestChange(props.yearId, "event_fee", { event_id: eventId, kind, amount: parsed.value });
                           return REQUESTED;
                         })) setDrafts({ ...drafts, [kind]: "" });
