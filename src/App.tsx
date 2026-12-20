@@ -15,6 +15,7 @@ import StudentsPage from "./pages/StudentsPage";
 import BankPage from "./pages/BankPage";
 import FeesPage from "./pages/FeesPage";
 import EventsPage from "./pages/EventsPage";
+import SettlementPage from "./pages/SettlementPage";
 
 function Spinner() {
   return (
@@ -52,6 +53,7 @@ function SignedIn({ userId, email, onSignOut }: { userId: string; email: string;
         <Route path="ledger/bank" element={<BankPage key={ctx.organization?.id} ctx={ctx} />} />
         <Route path="ledger/fees" element={<FeesPage ctx={ctx} />} />
         <Route path="ledger/events" element={<EventsPage ctx={ctx} />} />
+        <Route path="ledger/settlement" element={<SettlementPage ctx={ctx} />} />
         <Route path="ledger/new" element={<TransactionFormPage ctx={ctx} />} />
         <Route path="ledger/:id" element={<TransactionDetailPage ctx={ctx} />} />
         <Route path="ledger/:id/edit" element={<TransactionFormPage ctx={ctx} />} />
