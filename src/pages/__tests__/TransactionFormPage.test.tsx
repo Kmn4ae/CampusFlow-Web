@@ -350,6 +350,23 @@ describe("TransactionFormPage", () => {
     expect(uploadEvidence).not.toHaveBeenCalled();
   });
 
+  it("첫 변환이 오래 걸려도 증빙 떼기로 취소할 수 있고, 늦게 끝난 변환은 버린다", async () => {
+    let finish!: (f: File) => void;
+    vi.mocked(heicToJpeg).mockReturnValue(new Promise<File>((r) => (finish = r)));
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByLabelText("금액");
+    await user.upload(screen.getByLabelText(/증빙/), new File(["h"], "slow.heic"));
+    expect(await screen.findByText("사진을 변환하는 중…")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "저장 후 제출" })).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: "증빙 떼기" }));
+    expect(screen.queryByText("사진을 변환하는 중…")).not.toBeInTheDocument();
+    finish(new File(["late"], "slow.jpg", { type: "image/jpeg" }));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(ocrReceipt).not.toHaveBeenCalled();
+    expect(screen.queryByText(/새 증빙/)).not.toBeInTheDocument();
+  });
+
   it("변환이 끝나기 전에 다른 사진을 고르면 늦게 끝난 변환은 버린다", async () => {
     let finish!: (f: File) => void;
     vi.mocked(heicToJpeg).mockReturnValue(new Promise<File>((r) => (finish = r)));
@@ -1063,6 +1080,23 @@ describe("학생 환불 (5-2)", () => {
     expect(ocrReceipt).not.toHaveBeenCalled();
     const order = [saveDraft, setRefundLink, addTransactionEvidence].map((f) => vi.mocked(f).mock.invocationCallOrder.at(-1)!);
     expect(order).toEqual([...order].sort((a, b) => a - b));
+  });
+
+  it("추가 증빙의 아이폰 사진을 바꾸는 동안에는 저장할 수 없고, 끝나면 목록에 들어간 채 저장된다", async () => {
+    let finish!: (f: File) => void;
+    vi.mocked(heicToJpeg).mockReturnValue(new Promise<File>((r) => (finish = r)));
+    const user = userEvent.setup();
+    renderPage();
+    await openRefund(user);
+    await semesters(user, "1");
+    await user.upload(screen.getByLabelText("추가 증빙 파일"), new File(["h"], "서류.heic"));
+    expect(await screen.findByText("사진을 변환하는 중…")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "임시저장" })).toBeDisabled(); // saving now would leave the file out
+    finish(new File(["j"], "서류.jpg", { type: "image/jpeg" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "임시저장" })).toBeEnabled());
+    await user.click(screen.getByRole("button", { name: "임시저장" }));
+    expect(await screen.findByText("상세 화면")).toBeInTheDocument();
+    expect(vi.mocked(uploadEvidence).mock.calls[0][0].name).toBe("서류.jpg");
   });
 
   it("환불로 저장해 추가 증빙을 붙인 뒤(제출 실패) 항목을 바꿔 다시 저장하면 붙인 증빙을 떼어 낸다", async () => {

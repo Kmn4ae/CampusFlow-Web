@@ -88,6 +88,53 @@ describe("ExtraEvidencesField: 아이폰 사진", () => {
     expect((onChange.mock.calls[0][0] as ExtraDraft[]).map((d) => (d.kind === "new" ? d.file.name : ""))).toEqual(["other.jpg", "slow.jpg"]);
   });
 
+  it("변환 두 건이 같은 틱에 끝나도 서로를 지우지 않는다", async () => {
+    const done: Array<(f: File) => void> = [];
+    api.heicToJpeg.mockReset().mockImplementation(() => new Promise<File>((r) => done.push(r)));
+    const onChange = vi.fn();
+    const user = userEvent.setup();
+    render(<ExtraEvidencesField drafts={[]} onChange={onChange} />); // the parent has not rendered between the two completions
+    await user.upload(screen.getByLabelText(/파일/), new File(["h"], "one.heic"));
+    await user.upload(screen.getByLabelText(/파일/), new File(["h"], "two.heic"));
+    await waitFor(() => expect(done).toHaveLength(2));
+    done[0](jpeg("one.jpg"));
+    done[1](jpeg("two.jpg"));
+    await waitFor(() => expect(onChange).toHaveBeenCalledTimes(2));
+    expect((onChange.mock.calls[1][0] as ExtraDraft[]).map((d) => (d.kind === "new" ? d.file.name : ""))).toEqual(["one.jpg", "two.jpg"]);
+  });
+
+  it("아홉 개가 있을 때 변환 두 건이 끝나면 열 번째까지만 더한다", async () => {
+    const done: Array<(f: File) => void> = [];
+    api.heicToJpeg.mockReset().mockImplementation(() => new Promise<File>((r) => done.push(r)));
+    const onChange = vi.fn();
+    const user = userEvent.setup();
+    const nine = Array.from({ length: 9 }, (_, i) => newDraft(`k${i}`, jpeg(`f${i}.jpg`)));
+    render(<ExtraEvidencesField drafts={nine} onChange={onChange} />);
+    await user.upload(screen.getByLabelText(/파일/), new File(["h"], "one.heic"));
+    await user.upload(screen.getByLabelText(/파일/), new File(["h"], "two.heic"));
+    await waitFor(() => expect(done).toHaveLength(2));
+    done[0](jpeg("one.jpg"));
+    done[1](jpeg("two.jpg"));
+    expect(await screen.findByText(/최대 10개/)).toBeInTheDocument();
+    expect(onChange).toHaveBeenCalledTimes(1);
+    expect((onChange.mock.calls[0][0] as ExtraDraft[])).toHaveLength(10);
+  });
+
+  it("변환 중에는 바쁘다고 알리고, 끝나거나 실패하면 알린다", async () => {
+    let finish!: (f: File) => void;
+    api.heicToJpeg.mockReset().mockReturnValueOnce(new Promise<File>((r) => (finish = r))).mockRejectedValueOnce(new Error("x"));
+    const busy = vi.fn();
+    const user = userEvent.setup();
+    render(<ExtraEvidencesField drafts={[]} onChange={() => {}} onBusyChange={busy} />);
+    await user.upload(screen.getByLabelText(/파일/), new File(["h"], "a.heic"));
+    await waitFor(() => expect(busy).toHaveBeenLastCalledWith(true));
+    finish(jpeg("a.jpg"));
+    await waitFor(() => expect(busy).toHaveBeenLastCalledWith(false));
+    await user.upload(screen.getByLabelText(/파일/), new File(["h"], "b.heic"));
+    await waitFor(() => expect(busy).toHaveBeenLastCalledWith(false)); // a failure also ends it
+    expect(busy.mock.calls.map((c) => c[0])).toEqual([true, false, true, false]);
+  });
+
   it("변환하는 동안 10개가 다 찼으면 더하지 않고 알린다", async () => {
     let finish!: (f: File) => void;
     api.heicToJpeg.mockReset().mockReturnValue(new Promise<File>((r) => (finish = r)));

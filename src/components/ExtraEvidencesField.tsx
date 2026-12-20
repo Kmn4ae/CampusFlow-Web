@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import EvidenceView from "./EvidenceView";
 import { ALLOWED_EXTENSIONS, fileError, heicToJpeg, isHeic } from "../lib/api";
 import type { TransactionEvidence } from "../types/ledger";
@@ -41,10 +41,13 @@ export default function ExtraEvidencesField({
   drafts,
   disabled,
   onChange,
+  onBusyChange,
 }: {
   drafts: ExtraDraft[];
   disabled?: boolean;
   onChange(d: ExtraDraft[]): void;
+  /** true while a HEIC is being converted: the parent must not save yet, or the file would be left out */
+  onBusyChange?(busy: boolean): void;
 }) {
   const [label, setLabel] = useState(LABEL_PRESETS[0]);
   const [note, setNote] = useState<string | null>(null);
@@ -52,6 +55,17 @@ export default function ExtraEvidencesField({
   const full = drafts.length >= MAX_EXTRA;
   const latest = useRef(drafts); // the list as it is after a slow HEIC conversion, not as it was when the file was picked
   latest.current = drafts;
+  const pending = useRef(0);
+  const alive = useRef(true);
+  const busyCb = useRef(onBusyChange);
+  busyCb.current = onBusyChange;
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+      if (pending.current > 0) busyCb.current?.(false); // a field that is gone must not leave the form locked
+    };
+  }, []);
 
   async function pick(chosen: File | undefined) {
     if (!chosen) return;
@@ -60,18 +74,25 @@ export default function ExtraEvidencesField({
     setFileKey((k) => k + 1);
     if (bad) return;
     let file = chosen;
+    const entryLabel = label.trim().slice(0, MAX_LABEL);
     if (isHeic(chosen)) {
       setNote("사진을 변환하는 중…");
+      if (pending.current++ === 0) onBusyChange?.(true);
       try {
         file = await heicToJpeg(chosen); // Storage keeps the picked file and only Safari can draw a HEIC
       } catch (e) {
-        setNote(e instanceof Error ? e.message : "사진을 변환하지 못했습니다.");
+        if (alive.current) setNote(e instanceof Error ? e.message : "사진을 변환하지 못했습니다.");
         return;
+      } finally {
+        if (--pending.current === 0 && alive.current) busyCb.current?.(false);
       }
+      if (!alive.current) return;
       setNote(null);
       if (latest.current.length >= MAX_EXTRA) return setNote(`추가 증빙은 최대 ${MAX_EXTRA}개까지 붙일 수 있습니다.`);
     }
-    onChange([...latest.current, { key: draftKey(), kind: "new", file, label: label.trim().slice(0, MAX_LABEL) }]);
+    // the parent renders later than a second conversion may finish: build on what this field already handed over
+    latest.current = [...latest.current, { key: draftKey(), kind: "new", file, label: entryLabel }];
+    onChange(latest.current);
   }
 
   return (
