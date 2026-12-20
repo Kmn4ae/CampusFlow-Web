@@ -34,6 +34,10 @@ export const isStudentMoney = (c: Pick<Category, "student_fee" | "student_refund
 // A row dated before the year starts (전년도 정정) counts as of the first day of the year.
 const eff = (t: Transaction, startsOn: string) => (t.occurred_on.slice(0, 10) < startsOn ? startsOn : t.occurred_on.slice(0, 10));
 const byDateId = (a: Transaction, b: Transaction) => (a.occurred_on < b.occurred_on ? -1 : a.occurred_on > b.occurred_on ? 1 : a.id - b.id);
+// The period list: same day, income first, then id, so the running balance never dips for an expense entered before the income of the day
+// (the Engine export sorts the same way)
+const byDateIncomeId = (a: Transaction, b: Transaction) =>
+  a.occurred_on < b.occurred_on ? -1 : a.occurred_on > b.occurred_on ? 1 : (a.kind === "income" ? 0 : 1) - (b.kind === "income" ? 0 : 1) || a.id - b.id;
 // code-point order like Python's sorted(), so names tie-break the same as the Engine
 const byName = (a: string, b: string) => (a < b ? -1 : a > b ? 1 : 0);
 
@@ -56,7 +60,7 @@ export function buildReport(args: {
   const closing = carry + rows.filter((t) => eff(t, year.starts_on) <= period.to).reduce((s, t) => s + sign(t), 0);
   const inPeriod = rows
     .filter((t) => period.from <= eff(t, year.starts_on) && eff(t, year.starts_on) <= period.to)
-    .sort(byDateId);
+    .sort(byDateIncomeId);
 
   let running = opening;
   const out: SettlementRow[] = inPeriod.map((t) => {

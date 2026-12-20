@@ -34,6 +34,26 @@ const period = { from: "2026-04-01", to: "2026-04-30" };
 describe("buildReport", () => {
   const r = buildReport({ orgName: "학회", year, period, categories, events, entries });
 
+  it("on one day income comes first, so the running balance never dips below what the day ends with", () => {
+    // the expense (id 20) was entered before the income (id 21) of the same day and costs more than the opening balance
+    const day = [
+      tx(10, "carryover", null, "2026-03-01", 1000),
+      tx(20, "expense", 3, "2026-04-02", 5000),
+      tx(21, "income", 2, "2026-04-02", 9000),
+      tx(22, "expense", 3, "2026-04-02", 100),
+    ];
+    const d = buildReport({ orgName: "학회", year, period: { from: "2026-04-01", to: "2026-04-30" }, categories, events, entries: day });
+    expect(d.rows.map((x) => [x.id, x.balance])).toEqual([[21, 10000], [20, 5000], [22, 4900]]);
+    expect(Math.min(...d.rows.map((x) => x.balance))).toBeGreaterThanOrEqual(0);
+    expect(d.closing).toBe(4900); // only the order changed
+  });
+
+  it("rows of the same day and kind are ordered by id whatever order they arrive in", () => {
+    const rev = [tx(1, "carryover", null, "2026-03-01", 1000), tx(9, "expense", 3, "2026-04-02", 10), tx(7, "expense", 3, "2026-04-02", 20)];
+    const d = buildReport({ orgName: "학회", year, period: { from: "2026-04-01", to: "2026-04-30" }, categories, events, entries: rev });
+    expect(d.rows.map((x) => x.id)).toEqual([7, 9]);
+  });
+
   it("both ends of the period are inclusive: a row on the last day is in the closing, one on the first day is not in the opening", () => {
     const day = buildReport({ orgName: "학회", year, period: { from: "2026-04-10", to: "2026-04-10" }, categories, events, entries });
     expect(day.rows.map((x) => x.id)).toEqual([6, 7]);

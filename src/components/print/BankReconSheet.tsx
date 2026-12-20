@@ -62,7 +62,7 @@ export default function BankReconSheet({ recon, header, withNames }: Props) {
   return (
     <article className="settlement-sheet mx-auto w-full max-w-[210mm] bg-white p-8 text-sm text-slate-900 shadow-md rounded-md print:max-w-none print:rounded-none print:p-0 print:shadow-none">
       <h2 className="text-center text-lg font-bold">
-        {`${orgName} ${year}년도 은행 대사 요약`}
+        {`${orgName} ${year}년도 은행 대조 요약`}
       </h2>
       <p className="mt-1 text-center">
         {period.from} ~ {period.to}

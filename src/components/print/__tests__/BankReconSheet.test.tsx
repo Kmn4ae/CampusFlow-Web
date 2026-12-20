@@ -44,7 +44,7 @@ const renderSheet = (r: BankRecon, withNames = false) =>
 it("shows title, period and balances; zero difference reads 일치", () => {
   const { container } = renderSheet(recon());
   expect(container.firstElementChild).toHaveClass("settlement-sheet");
-  expect(screen.getByText("컴퓨터공학과 2026년도 은행 대사 요약")).toBeInTheDocument();
+  expect(screen.getByText("컴퓨터공학과 2026년도 은행 대조 요약")).toBeInTheDocument();
   expect(screen.getByText("2026-03-01 ~ 2026-03-31")).toBeInTheDocument();
   const bal = within(screen.getByRole("table", { name: "잔액" }));
   expect(bal.getByText("100,000원")).toBeInTheDocument();

@@ -72,6 +72,18 @@ describe("SettlementPage", () => {
     expect(within(article).getByText("홍총무")).toBeInTheDocument(); // the signature box names the officer
   });
 
+  it("서명란에는 지금 임원만 있고 회수된 전임은 없다", async () => {
+    vi.mocked(listYearOfficers).mockResolvedValue([
+      officer(1, role(1, "총무"), "홍총무"),
+      officer(2, role(1, "총무"), "전임총무", { status: "revoked", revoked_at: "2026-06-01T00:00:00Z", revoked_reason: "사직" }),
+    ]);
+    renderPage();
+    const sheet = (await screen.findByRole("heading", { name: /수지결산서/ })).closest("article")!;
+    const box = within(sheet).getByLabelText("결재자 서명란");
+    expect(box).toHaveTextContent("홍총무");
+    expect(box).not.toHaveTextContent("전임총무");
+  });
+
   it("기간을 바꾸면 기초 잔액이 따라 바뀐다", async () => {
     renderPage();
     await screen.findByRole("heading", { name: /수지결산서/ });
@@ -105,11 +117,11 @@ describe("SettlementPage", () => {
     expect(exportSettlementExcel).toHaveBeenLastCalledWith(2, expect.anything(), "internal");
   });
 
-  it("엑셀: 명단 권한이 없으면 내부용을 고를 수 없고 은행 대사 탭도 없다", async () => {
+  it("엑셀: 명단 권한이 없으면 내부용을 고를 수 없고 은행 대조 탭도 없다", async () => {
     renderPage(makeCtx({ canReadRoster: false }));
     await userEvent.click(screen.getByRole("tab", { name: "엑셀" }));
     expect(screen.getByLabelText("내부용")).toBeDisabled();
-    expect(screen.queryByRole("tab", { name: "은행 대사" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("tab", { name: "은행 대조" })).not.toBeInTheDocument();
   });
 
   it("엑셀: 서버가 거절하면 그 사유를 보이고 버튼이 다시 풀린다", async () => {
@@ -140,7 +152,7 @@ describe("SettlementPage", () => {
     expect(screen.getByLabelText("증빙 3 다시 넣기")).toBeInTheDocument();
   });
 
-  it("은행 대사: 기간의 통장 거래를 읽고, 보낸분/받는분은 체크해야만 찍힌다", async () => {
+  it("은행 대조: 기간의 통장 거래를 읽고, 보낸분/받는분은 체크해야만 찍힌다", async () => {
     vi.mocked(listBankRows).mockResolvedValue([
       bank(1, { in_amount: 50000, balance: 150000, transaction_id: 2 }),
       bank(2, { occurred_at: "2026-05-01T03:00:00Z", type_label: "출금", counterparty: "이받는", out_amount: 20000, balance: 130000 }),
@@ -148,8 +160,8 @@ describe("SettlementPage", () => {
     const user = userEvent.setup();
     renderPage();
     await screen.findByRole("heading", { name: /수지결산서/ });
-    await user.click(screen.getByRole("tab", { name: "은행 대사" }));
-    expect(await screen.findByRole("heading", { name: /은행 대사 요약/ })).toBeInTheDocument();
+    await user.click(screen.getByRole("tab", { name: "은행 대조" }));
+    expect(await screen.findByRole("heading", { name: /은행 대조 요약/ })).toBeInTheDocument();
     expect(listBankRows).toHaveBeenCalledWith(1, "2026-03-01", "2027-02-28");
     expect(screen.getByText("증빙 필요 출금 (1건)")).toBeInTheDocument();
     expect(screen.queryByText("이받는")).not.toBeInTheDocument();
@@ -157,20 +169,20 @@ describe("SettlementPage", () => {
     expect(screen.getByText("이받는")).toBeInTheDocument();
   });
 
-  it("은행 대사를 연 채 명단 권한이 없는 조직으로 바뀌면 통장 거래를 더 보이지 않는다", async () => {
+  it("은행 대조를 연 채 명단 권한이 없는 조직으로 바뀌면 통장 거래를 더 보이지 않는다", async () => {
     vi.mocked(listBankRows).mockResolvedValue([bank(2, { type_label: "출금", counterparty: "이받는", out_amount: 20000, balance: 130000 })]);
     const user = userEvent.setup();
     const ctx = makeCtx();
     const view = renderPage(ctx);
     await screen.findByRole("heading", { name: /수지결산서/ });
-    await user.click(screen.getByRole("tab", { name: "은행 대사" }));
-    await screen.findByRole("heading", { name: /은행 대사 요약/ });
+    await user.click(screen.getByRole("tab", { name: "은행 대조" }));
+    await screen.findByRole("heading", { name: /은행 대조 요약/ });
     view.rerender(
       <MemoryRouter initialEntries={["/ledger/settlement"]}>
         <SettlementPage ctx={{ ...ctx, canReadRoster: false }} />
       </MemoryRouter>,
     );
-    expect(screen.queryByRole("heading", { name: /은행 대사 요약/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: /은행 대조 요약/ })).not.toBeInTheDocument();
     expect(screen.getByRole("heading", { name: /수지결산서/ })).toBeInTheDocument();
   });
 

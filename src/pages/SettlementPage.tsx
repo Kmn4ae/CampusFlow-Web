@@ -14,7 +14,7 @@ import type { Officer, OrgContextValue } from "../types/org";
 import type { SettlementMode, SettlementPeriod } from "../types/settlement";
 
 type Tab = "excel" | "report" | "evidence" | "bank";
-const TAB_LABELS: Record<Tab, string> = { excel: "엑셀", report: "수지결산서", evidence: "증빙철", bank: "은행 대사" };
+const TAB_LABELS: Record<Tab, string> = { excel: "엑셀", report: "수지결산서", evidence: "증빙철", bank: "은행 대조" };
 const btn = "rounded border border-slate-300 px-3 py-1.5 text-sm text-slate-900 hover:bg-slate-50 disabled:opacity-50";
 const input = "rounded border border-slate-300 px-2 py-1 text-sm";
 
@@ -153,7 +153,8 @@ export default function SettlementPage({ ctx }: { ctx: OrgContextValue }) {
       return next;
     });
   const tabs = (Object.keys(TAB_LABELS) as Tab[]).filter((t) => t !== "bank" || roster);
-  const signers = officers.map((o) => ({ title: o.role.name, name: o.fullName ?? "" }));
+  // A revoked officer (resigned, removed) is not who signs today
+  const signers = officers.filter((o) => o.membership.status === "active").map((o) => ({ title: o.role.name, name: o.fullName ?? "" }));
   const printable = tab !== "excel" && ok && !loadError && (tab === "report" ? report != null : tab === "evidence" ? evidence != null && (imagePaths === "" || urlsFor === imagePaths) && photosReady : recon != null);
 
   if (!year || !organization) return <p className="text-sm text-slate-600">회계연도를 고르세요.</p>;
