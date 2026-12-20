@@ -368,8 +368,11 @@ function ClosedPanel({
             다음 연도를 열었습니다. 이월 거래(#{carryoverTx}) {formatWon(closing.closing_balance_krw)}이 자동으로 기록되었습니다. 차기 임원의 연도 멤버십은 운영자가
             등록해야 새 연도에서 작업할 수 있습니다.
           </p>
-        ) : next?.status === "open" ? (
-          <p className="text-sm text-slate-700">다음 연도({next.year}년도)는 이미 열려 있습니다.</p>
+        ) : next && next.status !== "pending" ? (
+          // prepare_next_fiscal_year builds on the LATEST year: from an older closed year it would open the wrong one
+          <p className="text-sm text-slate-700">
+            다음 연도({next.year}년도)는 이미 {next.status === "closed" ? "마감되었습니다" : "열려 있습니다"}.
+          </p>
         ) : !isApproveSeat ? (
           <p className="text-sm text-slate-600">다음 연도는 학회장(없으면 부학회장)이 준비하고 엽니다.</p>
         ) : nextId == null ? (

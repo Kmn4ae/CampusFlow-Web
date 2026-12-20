@@ -282,6 +282,13 @@ describe("마감 확정 뒤: 다음 연도", () => {
     expect(screen.queryByRole("button", { name: "다음 연도 준비" })).toBeNull();
   });
 
+  it("다음 연도가 이미 마감된 연도 화면에서는 준비·열기 버튼이 없다(최신 연도 기준으로 준비되기 때문)", async () => {
+    renderPage(ctxAs("u2", { year: closedYear, readOnlyReason: "closed", years: [year(9, 2027, { status: "closed" }), closedYear] }));
+    expect(await screen.findByText(/2027년도\)는 이미 마감되었습니다/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "다음 연도 준비" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "다음 연도 열기" })).toBeNull();
+  });
+
   it("마감 이력 없이 닫힌 연도는 앱 절차 없이 닫혔다고 알린다", async () => {
     setClosings();
     renderPage(ctxAs("u2", { year: closedYear, readOnlyReason: "closed" }));
