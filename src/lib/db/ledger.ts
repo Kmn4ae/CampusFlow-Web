@@ -329,6 +329,16 @@ export async function evidenceUrl(path: string): Promise<string> {
   return r.data.signedUrl;
 }
 
+/** Signed URLs (10 minutes) of many evidence files in one call; a path Storage cannot sign is left out of the map. */
+export async function evidenceUrls(paths: string[]): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  if (paths.length === 0) return out;
+  const r = await supabase.storage.from(BUCKET).createSignedUrls(paths, 600);
+  if (r.error || !r.data) throw new Error("증빙을 불러오지 못했습니다.");
+  for (const x of r.data) if (x.path && x.signedUrl && !x.error) out.set(x.path, x.signedUrl);
+  return out;
+}
+
 // ---- 3계단 학생 명단·학생회비 (organization-wide; RLS returns rows only to officers of an open or pending year) ----
 
 /** The whole roster of an organization, 학번 order. */

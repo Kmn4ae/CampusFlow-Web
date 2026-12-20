@@ -1,4 +1,5 @@
 import type { ParsedBankRow } from "../types/bank";
+import type { SettlementMode, SettlementPeriod } from "../types/settlement";
 import type {
   BatchFileOutcome,
   ConfirmReceiptRequest,
@@ -187,8 +188,8 @@ export function getImageUrl(id: number): Promise<ImageUrlOut> {
   return json(`${API}/${id}/image-url`);
 }
 
-function filenameFrom(header: string | null): string {
-  if (!header) return "receipts.xlsx";
+function filenameFrom(header: string | null, fallback: string): string {
+  if (!header) return fallback;
   const star = /filename\*\s*=\s*UTF-8''([^;]+)/i.exec(header);
   if (star) {
     try {
@@ -198,7 +199,23 @@ function filenameFrom(header: string | null): string {
     }
   }
   const plain = /filename\s*=\s*(?:"([^"]+)"|([^;]+))/i.exec(header);
-  return (plain?.[1] ?? plain?.[2])?.trim() || "receipts.xlsx";
+  return (plain?.[1] ?? plain?.[2])?.trim() || fallback;
+}
+
+/** Save a generated file, unless the signed-in account changed while it was made: never keep that data on this shared browser. */
+async function saveDownload(res: Response, startUser: string | undefined, fallbackName: string): Promise<void> {
+  const blob = await res.blob();
+  if ((await currentUserId()) !== startUser) {
+    throw new ApiError(401, "계정이 바뀌어 엑셀 다운로드를 취소했습니다.");
+  }
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filenameFrom(res.headers.get("Content-Disposition"), fallbackName);
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  URL.revokeObjectURL(url);
 }
 
 export async function exportExcel(ids: number[]): Promise<void> {
@@ -208,19 +225,30 @@ export async function exportExcel(ids: number[]): Promise<void> {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ receipt_ids: ids }),
   });
-  const blob = await res.blob();
-  // Signed out or switched accounts while the file was generated: never save that data on this shared browser
-  if ((await currentUserId()) !== startUser) {
-    throw new ApiError(401, "계정이 바뀌어 엑셀 다운로드를 취소했습니다.");
+  await saveDownload(res, startUser, "receipts.xlsx");
+}
+
+const SETTLEMENT_ERRORS: Record<number, string> = {
+  403: "내부용 결산은 명단을 볼 수 있는 임원만 받을 수 있습니다.",
+  404: "회계연도를 찾을 수 없습니다.",
+  422: "결산 기간은 그 회계연도 안이어야 합니다.",
+};
+
+/** The settlement workbook of a period inside one fiscal year; "internal" needs the right to read the roster. */
+export async function exportSettlementExcel(fiscalYearId: number, period: SettlementPeriod, mode: SettlementMode): Promise<void> {
+  const startUser = await currentUserId();
+  let res: Response;
+  try {
+    res = await send("/api/v1/settlement/export-excel", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ fiscal_year_id: fiscalYearId, date_from: period.from, date_to: period.to, mode }),
+    });
+  } catch (e) {
+    if (e instanceof ApiError && SETTLEMENT_ERRORS[e.status]) throw new ApiError(e.status, SETTLEMENT_ERRORS[e.status], e.detail);
+    throw e;
   }
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = filenameFrom(res.headers.get("Content-Disposition"));
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  URL.revokeObjectURL(url);
+  await saveDownload(res, startUser, "settlement.xlsx");
 }
 
 /** The bank parser refused the file: a code (see bankPdfMessage) and the row it stopped at, if any. */
