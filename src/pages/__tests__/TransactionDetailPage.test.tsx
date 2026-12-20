@@ -61,6 +61,12 @@ beforeEach(() => {
 });
 
 describe("TransactionDetailPage", () => {
+  it("맨 위에 장부 목록으로 돌아가는 링크가 있다", async () => {
+    vi.mocked(loadTransactionDetail).mockResolvedValue(detail([]));
+    renderPage();
+    expect(await screen.findByRole("link", { name: "← 장부" })).toHaveAttribute("href", "/ledger");
+  });
+
   it("행사 이름을 보여준다", async () => {
     vi.mocked(loadTransactionDetail).mockResolvedValue(detail([], { tx: { ...tx, event_id: 5 } }));
     renderPage();

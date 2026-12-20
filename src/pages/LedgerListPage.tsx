@@ -119,7 +119,8 @@ export default function LedgerListPage({ ctx }: { ctx: OrgContextValue }) {
           ))}
         </select>
       </div>
-      <table className="w-full border-collapse border border-slate-200 bg-white text-left text-sm" aria-label="거래 목록">
+      <div className="overflow-x-auto">
+      <table className="w-full whitespace-nowrap border-collapse border border-slate-200 bg-white text-left text-sm" aria-label="거래 목록">
         <thead className="bg-slate-50 text-slate-500">
           <tr>
             <th className="border border-slate-200 px-2 py-1">날짜</th>
@@ -133,18 +134,15 @@ export default function LedgerListPage({ ctx }: { ctx: OrgContextValue }) {
         </thead>
         <tbody>
           {shown.map((t) => (
-            <tr
-              key={t.id}
-              tabIndex={0}
-              onClick={() => navigate(`/ledger/${t.id}`)}
-              onKeyDown={(e) => e.key === "Enter" && navigate(`/ledger/${t.id}`)}
-              className="cursor-pointer hover:bg-slate-50"
-            >
-              <td className="border border-slate-200 px-2 py-1">{t.occurred_on}</td>
+            <tr key={t.id} onClick={() => navigate(`/ledger/${t.id}`)} className="cursor-pointer hover:bg-slate-50">
+              {/* The row click is for the mouse; the link is what the keyboard, screen readers and "open in new tab" use */}
+              <td className="border border-slate-200 px-2 py-1">
+                <Link to={`/ledger/${t.id}`} onClick={(e) => e.stopPropagation()} className="underline">{t.occurred_on}</Link>
+              </td>
               <td className="border border-slate-200 px-2 py-1">{KIND_LABELS[t.kind]}</td>
               <td className="border border-slate-200 px-2 py-1">{t.category_id == null ? "" : (names.get(t.category_id) ?? "")}</td>
               <td className="border border-slate-200 px-2 py-1">{t.event_id == null ? "" : (eventNames.get(t.event_id) ?? "")}</td>
-              <td className="border border-slate-200 px-2 py-1">{t.summary}</td>
+              <td className="min-w-40 whitespace-normal border border-slate-200 px-2 py-1">{t.summary}</td>
               <td className="border border-slate-200 px-2 py-1 text-right">{formatWon(t.amount)}</td>
               <td className="border border-slate-200 px-2 py-1">
                 {STATUS_LABELS[t.status]}
@@ -158,6 +156,7 @@ export default function LedgerListPage({ ctx }: { ctx: OrgContextValue }) {
           ))}
         </tbody>
       </table>
+      </div>
       {shown.length === 0 && <p className="text-slate-500">거래가 없습니다.</p>}
     </div>
   );

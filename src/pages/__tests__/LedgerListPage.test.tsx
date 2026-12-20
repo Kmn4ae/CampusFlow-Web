@@ -82,6 +82,19 @@ describe("LedgerListPage", () => {
     expect(screen.getByText("상세 화면")).toBeInTheDocument();
   });
 
+  it("행마다 날짜 칸이 상세 링크라 키보드(Tab·Enter)로도 열리고, 표는 가로 스크롤 상자 안에 있다", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    const table = await screen.findByRole("table", { name: "거래 목록" });
+    expect(table.parentElement).toHaveClass("overflow-x-auto");
+    const link = within(table).getAllByRole("link", { name: "2026-04-01" })[0];
+    expect(link).toHaveAttribute("href", "/ledger/1");
+    expect(within(table).queryAllByRole("row").some((r) => r.hasAttribute("tabindex"))).toBe(false); // one tab stop per row, not two
+    link.focus();
+    await user.keyboard("{Enter}");
+    expect(screen.getByText("상세 화면")).toBeInTheDocument();
+  });
+
   it("읽기 전용이면 거래 작성 링크를 숨긴다", async () => {
     renderPage(makeCtx({ readOnlyReason: "closed" }));
     await screen.findByRole("table", { name: "거래 목록" });

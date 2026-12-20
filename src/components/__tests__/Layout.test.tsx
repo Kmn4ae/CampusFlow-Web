@@ -241,7 +241,10 @@ describe("Layout", () => {
   it("톱 바에 로고 하나와 '나의 역할'(겸직이면 모두)을 보여준다", () => {
     renderLayout(makeCtx({ myRoles: [role(2, "학회장", { can_approve: true }), role(1, "총무", { can_confirm: true })] }));
     expect(screen.getAllByText("CampusFlow")).toHaveLength(1);
-    expect(screen.getByText("나의 역할 : 학회장 · 총무")).toBeInTheDocument();
+    // The "나의 역할 :" prefix hides on a phone (hidden sm:inline) so the office names themselves are never cut off
+    const label = screen.getByText("학회장 · 총무", { exact: false });
+    expect(label).toHaveTextContent("나의 역할 : 학회장 · 총무");
+    expect(within(label).getByText("나의 역할 :")).toHaveClass("hidden", "sm:inline");
   });
 
   it("역할이 없으면 역할 문구 없이 읽기 전용 배지만 보인다", () => {

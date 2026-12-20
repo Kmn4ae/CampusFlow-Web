@@ -65,6 +65,17 @@ describe("OAuth error return", () => {
   });
 });
 
+describe("bare # after an OAuth return", () => {
+  it("is removed from the address, keeping the path and query", async () => {
+    window.history.replaceState({ idx: 3 }, "", "/ledger?x=1#");
+    renderHook(() => useAuth());
+    await act(async () => {});
+    expect(window.location.href.endsWith("#")).toBe(false);
+    expect(window.location.pathname + window.location.search).toBe("/ledger?x=1");
+    expect(window.history.state).toEqual({ idx: 3 }); // the router's own state is kept
+  });
+});
+
 describe("failure paths", () => {
   it("a failed session read ends loading (signed-out screen, not an endless spinner)", async () => {
     auth.getSession.mockRejectedValue(new Error("storage"));

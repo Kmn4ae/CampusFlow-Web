@@ -55,6 +55,67 @@ describe("useOrgContext", () => {
     expect(result.current.roles.map((r) => r.id)).toEqual([3]);
   });
 
+  describe("remembered choice", () => {
+    const key = (u: string) => `campusflow:sel:${u}`;
+    const open = async (u = "u1") => {
+      vi.mocked(loadOrgData).mockResolvedValue(data as never);
+      const r = renderHook(() => useOrgContext(u));
+      await waitFor(() => expect(r.result.current.loading).toBe(false));
+      return r;
+    };
+
+    it("saves the choice and restores it after a reload", async () => {
+      const first = await open();
+      act(() => first.result.current.selectOrganization(2));
+      expect(JSON.parse(localStorage.getItem(key("u1"))!)).toEqual({ orgId: 2, yearId: null });
+      act(() => first.result.current.selectYear(20));
+      expect(JSON.parse(localStorage.getItem(key("u1"))!)).toEqual({ orgId: 2, yearId: 20 });
+      first.unmount();
+      const second = await open();
+      expect(second.result.current.organization?.id).toBe(2);
+      expect(second.result.current.year?.id).toBe(20);
+    });
+
+    it("keeps a chosen closed year (the read-only badge follows it)", async () => {
+      const first = await open();
+      act(() => first.result.current.selectYear(11));
+      first.unmount();
+      const second = await open();
+      expect(second.result.current.year?.id).toBe(11);
+      expect(second.result.current.readOnlyReason).toBe("closed");
+    });
+
+    it("falls back to the defaults when the saved ids are gone or belong to another organization", async () => {
+      localStorage.setItem(key("u1"), JSON.stringify({ orgId: 99, yearId: 98 }));
+      const gone = await open();
+      expect(gone.result.current.organization?.id).toBe(1);
+      expect(gone.result.current.year?.id).toBe(10);
+      gone.unmount();
+      localStorage.setItem(key("u1"), JSON.stringify({ orgId: 1, yearId: 20 })); // year 20 is organization 2's
+      const mixed = await open();
+      expect(mixed.result.current.year?.id).toBe(10);
+    });
+
+    it("does not carry one account's choice to another, and ignores damaged or blocked storage", async () => {
+      localStorage.setItem(key("u1"), JSON.stringify({ orgId: 2, yearId: 20 }));
+      const other = await open("u2");
+      expect(other.result.current.organization?.id).toBe(1);
+      other.unmount();
+      localStorage.setItem(key("u1"), "{not json");
+      expect((await open("u1")).result.current.organization?.id).toBe(1);
+      vi.spyOn(Storage.prototype, "getItem").mockImplementation(() => {
+        throw new Error("blocked");
+      });
+      vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+        throw new Error("blocked");
+      });
+      const blocked = await open();
+      act(() => blocked.result.current.selectOrganization(2));
+      expect(blocked.result.current.organization?.id).toBe(2); // still works for this visit
+      vi.restoreAllMocks();
+    });
+  });
+
   it("canReadRoster: an active member of an open or pending year of the org, whichever year is selected", async () => {
     const roster = async (years: FiscalYear[], myMemberships: Membership[]) => {
       vi.mocked(loadOrgData).mockResolvedValue({ ...data, years, myMemberships } as never);
