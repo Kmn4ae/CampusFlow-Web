@@ -190,6 +190,7 @@ export default function RequestsPanel({ ctx }: { ctx: OrgContextValue }) {
     setActionError(null);
     try {
       notify(await fn());
+      setLoading(true); // locked in the same render that ends `busy`: no frame with live buttons before the re-read starts
       setTick((t) => t + 1);
     } catch (e) {
       setActionError(ledgerErrorMessage(e as Error));

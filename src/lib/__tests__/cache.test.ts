@@ -42,6 +42,18 @@ describe("cached", () => {
     await expect(cached("k", load)).resolves.toBe(2);
   });
 
+  it("a read that started before a clear cannot refill the cache with its old result", async () => {
+    let finishOld: (v: string) => void = () => {};
+    const old = cached("k", () => new Promise<string>((r) => (finishOld = r)));
+    clearDbCache(); // a write happened while the old read was on its way
+    const fresh = vi.fn(() => Promise.resolve("new"));
+    await expect(cached("k", fresh)).resolves.toBe("new");
+    finishOld("old"); // the old one ends after the new one began
+    await expect(old).resolves.toBe("old");
+    await expect(cached("k", fresh)).resolves.toBe("new");
+    expect(fresh).toHaveBeenCalledTimes(1);
+  });
+
   it("clearDbCache forgets finished and running requests alike", async () => {
     const load = vi.fn(() => Promise.resolve(1));
     await cached("done", load);
