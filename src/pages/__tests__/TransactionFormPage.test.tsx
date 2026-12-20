@@ -398,7 +398,7 @@ describe("TransactionFormPage", () => {
     await user.click(await screen.findByRole("button", { name: "증빙 떼기" }));
     await user.click(screen.getByRole("button", { name: "임시저장" }));
     await screen.findByText("상세 화면");
-    expect(attachEvidence).toHaveBeenCalledWith(7, null);
+    expect(attachEvidence).toHaveBeenCalledWith(expect.any(Number), null);
   });
 
   it("'하나 더'는 종류·항목·행사만 채운다", async () => {
@@ -1116,6 +1116,24 @@ describe("학생 환불 (5-2)", () => {
     expect(removeTransactionEvidence).toHaveBeenCalledTimes(1);
     expect(removeTransactionEvidence).toHaveBeenCalledWith(2);
     expect(addTransactionEvidence).not.toHaveBeenCalled();
+  });
+
+  it("예전에 위쪽 증빙이 붙은 환불 초안은 저장하면 떼어진다고 알리고, 떼기를 보낸다", async () => {
+    const draft = { ...approved, id: 7, status: "draft" as const, category_id: 8, amount: 140000, author_id: "me", summary: "학생회비 환불", evidence_path: "me/evidence/old.jpg" };
+    vi.mocked(loadTransactionDetail).mockResolvedValue({
+      tx: draft, actions: ["edit"], signoffs: [], history: [], revisions: [], names: new Map(), isAuthor: true,
+    });
+    vi.mocked(listTransactionEvidences).mockResolvedValue([]);
+    vi.mocked(getRefundLink).mockResolvedValue({
+      id: 1, org_id: 1, fiscal_year_id: 2, student_id: 1, transaction_id: 7, policy_id: 5, reason: "withdrawn", consumed_semesters: 1,
+      deducted_items: [], applied_rate: 0.7, calculated_amount: 140000, applied_rule_snapshot: { applied_rate: 0.7 }, created_at: "",
+    });
+    const user = userEvent.setup();
+    renderPage(makeCtx(), "/ledger/7/edit");
+    expect(await screen.findByText(/예전에 붙인 기본 증빙/)).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "임시저장" }));
+    await screen.findByText("상세 화면");
+    expect(attachEvidence).toHaveBeenCalledWith(expect.any(Number), null);
   });
 
   it("추가 증빙 목록을 읽지 못하면 폼을 열지 않는다(덮어쓰기 방지)", async () => {

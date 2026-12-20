@@ -618,6 +618,11 @@ function TransactionForm({ ctx, year, data, editing }: { ctx: OrgContextValue; y
           </fieldset>
         )}
         {isRefund && roster && fee && <ExtraEvidencesField drafts={extras} disabled={busy} onChange={setExtras} />}
+        {isRefund && attached && (
+          <p role="status" className="text-sm text-amber-700">
+            이 거래에는 예전에 붙인 기본 증빙이 있습니다. 환불 서류는 추가 증빙으로만 받으므로 저장하면 떼어집니다. 필요한 서류는 추가 증빙으로 다시 올려 주세요.
+          </p>
+        )}
         {!carryover && !isFee && !isRefund && (events.length > 0 || isEventFee || eventId !== "") && (eventOpen || isEventFee || eventId !== "" ? (
           <label className="block text-sm">
             행사
