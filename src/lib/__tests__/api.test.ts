@@ -8,6 +8,8 @@ import {
   deleteReceipt,
   exportExcel,
   fileError,
+  heicToJpeg,
+  isHeic,
   listReceipts,
   ocrReceipt,
   parseKbPdf,
@@ -215,6 +217,43 @@ describe("fileError", () => {
     Object.defineProperty(big, "size", { value: 10 * 1024 * 1024 + 1 });
     expect(fileError(big)).toMatch(/10MB/);
     expect(fileError(new File(["x"], "A.JPG"))).toBeNull();
+  });
+
+  it("accepts an iPhone photo (.heic/.heif, any case) and still limits it to 10MB", () => {
+    for (const name of ["a.heic", "A.HEIC", "b.heif", "IMG_0001.HeIf"]) expect(fileError(new File(["x"], name)), name).toBeNull();
+    const big = new File(["x"], "a.heic");
+    Object.defineProperty(big, "size", { value: 10 * 1024 * 1024 + 1 });
+    expect(fileError(big)).toMatch(/10MB/);
+    expect(fileError(new File(["x"], "a.txt"))).toMatch(/\.heic, \.heif/); // the refusal lists what is allowed
+  });
+
+  it("isHeic goes by the name's last extension only", () => {
+    expect([isHeic(new File(["x"], "a.heic")), isHeic(new File(["x"], "A.HEIF")), isHeic(new File(["x"], "a.heic.png")), isHeic(new File(["x"], "heic"))]).toEqual([true, true, false, false]);
+  });
+});
+
+describe("heicToJpeg", () => {
+  const heic = new File(["h"], "IMG_0001.HEIC", { type: "" });
+  const jpegRes = () => new Response("jpegbytes", { status: 200, headers: { "content-type": "image/jpeg" } });
+
+  it("posts the photo as FormData `file` with the token and returns a .jpg File", async () => {
+    fetchMock.mockResolvedValue(jpegRes());
+    const out = await heicToJpeg(heic);
+    const [url, init] = lastCall();
+    expect(url).toBe("/api/v1/images/to-jpeg");
+    expect(init.method).toBe("POST");
+    expect((init.body as FormData).get("file")).toBe(heic);
+    expect(new Headers(init.headers).get("Authorization")).toBe("Bearer tok1");
+    expect([out.name, out.type, await out.text()]).toEqual(["IMG_0001.jpg", "image/jpeg", "jpegbytes"]);
+  });
+
+  it("an unreadable photo, an oversized one and a lost session keep the usual Korean messages", async () => {
+    fetchMock.mockResolvedValue(jsonRes({ detail: "Unreadable or corrupt image." }, 400));
+    await expect(heicToJpeg(heic)).rejects.toMatchObject({ status: 400, message: "파일을 처리할 수 없습니다. 파일이 손상되었거나 형식이 올바르지 않습니다." });
+    fetchMock.mockResolvedValue(jsonRes({ detail: "File exceeds 10 MB." }, 413));
+    await expect(heicToJpeg(heic)).rejects.toMatchObject({ status: 413, message: "파일이 10MB를 초과합니다." });
+    fetchMock.mockRejectedValue(new TypeError("offline"));
+    await expect(heicToJpeg(heic)).rejects.toMatchObject({ status: 0 });
   });
 });
 

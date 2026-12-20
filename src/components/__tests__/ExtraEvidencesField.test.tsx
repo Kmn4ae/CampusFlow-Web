@@ -1,6 +1,12 @@
-import { describe, expect, it } from "vitest";
-import { planEvidenceSync, type ExtraDraft } from "../ExtraEvidencesField";
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it, vi } from "vitest";
+import ExtraEvidencesField, { planEvidenceSync, type ExtraDraft } from "../ExtraEvidencesField";
 import type { TransactionEvidence } from "../../types/ledger";
+
+const api = vi.hoisted(() => ({ heicToJpeg: vi.fn() }));
+vi.mock("../../lib/api", async (orig) => ({ ...(await orig<typeof import("../../lib/api")>()), heicToJpeg: api.heicToJpeg }));
+vi.mock("../EvidenceView", () => ({ default: () => null }));
 
 const row = (id: number, path: string, hash = `h${id}`): TransactionEvidence => ({ id, org_id: 1, transaction_id: 7, label: `L${id}`, path, file_hash: hash, created_at: "" });
 const f = new File(["x"], "a.jpg");
@@ -35,5 +41,64 @@ describe("planEvidenceSync", () => {
 
   it("카테고리를 환불에서 바꾸면(drafts 빈 배열) 저장된 것을 모두 뗀다", () => {
     expect(planEvidenceSync([row(1, "a"), row(2, "b")], [], () => undefined).remove).toHaveLength(2);
+  });
+});
+
+describe("ExtraEvidencesField: 아이폰 사진", () => {
+  const jpeg = (name: string) => new File(["j"], name, { type: "image/jpeg" });
+  const newDraft = (key: string, file: File): ExtraDraft => ({ key, kind: "new", file, label: "x" });
+
+  it("HEIC는 JPEG로 바꿔서 목록에 더하고, 일반 사진은 그대로 더한다", async () => {
+    api.heicToJpeg.mockReset().mockResolvedValue(jpeg("IMG.jpg"));
+    const onChange = vi.fn();
+    const user = userEvent.setup();
+    render(<ExtraEvidencesField drafts={[]} onChange={onChange} />);
+    await user.upload(screen.getByLabelText(/파일/), new File(["h"], "IMG.HEIC"));
+    await waitFor(() => expect(onChange).toHaveBeenCalledTimes(1));
+    expect((onChange.mock.calls[0][0] as ExtraDraft[])[0]).toMatchObject({ kind: "new", file: { name: "IMG.jpg", type: "image/jpeg" } });
+    onChange.mockClear();
+    api.heicToJpeg.mockClear();
+    await user.upload(screen.getByLabelText(/파일/), jpeg("plain.jpg"));
+    expect(api.heicToJpeg).not.toHaveBeenCalled();
+    expect((onChange.mock.calls[0][0] as ExtraDraft[])[0]).toMatchObject({ file: { name: "plain.jpg" } });
+  });
+
+  it("변환 실패는 사유만 보이고 목록은 그대로다", async () => {
+    api.heicToJpeg.mockReset().mockRejectedValue(new Error("파일을 처리할 수 없습니다."));
+    const onChange = vi.fn();
+    const user = userEvent.setup();
+    render(<ExtraEvidencesField drafts={[]} onChange={onChange} />);
+    await user.upload(screen.getByLabelText(/파일/), new File(["h"], "bad.heic"));
+    expect(await screen.findByText("파일을 처리할 수 없습니다.")).toBeInTheDocument();
+    expect(onChange).not.toHaveBeenCalled();
+  });
+
+  it("변환하는 동안 목록이 바뀌었으면 바뀐 목록에 더한다(다른 증빙을 지우지 않는다)", async () => {
+    let finish!: (f: File) => void;
+    api.heicToJpeg.mockReset().mockReturnValue(new Promise<File>((r) => (finish = r)));
+    const onChange = vi.fn();
+    const user = userEvent.setup();
+    const { rerender } = render(<ExtraEvidencesField drafts={[]} onChange={onChange} />);
+    await user.upload(screen.getByLabelText(/파일/), new File(["h"], "slow.heic"));
+    expect(await screen.findByText("사진을 변환하는 중…")).toBeInTheDocument();
+    const other = newDraft("o", jpeg("other.jpg"));
+    rerender(<ExtraEvidencesField drafts={[other]} onChange={onChange} />); // another file was added while the first converts
+    finish(jpeg("slow.jpg"));
+    await waitFor(() => expect(onChange).toHaveBeenCalledTimes(1));
+    expect((onChange.mock.calls[0][0] as ExtraDraft[]).map((d) => (d.kind === "new" ? d.file.name : ""))).toEqual(["other.jpg", "slow.jpg"]);
+  });
+
+  it("변환하는 동안 10개가 다 찼으면 더하지 않고 알린다", async () => {
+    let finish!: (f: File) => void;
+    api.heicToJpeg.mockReset().mockReturnValue(new Promise<File>((r) => (finish = r)));
+    const onChange = vi.fn();
+    const user = userEvent.setup();
+    const { rerender } = render(<ExtraEvidencesField drafts={[]} onChange={onChange} />);
+    await user.upload(screen.getByLabelText(/파일/), new File(["h"], "slow.heic"));
+    await screen.findByText("사진을 변환하는 중…");
+    rerender(<ExtraEvidencesField drafts={Array.from({ length: 10 }, (_, i) => newDraft(`k${i}`, jpeg(`f${i}.jpg`)))} onChange={onChange} />);
+    finish(jpeg("slow.jpg"));
+    expect(await screen.findByText(/최대 10개/)).toBeInTheDocument();
+    expect(onChange).not.toHaveBeenCalled();
   });
 });

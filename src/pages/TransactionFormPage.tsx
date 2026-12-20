@@ -26,7 +26,7 @@ import {
   removeTransactionEvidence,
   setRefundLink,
 } from "../lib/db/refunds";
-import { ALLOWED_EXTENSIONS, fileError, ocrReceipt } from "../lib/api";
+import { ALLOWED_EXTENSIONS, fileError, heicToJpeg, isHeic, ocrReceipt } from "../lib/api";
 import { KIND_LABELS, canWriteCarryover, counterpartyLabel, formatWon, parseAmount, priorYearForCorrection } from "../lib/ledgerFormat";
 import { notify } from "../components/Toast";
 import EvidenceView from "../components/EvidenceView";
@@ -330,13 +330,31 @@ function TransactionForm({ ctx, year, data, editing }: { ctx: OrgContextValue; y
     (!isEventFee || eventId !== "") &&
     (carryover || (categoryId !== "" && actualDate >= range.starts_on && actualDate <= range.ends_on));
 
-  async function pickFile(file: File | undefined) {
-    if (!file) return;
-    const bad = fileError(file);
+  async function pickFile(chosen: File | undefined) {
+    if (!chosen) return;
+    const bad = fileError(chosen);
     if (bad) {
       setFileNote(bad);
       setFileKey((k) => k + 1);
       return;
+    }
+    let file = chosen;
+    if (isHeic(chosen)) {
+      // Storage keeps the picked file and only Safari can draw a HEIC: what gets attached (and read) is the JPEG the server makes
+      picked.current = chosen;
+      setFileNote("사진을 변환하는 중…");
+      setReading(true);
+      try {
+        file = await heicToJpeg(chosen);
+      } catch (e) {
+        if (picked.current === chosen) {
+          setFileNote(e instanceof Error ? e.message : "사진을 변환하지 못했습니다.");
+          setReading(false);
+          setFileKey((k) => k + 1);
+        }
+        return;
+      }
+      if (picked.current !== chosen) return; // another file was picked, or the evidence removed, meanwhile
     }
     picked.current = file;
     setEvidence({ kind: "new", file, fingerprint: "", total: null });

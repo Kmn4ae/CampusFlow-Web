@@ -26,7 +26,7 @@ import {
   removeTransactionEvidence,
   setRefundLink,
 } from "../../lib/db/refunds";
-import { ocrReceipt } from "../../lib/api";
+import { heicToJpeg, ocrReceipt } from "../../lib/api";
 import type { ReceiptOut } from "../../types/receipt";
 import { makeCtx, role, year } from "../../test/orgFixtures";
 import type { Category, EventFee, EventParticipant, EventPayment, FeeData, LedgerEvent, Student, StudentPayment, Transaction } from "../../types/ledger";
@@ -36,7 +36,7 @@ import TransactionFormPage from "../TransactionFormPage";
 vi.mock("../../lib/db/ledger");
 vi.mock("../../lib/db/events");
 vi.mock("../../lib/db/refunds");
-vi.mock("../../lib/api", async (orig) => ({ ...(await orig<typeof import("../../lib/api")>()), ocrReceipt: vi.fn() }));
+vi.mock("../../lib/api", async (orig) => ({ ...(await orig<typeof import("../../lib/api")>()), ocrReceipt: vi.fn(), heicToJpeg: vi.fn() }));
 vi.mock("../../components/EvidenceView", () => ({ default: ({ path }: { path: string }) => <p>증빙 보기 {path}</p> }));
 vi.mock("../../components/Toast");
 
@@ -100,6 +100,7 @@ beforeEach(() => {
   vi.mocked(currentUserId).mockResolvedValue("me");
   vi.mocked(attachEvidence).mockReset().mockResolvedValue(false);
   vi.mocked(ocrReceipt).mockReset().mockResolvedValue(ocr({}));
+  vi.mocked(heicToJpeg).mockReset().mockImplementation(async (f) => new File(["jpeg"], f.name.replace(/\.heic$/i, ".jpg"), { type: "image/jpeg" }));
 });
 
 const ocr = (over: Partial<ReceiptOut>) =>
@@ -311,6 +312,57 @@ describe("TransactionFormPage", () => {
     vi.mocked(ocrReceipt).mockRejectedValue(new Error("down"));
     await user.upload(screen.getByLabelText(/증빙/), photo());
     expect(await screen.findByText("합계를 읽지 못했습니다. 금액을 직접 입력해 주세요.")).toBeInTheDocument();
+  });
+
+  it("아이폰 사진(HEIC)은 JPEG로 바꿔서 읽고 올린다: 원본은 OCR에도 저장소에도 가지 않는다", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByLabelText("금액");
+    const heic = new File(["h"], "IMG_0001.HEIC");
+    await user.upload(screen.getByLabelText(/증빙/), heic);
+    expect(await screen.findByDisplayValue("12000")).toBeInTheDocument();
+    expect(heicToJpeg).toHaveBeenCalledWith(heic);
+    const read = vi.mocked(ocrReceipt).mock.calls[0][0];
+    expect([read.name, read.type]).toEqual(["IMG_0001.jpg", "image/jpeg"]);
+    await user.selectOptions(screen.getByLabelText("항목"), "2");
+    await user.type(screen.getByLabelText("적요"), "회의 간식");
+    await user.click(screen.getByRole("button", { name: "저장 후 제출" }));
+    expect(await screen.findByText("상세 화면")).toBeInTheDocument();
+    const stored = vi.mocked(uploadEvidence).mock.calls[0][0];
+    expect([stored.name, stored.type]).toEqual(["IMG_0001.jpg", "image/jpeg"]);
+    expect(vi.mocked(fileSha256).mock.calls[0][0]).toBe(stored); // the hash is of the file that is kept
+  });
+
+  it("변환이 실패하면 증빙을 붙이지 않고 사유를 보이며, 읽는 중 표시는 풀린다", async () => {
+    vi.mocked(heicToJpeg).mockRejectedValue(new Error("파일을 처리할 수 없습니다. 파일이 손상되었거나 형식이 올바르지 않습니다."));
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByLabelText("금액");
+    await user.upload(screen.getByLabelText(/증빙/), new File(["h"], "bad.heic"));
+    expect(await screen.findByText(/파일이 손상되었거나/)).toBeInTheDocument();
+    expect(ocrReceipt).not.toHaveBeenCalled();
+    expect(screen.queryByText("사진을 변환하는 중…")).not.toBeInTheDocument();
+    await user.type(screen.getByLabelText("금액"), "5000");
+    await user.selectOptions(screen.getByLabelText("항목"), "2");
+    await user.type(screen.getByLabelText("적요"), "회의 간식");
+    await user.click(screen.getByRole("button", { name: "임시저장" }));
+    await screen.findByText("상세 화면");
+    expect(uploadEvidence).not.toHaveBeenCalled();
+  });
+
+  it("변환이 끝나기 전에 다른 사진을 고르면 늦게 끝난 변환은 버린다", async () => {
+    let finish!: (f: File) => void;
+    vi.mocked(heicToJpeg).mockReturnValue(new Promise<File>((r) => (finish = r)));
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByLabelText("금액");
+    await user.upload(screen.getByLabelText(/증빙/), new File(["h"], "slow.heic"));
+    expect(await screen.findByText("사진을 변환하는 중…")).toBeInTheDocument();
+    await user.upload(screen.getByLabelText(/증빙/), photo());
+    expect(await screen.findByDisplayValue("12000")).toBeInTheDocument();
+    finish(new File(["late"], "slow.jpg", { type: "image/jpeg" }));
+    await new Promise((r) => setTimeout(r, 20));
+    expect(vi.mocked(ocrReceipt).mock.calls.map((c) => c[0].name)).toEqual(["r.jpg"]); // the late one was never read
   });
 
   it("저장 순서: saveDraft → 업로드 → attachEvidence → 제출, 금액이 다르면 경고만", async () => {

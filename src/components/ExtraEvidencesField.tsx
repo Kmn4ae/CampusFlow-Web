@@ -1,6 +1,6 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import EvidenceView from "./EvidenceView";
-import { ALLOWED_EXTENSIONS, fileError } from "../lib/api";
+import { ALLOWED_EXTENSIONS, fileError, heicToJpeg, isHeic } from "../lib/api";
 import type { TransactionEvidence } from "../types/ledger";
 
 /** One more document of the form: already on this row (saved), the original's taken over by a correction (inherit), or a file picked now (new). */
@@ -50,14 +50,28 @@ export default function ExtraEvidencesField({
   const [note, setNote] = useState<string | null>(null);
   const [fileKey, setFileKey] = useState(0);
   const full = drafts.length >= MAX_EXTRA;
+  const latest = useRef(drafts); // the list as it is after a slow HEIC conversion, not as it was when the file was picked
+  latest.current = drafts;
 
-  function pick(file: File | undefined) {
-    if (!file) return;
-    const bad = fileError(file);
+  async function pick(chosen: File | undefined) {
+    if (!chosen) return;
+    const bad = fileError(chosen);
     setNote(bad);
     setFileKey((k) => k + 1);
     if (bad) return;
-    onChange([...drafts, { key: draftKey(), kind: "new", file, label: label.trim().slice(0, MAX_LABEL) }]);
+    let file = chosen;
+    if (isHeic(chosen)) {
+      setNote("사진을 변환하는 중…");
+      try {
+        file = await heicToJpeg(chosen); // Storage keeps the picked file and only Safari can draw a HEIC
+      } catch (e) {
+        setNote(e instanceof Error ? e.message : "사진을 변환하지 못했습니다.");
+        return;
+      }
+      setNote(null);
+      if (latest.current.length >= MAX_EXTRA) return setNote(`추가 증빙은 최대 ${MAX_EXTRA}개까지 붙일 수 있습니다.`);
+    }
+    onChange([...latest.current, { key: draftKey(), kind: "new", file, label: label.trim().slice(0, MAX_LABEL) }]);
   }
 
   return (
@@ -112,7 +126,7 @@ export default function ExtraEvidencesField({
               type="file"
               accept={ALLOWED_EXTENSIONS.join(",")}
               className={`${field} ml-1`}
-              onChange={(e) => pick(e.target.files?.[0])}
+              onChange={(e) => void pick(e.target.files?.[0])}
             />
           </label>
         </div>

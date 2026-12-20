@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { LoaderCircle, Upload, X } from "lucide-react";
-import { ALLOWED_EXTENSIONS, MAX_BATCH_FILES, batchReceipts, fileError, ocrReceipt } from "../lib/api";
+import { ALLOWED_EXTENSIONS, MAX_BATCH_FILES, batchReceipts, fileError, heicToJpeg, isHeic, ocrReceipt } from "../lib/api";
 import type { BatchFileOutcome, ReceiptOut } from "../types/receipt";
 import ReceiptEditor from "./ReceiptEditor";
 
@@ -44,13 +44,29 @@ function fromOutcome(o: BatchFileOutcome | undefined): Pick<QueueItem, "status" 
 
 function Preview({ file }: { file: File }) {
   const [url, setUrl] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
   useEffect(() => {
-    // PDFs get a fixed MIME type: whatever the file really holds, the frame renders it as PDF, never as HTML
-    const u = URL.createObjectURL(isPdf(file) ? new Blob([file], { type: "application/pdf" }) : file);
-    setUrl(u);
-    return () => URL.revokeObjectURL(u); // runs on file change, removal and unmount
+    let u: string | null = null;
+    let stale = false;
+    setUrl(null);
+    setFailed(false);
+    // A HEIC is read by the server as it is (only the preview needs a JPEG); a failed preview does not stop the reading
+    const source = isHeic(file) ? heicToJpeg(file) : Promise.resolve(file);
+    source
+      .then((f) => {
+        if (stale) return;
+        // PDFs get a fixed MIME type: whatever the file really holds, the frame renders it as PDF, never as HTML
+        u = URL.createObjectURL(isPdf(f) ? new Blob([f], { type: "application/pdf" }) : f);
+        setUrl(u);
+      })
+      .catch(() => !stale && setFailed(true));
+    return () => {
+      stale = true;
+      if (u) URL.revokeObjectURL(u); // runs on file change, removal and unmount
+    };
   }, [file]);
-  if (!url) return null;
+  if (failed) return <p className="text-xs text-slate-500">미리보기를 만들 수 없습니다. 인식은 그대로 진행할 수 있습니다.</p>;
+  if (!url) return isHeic(file) ? <p className="text-xs text-slate-500">미리보기를 만드는 중…</p> : null;
   return isPdf(file) ? (
     <iframe src={url} title={`${file.name} 미리보기`} className="h-96 w-full rounded border" />
   ) : (
