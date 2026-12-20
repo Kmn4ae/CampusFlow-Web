@@ -102,8 +102,11 @@ describe("SettlementPage", () => {
   it("인쇄 버튼은 브라우저 인쇄를 연다", async () => {
     renderPage();
     await screen.findByRole("heading", { name: /수지결산서/ });
+    expect(screen.getByText("인쇄 창에서 '머리글 및 바닥글'을 끄면 주소가 찍히지 않습니다.")).toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "인쇄" }));
     expect(window.print).toHaveBeenCalledTimes(1);
+    await userEvent.click(screen.getByRole("tab", { name: "엑셀" }));
+    expect(screen.queryByText(/머리글 및 바닥글/)).not.toBeInTheDocument(); // only where there is something to print
   });
 
   it("엑셀: 공개용이 기본이고 연도·기간·종류를 서버에 보낸다, 내부용은 명단 권한자만", async () => {

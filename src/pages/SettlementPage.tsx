@@ -221,6 +221,8 @@ export default function SettlementPage({ ctx }: { ctx: OrgContextValue }) {
             <button type="button" className={btn} disabled={!printable} onClick={() => window.print()}>
               인쇄
             </button>
+            {/* Chrome's own header and footer (the address, the date) are a print-dialog setting the page cannot switch off */}
+            <span className="text-slate-500">인쇄 창에서 '머리글 및 바닥글'을 끄면 주소가 찍히지 않습니다.</span>
             {tab === "report" && <span className="text-slate-600">학생 돈(학생회비·환불·행사 참가비)의 거래처·적요는 항목 이름으로 가립니다.</span>}
             {tab === "evidence" && (
               <span className="text-slate-600">

@@ -1,5 +1,6 @@
 import { formatWon } from "../../lib/ledgerFormat";
 import type { BankRecon, ReconRow, ReconStatus, SettlementPeriod } from "../../types/settlement";
+import { NUM, SHORT, TABLE, TD, TH } from "./tableStyle";
 
 interface Props {
   recon: BankRecon;
@@ -7,9 +8,7 @@ interface Props {
   withNames: boolean;
 }
 
-const TH = "border border-slate-400 bg-slate-100 px-2 py-1 text-left font-semibold print:bg-slate-100";
-const TD = "border border-slate-400 px-2 py-1";
-const NUM = "text-right tabular-nums";
+const HEAD = `${TH} text-left`;
 
 const won = (n: number | null) => (n === null ? "-" : formatWon(n));
 
@@ -30,12 +29,12 @@ function UnmatchedList({ title, status, rows, withNames }: { title: string; stat
       {list.length === 0 ? (
         <p className="text-sm">없음</p>
       ) : (
-        <table className="w-full border-collapse text-xs">
+        <table className={`${TABLE} w-full`}>
           <thead className="print:table-header-group">
             <tr>
-              <th className={TH}>일시</th>
-              <th className={TH}>적요</th>
-              {withNames && <th className={TH}>보낸분/받는분</th>}
+              <th className={HEAD}>일시</th>
+              <th className={HEAD}>적요</th>
+              {withNames && <th className={HEAD}>보낸분/받는분</th>}
               <th className={`${TH} text-right`}>금액</th>
               <th className={`${TH} text-right`}>잔액</th>
             </tr>
@@ -43,11 +42,11 @@ function UnmatchedList({ title, status, rows, withNames }: { title: string; stat
           <tbody>
             {list.map((r) => (
               <tr key={r.id} className="break-inside-avoid">
-                <td className={TD}>{r.occurred_at}</td>
+                <td className={SHORT}>{r.occurred_at}</td>
                 <td className={TD}>{r.type_label}</td>
                 {withNames && <td className={TD}>{r.counterparty}</td>}
-                <td className={`${TD} ${NUM}`}>{formatWon(out ? r.out_amount : r.in_amount)}</td>
-                <td className={`${TD} ${NUM}`}>{formatWon(r.balance)}</td>
+                <td className={NUM}>{formatWon(out ? r.out_amount : r.in_amount)}</td>
+                <td className={NUM}>{formatWon(r.balance)}</td>
               </tr>
             ))}
           </tbody>
@@ -72,7 +71,7 @@ export default function BankReconSheet({ recon, header, withNames }: Props) {
         <p className="mt-6">이 기간에 통장 거래가 없습니다.</p>
       ) : (
         <>
-          <table className="mt-5 w-full border-collapse" aria-label="잔액">
+          <table className={`${TABLE} mt-5 w-full`} aria-label="잔액">
             <tbody>
               {(
                 [
@@ -83,10 +82,10 @@ export default function BankReconSheet({ recon, header, withNames }: Props) {
                 ] as const
               ).map(([label, value]) => (
                 <tr key={label} className="break-inside-avoid">
-                  <th scope="row" className={`${TH} w-1/3`}>
+                  <th scope="row" className={`${HEAD} w-1/3`}>
                     {label}
                   </th>
-                  <td className={`${TD} ${NUM}`}>{value}</td>
+                  <td className={NUM}>{value}</td>
                 </tr>
               ))}
             </tbody>
@@ -95,7 +94,7 @@ export default function BankReconSheet({ recon, header, withNames }: Props) {
             <p className="mt-1 text-xs">차이는 아직 장부와 연결하지 않은 통장 거래 때문일 수 있습니다.</p>
           )}
 
-          <table className="mt-5 w-full border-collapse" aria-label="건수">
+          <table className={`${TABLE} mt-5 w-full`} aria-label="건수">
             <tbody>
               {(
                 [
@@ -105,10 +104,10 @@ export default function BankReconSheet({ recon, header, withNames }: Props) {
                 ] as const
               ).map(([label, n]) => (
                 <tr key={label} className="break-inside-avoid">
-                  <th scope="row" className={`${TH} w-1/3`}>
+                  <th scope="row" className={`${HEAD} w-1/3`}>
                     {label}
                   </th>
-                  <td className={`${TD} ${NUM}`}>{n}건</td>
+                  <td className={NUM}>{n}건</td>
                 </tr>
               ))}
             </tbody>

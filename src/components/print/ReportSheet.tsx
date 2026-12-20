@@ -1,15 +1,15 @@
 import { formatWon } from "../../lib/ledgerFormat";
 import type { SettlementReport, SettlementSum } from "../../types/settlement";
+import { NUM, SHORT, TABLE, TD, TH } from "./tableStyle";
 
 interface Signer {
   title: string;
   name: string;
 }
 
-const TH = "border border-slate-400 bg-slate-100 px-2 py-1 text-center font-semibold";
-const TD = "border border-slate-400 px-2 py-1";
-const NUM = `${TD} text-right tabular-nums`;
-const H2 = "mb-1 mt-5 text-sm font-semibold";
+const HEADER = `${TH} text-center`;
+const TOTAL = "bg-slate-50 font-semibold";
+const H2 = "mb-1 mt-5 text-sm font-semibold print:mt-3";
 const ROW = "break-inside-avoid";
 // A header row is repeated on every printed page.
 const HEAD = "print:table-header-group";
@@ -19,22 +19,27 @@ function SumTable({ title, rows, side }: { title: string; rows: SettlementSum[];
   return (
     <section className="break-inside-avoid">
       <h2 className={H2}>{title}</h2>
-      <table className="w-full border-collapse text-xs">
+      <table className={`${TABLE} w-full`}>
         <thead className={HEAD}>
           <tr>
-            <th className={TH}>항목</th>
-            <th className={TH}>건수</th>
-            <th className={TH}>금액</th>
+            <th className={HEADER}>항목</th>
+            <th className={HEADER}>건수</th>
+            <th className={HEADER}>금액</th>
           </tr>
         </thead>
         <tbody>
           {rows.map((r) => (
             <tr key={r.name} className={ROW}>
-              <td className={TD}>{r.name}</td>
+              <td className={SHORT}>{r.name}</td>
               <td className={NUM}>{r.count}</td>
               <td className={NUM}>{formatWon(r[side])}</td>
             </tr>
           ))}
+          <tr className={`${ROW} ${TOTAL}`}>
+            <th scope="row" className={`${HEADER} text-center`}>합계</th>
+            <td className={NUM}>{rows.reduce((n, r) => n + r.count, 0)}</td>
+            <td className={NUM}>{formatWon(rows.reduce((n, r) => n + r[side], 0))}</td>
+          </tr>
         </tbody>
       </table>
     </section>
@@ -65,11 +70,11 @@ export default function ReportSheet({ report, signers }: { report: SettlementRep
 
       <section className="break-inside-avoid">
         <h2 className={H2}>요약</h2>
-        <table className="w-full border-collapse text-xs">
+        <table className={`${TABLE} w-full`}>
           <tbody>
             {summary.map(([label, value]) => (
-              <tr key={label}>
-                <th className={`${TH} w-1/3`} scope="row">
+              <tr key={label} className={ROW}>
+                <th className={`${HEADER} w-1/3`} scope="row">
                   {label}
                 </th>
                 <td className={NUM}>{formatWon(value)}</td>
@@ -85,24 +90,30 @@ export default function ReportSheet({ report, signers }: { report: SettlementRep
       {report.events.length > 0 && (
         <section className="break-inside-avoid">
           <h2 className={H2}>행사별 합계</h2>
-          <table className="w-full border-collapse text-xs">
+          <table className={`${TABLE} w-full`}>
             <thead className={HEAD}>
               <tr>
-                <th className={TH}>행사</th>
-                <th className={TH}>건수</th>
-                <th className={TH}>수입</th>
-                <th className={TH}>지출</th>
+                <th className={HEADER}>행사</th>
+                <th className={HEADER}>건수</th>
+                <th className={HEADER}>수입</th>
+                <th className={HEADER}>지출</th>
               </tr>
             </thead>
             <tbody>
               {report.events.map((e) => (
                 <tr key={e.name} className={ROW}>
-                  <td className={TD}>{e.name}</td>
+                  <td className={SHORT}>{e.name}</td>
                   <td className={NUM}>{e.count}</td>
                   <td className={NUM}>{formatWon(e.income)}</td>
                   <td className={NUM}>{formatWon(e.expense)}</td>
                 </tr>
               ))}
+              <tr className={`${ROW} ${TOTAL}`}>
+                <th scope="row" className={HEADER}>합계</th>
+                <td className={NUM}>{report.events.reduce((n, e) => n + e.count, 0)}</td>
+                <td className={NUM}>{formatWon(report.events.reduce((n, e) => n + e.income, 0))}</td>
+                <td className={NUM}>{formatWon(report.events.reduce((n, e) => n + e.expense, 0))}</td>
+              </tr>
             </tbody>
           </table>
         </section>
@@ -113,24 +124,24 @@ export default function ReportSheet({ report, signers }: { report: SettlementRep
         {report.rows.length === 0 ? (
           <p className="text-sm">이 기간에 승인된 거래가 없습니다.</p>
         ) : (
-          <table className="w-full border-collapse text-xs">
+          <table className={`${TABLE} w-full`}>
             <thead className={HEAD}>
               <tr>
-                <th className={TH}>날짜</th>
-                <th className={TH}>항목</th>
-                <th className={TH}>행사</th>
-                <th className={TH}>적요</th>
-                <th className={TH}>수입</th>
-                <th className={TH}>지출</th>
-                <th className={TH}>잔액</th>
+                <th className={HEADER}>날짜</th>
+                <th className={HEADER}>항목</th>
+                <th className={HEADER}>행사</th>
+                <th className={HEADER}>적요</th>
+                <th className={HEADER}>수입</th>
+                <th className={HEADER}>지출</th>
+                <th className={HEADER}>잔액</th>
               </tr>
             </thead>
             <tbody>
               {report.rows.map((r) => (
                 <tr key={r.id} className={ROW}>
-                  <td className={`${TD} whitespace-nowrap`}>{r.occurred_on}</td>
-                  <td className={TD}>{r.category}</td>
-                  <td className={TD}>{r.event}</td>
+                  <td className={SHORT}>{r.occurred_on}</td>
+                  <td className={SHORT}>{r.category}</td>
+                  <td className={SHORT}>{r.event}</td>
                   <td className={TD}>
                     {r.summary}
                     {r.counterparty && ` (${r.counterparty})`}
@@ -149,16 +160,29 @@ export default function ReportSheet({ report, signers }: { report: SettlementRep
       </section>
 
       {signers.length > 0 && (
-        <section className="mt-8 break-inside-avoid" aria-label="결재자 서명란">
-          <div className="flex justify-end gap-2">
-            {signers.map((s, i) => (
-              <div key={i} className="w-28 border border-slate-400 text-center text-xs">
-                <div className="border-b border-slate-400 bg-slate-100 py-1 font-semibold">{s.title}</div>
-                <div className="py-1">{s.name}</div>
-                <div className="h-14 border-t border-slate-400" aria-label="서명 칸" />
-              </div>
-            ))}
-          </div>
+        <section className="mt-8 break-inside-avoid print:mt-5" aria-label="결재자 서명란">
+          {/* One table with the same border model as the others, so no edge is clipped at the page's right side */}
+          <table className={`${TABLE} ml-auto`}>
+            <thead>
+              <tr>
+                {signers.map((s, i) => (
+                  <th key={i} className={`${HEADER} w-28 text-center`}>{s.title}</th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                {signers.map((s, i) => (
+                  <td key={i} className={`${TD} h-8 text-center`}>{s.name}</td>
+                ))}
+              </tr>
+              <tr>
+                {signers.map((_, i) => (
+                  <td key={i} className={`${TD} h-14`} aria-label="서명 칸" />
+                ))}
+              </tr>
+            </tbody>
+          </table>
         </section>
       )}
     </article>
