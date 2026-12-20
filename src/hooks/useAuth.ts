@@ -28,6 +28,8 @@ export function useAuth() {
       .getSession()
       .then(({ data }) => {
         if (!active) return;
+        // After an OAuth return the library clears the fragment but leaves a bare "#" in the address
+        if (window.location.href.endsWith("#")) window.history.replaceState(window.history.state, "", pathname + search);
         setSession(data.session);
         setLoading(false);
       })

@@ -116,6 +116,11 @@ async function fill(user: ReturnType<typeof userEvent.setup>, amount: string) {
 }
 
 describe("TransactionFormPage", () => {
+  it("맨 위에 장부 목록으로 돌아가는 링크가 있다", async () => {
+    renderPage();
+    expect(await screen.findByRole("link", { name: "← 장부" })).toHaveAttribute("href", "/ledger");
+  });
+
   it("소수 금액은 오류를 보이고 두 버튼을 비활성화한다", async () => {
     const user = userEvent.setup();
     renderPage();

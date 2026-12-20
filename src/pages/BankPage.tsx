@@ -103,7 +103,14 @@ function ImportPanel({ ctx, onImported }: { ctx: OrgContextValue; onImported(): 
       <p className="text-sm text-slate-600">
         KB국민은행에서 받은 거래내역 PDF를 올립니다. 파일은 읽기만 하고 저장하지 않으며, 계좌번호는 가져오지 않습니다.
       </p>
-      <div className="flex flex-wrap items-end gap-3">
+      {/* A form, so Enter in the password field reads the file and the browser knows the field is not a login */}
+      <form
+        className="flex flex-wrap items-end gap-3"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (file && !busy && !pdfError(file)) void read();
+        }}
+      >
         <label className="block text-sm">
           거래내역 PDF
           <input
@@ -125,10 +132,10 @@ function ImportPanel({ ctx, onImported }: { ctx: OrgContextValue; onImported(): 
             className={`${input} mt-1 block`}
           />
         </label>
-        <button type="button" className={primary} disabled={!file || busy || !!pdfError(file)} onClick={() => void read()}>
+        <button type="submit" className={primary} disabled={!file || busy || !!pdfError(file)}>
           {busy && !rows ? "읽는 중…" : "PDF 읽기"}
         </button>
-      </div>
+      </form>
       {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
       {rows && !s && <p role="alert" className="text-sm text-red-600">거래 내역을 찾지 못했습니다.</p>}
       {rows && s && (

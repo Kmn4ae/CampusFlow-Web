@@ -144,6 +144,18 @@ describe("가져오기", () => {
   };
   const upload = (f = pdf) => userEvent.upload(screen.getByLabelText("거래내역 PDF"), f);
 
+  it("암호 칸에서 Enter를 눌러도 PDF를 읽고(폼 제출), 파일이 없으면 읽지 않는다", async () => {
+    vi.mocked(parseKbPdf).mockResolvedValue([parsed("2026-06-16 10:00:00", 0, 300000, 1300000)]);
+    await openImport();
+    const pw = screen.getByLabelText("PDF 암호(있을 때만)");
+    expect(pw.closest("form")).not.toBeNull();
+    await userEvent.type(pw, "pw1{Enter}");
+    expect(parseKbPdf).not.toHaveBeenCalled();
+    await upload();
+    await userEvent.type(pw, "2{Enter}");
+    expect(parseKbPdf).toHaveBeenCalledWith(pdf, "pw12");
+  });
+
   it("PDF를 읽어 미리보고, 가져오면 접히고 목록을 다시 읽는다. 암호 칸은 비운다", async () => {
     vi.mocked(parseKbPdf).mockResolvedValue([parsed("2026-06-16 10:00:00", 0, 300000, 1300000), parsed("2026-06-17 09:00:00", 5500, 0, 1294500)]);
     await openImport();

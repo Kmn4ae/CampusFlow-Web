@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Upload } from "lucide-react";
-import { useNavigate, useParams, useSearchParams } from "react-router";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import {
   DUPLICATE_EVIDENCE,
   attachEvidence,
@@ -540,6 +540,7 @@ function TransactionForm({ ctx, year, data, editing }: { ctx: OrgContextValue; y
           void save(false);
         }}
       >
+        <Link to="/ledger" className="inline-block text-sm text-slate-600 underline">← 장부</Link>
         <h2 className="text-xl font-semibold text-slate-900">
           {editing ? "거래 수정" : tx ? "거래 수정본 작성" : "거래 작성"}
         </h2>

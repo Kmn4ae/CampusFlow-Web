@@ -212,6 +212,7 @@ export default function TransactionDetailPage({ ctx }: { ctx: OrgContextValue })
 
   return (
     <div className="space-y-5">
+      <Link to="/ledger" className="inline-block text-sm text-slate-600 underline">← 장부</Link>
       <h2 className="text-xl font-semibold text-slate-900">
         거래 상세
         {tx.action === "void" && <span className="ml-2 text-sm text-slate-500">(취소 요청)</span>}

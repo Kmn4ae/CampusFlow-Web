@@ -5,6 +5,7 @@ import { clearDbCache } from "../lib/db/cache";
 
 afterEach(() => {
   cleanup();
+  localStorage.clear(); // a remembered choice must never leak into the next test
   clearDbCache(); // a cached read must never leak into the next test
 });
 

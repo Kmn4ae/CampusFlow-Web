@@ -147,7 +147,8 @@ function RosterTab(props: {
         </select>
         <span className="self-center text-slate-500">{shown.length}명</span>
       </div>
-      <table className="w-full border-collapse text-left text-sm">
+      <div className="overflow-x-auto">
+      <table className="w-full whitespace-nowrap border-collapse text-left text-sm">
         <thead className="bg-slate-50 text-slate-500">
           <tr>
             <th className="border border-slate-200 px-2 py-1">학번</th>
@@ -196,6 +197,7 @@ function RosterTab(props: {
           })}
         </tbody>
       </table>
+      </div>
       {shown.length > page.length && (
         <button type="button" className={btn} onClick={() => setLimit((n) => n + ROWS_PER_PAGE)}>
           {Math.min(ROWS_PER_PAGE, shown.length - page.length)}명 더 보기 ({page.length} / {shown.length}명 표시 중)

@@ -107,7 +107,7 @@ export default function Layout({
             aria-expanded={menuOpen}
             aria-controls="sidebar"
             onClick={() => setMenuOpen((v) => !v)}
-            className="flex items-center gap-1 rounded-md px-2 py-1 text-sm hover:bg-slate-100 md:hidden"
+            className="flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-2 py-1 text-sm hover:bg-slate-100 md:hidden"
           >
             <Menu className="h-4 w-4" aria-hidden /> 메뉴
           </button>
@@ -127,7 +127,10 @@ export default function Layout({
         <div className="flex min-w-0 items-center gap-2">
           {/* My offices in the selected year (each, if concurrent); none: only the read-only badge says what I may do */}
           {myRoles.length > 0 && (
-            <span className="truncate text-sm text-slate-600">나의 역할 : {myRoles.map((r) => r.name).join(" · ")}</span>
+            <span className="truncate text-sm text-slate-600">
+              <span className="hidden sm:inline">나의 역할 : </span>
+              {myRoles.map((r) => r.name).join(" · ")}
+            </span>
           )}
           {readOnlyReason && (
             <span className="shrink-0 rounded bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-800">
