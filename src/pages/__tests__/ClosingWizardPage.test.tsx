@@ -1,0 +1,365 @@
+import { render, screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { MemoryRouter } from "react-router";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { notify } from "../../components/Toast";
+import {
+  approveFiscalYearClose,
+  cancelFiscalYearClose,
+  getReadiness,
+  listClosings,
+  openNextFiscalYear,
+  prepareNextFiscalYear,
+  requestFiscalYearClose,
+} from "../../lib/db/closing";
+import { listYearOfficers } from "../../lib/db/org";
+import { makeCtx, officer, role, year } from "../../test/orgFixtures";
+import type { ClosingReadiness, FiscalYearClosing } from "../../types/closing";
+import type { OrgContextValue } from "../../types/org";
+import ClosingWizardPage from "../ClosingWizardPage";
+
+vi.mock("../../lib/db/closing");
+vi.mock("../../lib/db/org");
+vi.mock("../../components/Toast");
+
+const treasurer = role(1, "총무", { can_confirm: true });
+const president = role(2, "학회장", { can_approve: true });
+const vice = role(3, "부학회장", { can_proxy_approve: true });
+const officers = [officer(1, treasurer, "김총무"), officer(2, president, "이학회장"), officer(3, vice, "박부학회장")];
+const names = new Map([["u1", "김총무"], ["u2", "이학회장"]]);
+
+const closing = (over: Partial<FiscalYearClosing> = {}): FiscalYearClosing => ({
+  id: 5, org_id: 1, fiscal_year_id: 2, status: "requested", closing_balance_krw: 1234000, closing_note: "증빙 2건은 현금 지출", missing_evidence_count: 2,
+  duplicate_suspect_count: 0, unlinked_bank_row_count: 1, bank_ending_balance_krw: 1230000, balance_diff_krw: 4000, reported_bank_balance_krw: 1230000,
+  requested_by: "u1", requested_at: "2026-12-21T03:00:00Z", approved_by: null, approved_at: null, cancelled_by: null, cancelled_at: null, ...over,
+});
+const ready = (over: Partial<ClosingReadiness> = {}): ClosingReadiness => ({
+  year_id: 2, closing_balance_krw: 1234000, chk01_open_transactions: 0, chk02_open_requests: 0, chk06_balance_ok: true,
+  chk03_missing_evidence: 0, chk04_duplicate_suspects: 0, chk04_unlinked_bank_rows: 0, bank_row_count: 0,
+  bank_ending_balance_krw: null, balance_diff_krw: null, blocked: false, note_required: false, ...over,
+});
+
+const ctxAs = (userId: string, over: Partial<OrgContextValue> = {}) => makeCtx({ userId, ...over });
+function renderPage(ctx: OrgContextValue) {
+  return render(
+    <MemoryRouter>
+      <ClosingWizardPage ctx={ctx} />
+    </MemoryRouter>,
+  );
+}
+const setClosings = (...closings: FiscalYearClosing[]) => vi.mocked(listClosings).mockResolvedValue({ closings, names });
+
+beforeEach(() => {
+  vi.mocked(listYearOfficers).mockResolvedValue(officers);
+  setClosings();
+  vi.mocked(getReadiness).mockResolvedValue(ready());
+  vi.mocked(requestFiscalYearClose).mockResolvedValue(5);
+  vi.mocked(cancelFiscalYearClose).mockResolvedValue();
+  vi.mocked(approveFiscalYearClose).mockResolvedValue();
+  vi.mocked(prepareNextFiscalYear).mockResolvedValue(3);
+  vi.mocked(openNextFiscalYear).mockResolvedValue(88);
+  vi.spyOn(window, "confirm").mockReturnValue(true);
+});
+
+describe("1단계 사전 점검", () => {
+  it("장부로 돌아가는 링크와 필수·경고 항목을 CHK 번호와 함께 보여준다", async () => {
+    renderPage(ctxAs("u1"));
+    expect(screen.getByRole("link", { name: "← 장부" })).toHaveAttribute("href", "/ledger");
+    const checks = await screen.findByLabelText("마감 사전 점검");
+    for (const code of ["CHK-01", "CHK-02", "CHK-06", "CHK-03", "CHK-04", "CHK-05"]) expect(within(checks).getAllByText(new RegExp(code)).length).toBeGreaterThan(0);
+    expect(getReadiness).toHaveBeenCalledWith(2);
+  });
+
+  it("필수 항목이 막으면 요청 버튼이 꺼지고 이유를 말한다", async () => {
+    vi.mocked(getReadiness).mockResolvedValue(ready({ chk01_open_transactions: 2, blocked: true }));
+    renderPage(ctxAs("u1"));
+    expect(await screen.findByText(/필수 항목이 남아 있어/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "마감 요청" })).toBeDisabled();
+  });
+
+  it("은행 행이 없으면 '은행 원장 없음'으로 보이고 차액을 말하지 않는다", async () => {
+    renderPage(ctxAs("u1"));
+    expect(await screen.findByText(/은행 원장 없음/)).toBeInTheDocument();
+  });
+
+  it("점검할 수 없는 연도(열람만)는 점검을 부르지 않고 안내한다", async () => {
+    renderPage(ctxAs("u1", { readOnlyReason: "not_member" }));
+    expect(await screen.findByText(/그 연도의 임원만 볼 수 있습니다/)).toBeInTheDocument();
+    expect(getReadiness).not.toHaveBeenCalled();
+  });
+
+  it("다시 점검 버튼은 점검을 한 번 더 부른다", async () => {
+    renderPage(ctxAs("u1"));
+    await userEvent.click(await screen.findByRole("button", { name: "다시 점검" }));
+    await waitFor(() => expect(getReadiness).toHaveBeenCalledTimes(2));
+  });
+
+  it("연도 점검이 실패하면 오류 문구를 보인다", async () => {
+    vi.mocked(getReadiness).mockRejectedValue(new Error("이 연도 임원만 마감 준비 상태를 볼 수 있습니다"));
+    renderPage(ctxAs("u1"));
+    expect(await screen.findByRole("alert")).toHaveTextContent("이 연도 임원만");
+  });
+});
+
+describe("2단계 마감 요청", () => {
+  it("총무가 아니면 요청 양식이 없고 총무 이름을 알려준다", async () => {
+    renderPage(ctxAs("u2"));
+    expect(await screen.findByText(/마감 요청은 총무만 할 수 있습니다 \(현재 총무: 김총무\)/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "마감 요청" })).toBeNull();
+  });
+
+  it("경고가 있으면 메모(소명)가 필수이고, 채우면 요청한다(앞뒤 공백 정리, 통장 잔액 숫자로)", async () => {
+    vi.mocked(getReadiness).mockResolvedValue(ready({ chk03_missing_evidence: 2, note_required: true }));
+    const ctx = ctxAs("u1");
+    renderPage(ctx);
+    const button = await screen.findByRole("button", { name: "마감 요청" });
+    expect(button).toBeDisabled();
+    expect(screen.getByText(/마감 메모\(소명\) · 필수/)).toBeInTheDocument();
+    await userEvent.type(screen.getByLabelText("마감 메모"), "  현금 지출 2건 ");
+    await userEvent.type(screen.getByLabelText("통장 잔액"), "1,230,000");
+    expect(button).toBeEnabled();
+    await userEvent.click(button);
+    expect(window.confirm).toHaveBeenCalledWith(expect.stringContaining("잠깁니다"));
+    expect(requestFiscalYearClose).toHaveBeenCalledWith(2, "현금 지출 2건", 1230000);
+    await waitFor(() => expect(ctx.reload).toHaveBeenCalled());
+    expect(notify).toHaveBeenCalledWith(expect.stringContaining("마감을 요청했습니다"));
+  });
+
+  it("경고가 없으면 메모 없이도 요청하고, 통장 잔액은 비면 null", async () => {
+    renderPage(ctxAs("u1"));
+    await userEvent.click(await screen.findByRole("button", { name: "마감 요청" }));
+    expect(requestFiscalYearClose).toHaveBeenCalledWith(2, "", null);
+  });
+
+  it("확인 창에서 취소하면 요청하지 않는다", async () => {
+    vi.mocked(window.confirm).mockReturnValue(false);
+    renderPage(ctxAs("u1"));
+    await userEvent.click(await screen.findByRole("button", { name: "마감 요청" }));
+    expect(requestFiscalYearClose).not.toHaveBeenCalled();
+  });
+
+  it("통장 잔액이 음수·소수면, 메모가 500자를 넘으면 버튼이 꺼진다", async () => {
+    renderPage(ctxAs("u1"));
+    const button = await screen.findByRole("button", { name: "마감 요청" });
+    await userEvent.type(screen.getByLabelText("통장 잔액"), "-5");
+    expect(button).toBeDisabled();
+    expect(screen.getByText(/0원 이상의 정수/)).toBeInTheDocument();
+    await userEvent.clear(screen.getByLabelText("통장 잔액"));
+    expect(button).toBeEnabled();
+    const note = screen.getByLabelText("마감 메모");
+    await userEvent.click(note);
+    await userEvent.paste("가".repeat(501));
+    expect(button).toBeDisabled();
+    expect(screen.getByText("501/500자")).toBeInTheDocument();
+  });
+
+  it("DB가 거절하면(누가 먼저 요청 등) 문구를 보이고 화면을 다시 읽는다", async () => {
+    vi.mocked(requestFiscalYearClose).mockRejectedValue(new Error("이미 마감을 요청했거나 마감된 연도입니다"));
+    const ctx = ctxAs("u1");
+    renderPage(ctx);
+    await userEvent.click(await screen.findByRole("button", { name: "마감 요청" }));
+    expect(await screen.findByText("이미 마감을 요청했거나 마감된 연도입니다")).toBeInTheDocument();
+    expect(ctx.reload).not.toHaveBeenCalled();
+    await waitFor(() => expect(listClosings).toHaveBeenCalledTimes(2));
+  });
+});
+
+describe("요청 중: 동결 · 철회 · 확정", () => {
+  beforeEach(() => {
+    setClosings(closing());
+  });
+
+  it("스냅샷과 동결 안내를 보이고 점검은 부르지 않는다", async () => {
+    renderPage(ctxAs("u3"));
+    const panel = await screen.findByLabelText("마감 요청 현황");
+    expect(panel).toHaveTextContent("모든 기록과 수정이 잠겨 있습니다");
+    expect(panel).toHaveTextContent("1,234,000원");
+    expect(panel).toHaveTextContent("증빙 2건은 현금 지출");
+    expect(panel).toHaveTextContent("장부와 차액 4,000원");
+    expect(panel).toHaveTextContent("김총무");
+    expect(getReadiness).not.toHaveBeenCalled();
+    expect(screen.queryByRole("button", { name: "마감 확정" })).toBeNull();
+    expect(screen.queryByRole("button", { name: "마감 요청 철회" })).toBeNull();
+    expect(within(panel).getByText(/확정을 기다리고 있습니다/)).toBeInTheDocument();
+  });
+
+  it("요청자는 철회만 할 수 있고 직접 확정하지 못한다", async () => {
+    const ctx = ctxAs("u1");
+    renderPage(ctx);
+    expect(await screen.findByText(/요청한 사람은 직접 확정할 수 없습니다/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "마감 확정" })).toBeNull();
+    await userEvent.click(screen.getByRole("button", { name: "마감 요청 철회" }));
+    expect(cancelFiscalYearClose).toHaveBeenCalledWith(5);
+    await waitFor(() => expect(ctx.reload).toHaveBeenCalled());
+    expect(notify).toHaveBeenCalledWith(expect.stringContaining("잠금이 풀렸습니다"));
+  });
+
+  it("학회장은 '확인했습니다'를 입력해야 확정하고, 철회도 할 수 있다", async () => {
+    const ctx = ctxAs("u2");
+    renderPage(ctx);
+    const confirmButton = await screen.findByRole("button", { name: "마감 확정" });
+    expect(confirmButton).toBeDisabled();
+    expect(screen.getByRole("button", { name: "마감 요청 철회" })).toBeEnabled();
+    await userEvent.type(screen.getByLabelText("확정 확인 문구"), "확인했습니다.");
+    expect(confirmButton).toBeDisabled();
+    await userEvent.clear(screen.getByLabelText("확정 확인 문구"));
+    await userEvent.type(screen.getByLabelText("확정 확인 문구"), "확인했습니다");
+    expect(confirmButton).toBeEnabled();
+    await userEvent.click(confirmButton);
+    expect(approveFiscalYearClose).toHaveBeenCalledWith(5);
+    await waitFor(() => expect(ctx.reload).toHaveBeenCalled());
+  });
+
+  it("학회장이 요청자이기도 하면(겸직) 확정 버튼이 없다", async () => {
+    setClosings(closing({ requested_by: "u2" }));
+    renderPage(ctxAs("u2"));
+    expect(await screen.findByText(/요청한 사람은 직접 확정할 수 없습니다/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "마감 확정" })).toBeNull();
+  });
+
+  it("학회장이 없으면 부학회장이 확정 버튼을 가진다", async () => {
+    vi.mocked(listYearOfficers).mockResolvedValue([officers[0], officers[2]]);
+    renderPage(ctxAs("u3"));
+    expect(await screen.findByRole("button", { name: "마감 확정" })).toBeInTheDocument();
+  });
+
+  it("확정이 거절되면(요청 뒤 새 거래 등) DB 문구를 보인다", async () => {
+    vi.mocked(approveFiscalYearClose).mockRejectedValue(new Error("요청 뒤에 처리할 항목이 생겼습니다"));
+    renderPage(ctxAs("u2"));
+    await userEvent.type(await screen.findByLabelText("확정 확인 문구"), "확인했습니다");
+    await userEvent.click(screen.getByRole("button", { name: "마감 확정" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("요청 뒤에 처리할 항목이 생겼습니다");
+  });
+});
+
+describe("마감 확정 뒤: 다음 연도", () => {
+  const closedYear = year(2, 2026, { status: "closed" });
+  const closed = () => closing({ status: "closed", approved_by: "u2", approved_at: "2026-12-22T01:00:00Z" });
+  beforeEach(() => {
+    setClosings(closed());
+  });
+
+  it("확정 내용을 보이고, 점검은 부르지 않는다", async () => {
+    renderPage(ctxAs("u1", { year: closedYear, readOnlyReason: "closed" }));
+    const panel = await screen.findByLabelText("마감 확정");
+    expect(panel).toHaveTextContent("이학회장");
+    expect(panel).toHaveTextContent("다시 열 수 없습니다");
+    expect(getReadiness).not.toHaveBeenCalled();
+  });
+
+  it("학회장 자리가 아니면 다음 연도 버튼이 없다", async () => {
+    renderPage(ctxAs("u1", { year: closedYear, readOnlyReason: "closed" }));
+    expect(await screen.findByText(/학회장\(없으면 부학회장\)이 준비하고 엽니다/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "다음 연도 준비" })).toBeNull();
+  });
+
+  it("준비 → (확인 문구) → 열기: 준비가 돌려준 번호로 열고 이월 금액·거래 번호를 안내한다", async () => {
+    const ctx = ctxAs("u2", { year: closedYear, readOnlyReason: "closed" });
+    renderPage(ctx);
+    await userEvent.click(await screen.findByRole("button", { name: "다음 연도 준비" }));
+    expect(prepareNextFiscalYear).toHaveBeenCalledWith(1);
+    const open = await screen.findByRole("button", { name: "다음 연도 열기" });
+    expect(screen.getByText(/1,234,000원/, { selector: "strong" })).toBeInTheDocument();
+    expect(open).toBeDisabled();
+    await userEvent.type(screen.getByLabelText("개시 확인 문구"), "확인했습니다");
+    await userEvent.click(open);
+    expect(openNextFiscalYear).toHaveBeenCalledWith(3);
+    expect(await screen.findByText(/이월 거래\(#88\) 1,234,000원/)).toBeInTheDocument();
+    expect(ctx.reload).toHaveBeenCalled();
+  });
+
+  it("다음 연도가 이미 준비돼 있고 읽을 수 있으면 준비 단계 없이 바로 연다", async () => {
+    renderPage(ctxAs("u2", { year: closedYear, readOnlyReason: "closed", years: [year(9, 2027, { status: "pending" }), closedYear] }));
+    await userEvent.type(await screen.findByLabelText("개시 확인 문구"), "확인했습니다");
+    await userEvent.click(screen.getByRole("button", { name: "다음 연도 열기" }));
+    expect(prepareNextFiscalYear).not.toHaveBeenCalled();
+    expect(openNextFiscalYear).toHaveBeenCalledWith(9);
+  });
+
+  it("다음 연도가 이미 열려 있으면 그렇다고만 알려준다", async () => {
+    renderPage(ctxAs("u2", { year: closedYear, readOnlyReason: "closed", years: [year(9, 2027), closedYear] }));
+    expect(await screen.findByText(/2027년도\)는 이미 열려 있습니다/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "다음 연도 준비" })).toBeNull();
+  });
+
+  it("마감 이력 없이 닫힌 연도는 앱 절차 없이 닫혔다고 알린다", async () => {
+    setClosings();
+    renderPage(ctxAs("u2", { year: closedYear, readOnlyReason: "closed" }));
+    expect(await screen.findByText(/마감 이력 없음/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "다음 연도 준비" })).toBeNull();
+  });
+
+  it("개시가 거절되면(이미 열림 등) DB 문구를 보인다", async () => {
+    vi.mocked(openNextFiscalYear).mockRejectedValue(new Error("준비 중인 연도만 열 수 있습니다"));
+    renderPage(ctxAs("u2", { year: closedYear, readOnlyReason: "closed" }));
+    await userEvent.click(await screen.findByRole("button", { name: "다음 연도 준비" }));
+    await userEvent.type(await screen.findByLabelText("개시 확인 문구"), "확인했습니다");
+    await userEvent.click(screen.getByRole("button", { name: "다음 연도 열기" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("준비 중인 연도만 열 수 있습니다");
+    expect(screen.queryByText(/이월 거래\(#/)).toBeNull();
+  });
+});
+
+describe("이력 · 연도 전환", () => {
+  it("철회된 시도도 이력에 남아 보인다", async () => {
+    setClosings(closing({ id: 4, status: "cancelled", cancelled_by: "u2", cancelled_at: "2026-12-20T01:00:00Z", closing_note: "처음 시도" }));
+    renderPage(ctxAs("u1"));
+    const table = await screen.findByRole("table");
+    expect(within(table).getByText("철회됨")).toBeInTheDocument();
+    expect(within(table).getByText(/이학회장/)).toBeInTheDocument();
+    expect(within(table).getByText("처음 시도")).toBeInTheDocument();
+    // and the year is open without an active request: the request form is still offered
+    expect(screen.getByRole("button", { name: "마감 요청" })).toBeInTheDocument();
+  });
+
+  it("이력이 없으면 없다고 한다", async () => {
+    renderPage(ctxAs("u1"));
+    expect(await screen.findByText("마감 요청 이력이 없습니다.")).toBeInTheDocument();
+  });
+
+  it("인계 대기 연도에는 요청 양식 대신 안내만", async () => {
+    renderPage(ctxAs("u1", { year: year(3, 2027, { status: "pending" }), readOnlyReason: "pending" }));
+    expect(await screen.findByText(/아직 열리지 않았습니다/)).toBeInTheDocument();
+    expect(getReadiness).not.toHaveBeenCalled();
+  });
+
+  it("연도를 바꾸면 이전 연도의 마감 내용이 새 연도 로딩 중에 남지 않는다", async () => {
+    setClosings(closing({ closing_note: "2026년의 메모" }));
+    const ctx = ctxAs("u3");
+    const { rerender } = renderPage(ctx);
+    expect((await screen.findAllByText(/2026년의 메모/)).length).toBeGreaterThan(0); // the panel and the history
+    let release: (v: { closings: FiscalYearClosing[]; names: Map<string, string> }) => void = () => {};
+    vi.mocked(listClosings).mockReturnValue(new Promise((r) => (release = r)));
+    rerender(
+      <MemoryRouter>
+        <ClosingWizardPage ctx={{ ...ctx, year: year(1, 2025, { status: "closed" }), readOnlyReason: "closed" }} />
+      </MemoryRouter>,
+    );
+    expect(screen.queryByText(/2026년의 메모/)).toBeNull();
+    expect(screen.getByText("불러오는 중…")).toBeInTheDocument();
+    release({ closings: [], names });
+    expect(await screen.findByText(/마감 이력 없음/)).toBeInTheDocument();
+  });
+
+  it("연도를 바꾼 뒤에 이전 연도의 작업이 실패해도 새 연도 화면에 오류를 띄우지 않는다", async () => {
+    let fail: (e: Error) => void = () => {};
+    vi.mocked(requestFiscalYearClose).mockReturnValue(new Promise((_, rej) => (fail = rej)));
+    const ctx = ctxAs("u1");
+    const { rerender } = renderPage(ctx);
+    await userEvent.click(await screen.findByRole("button", { name: "마감 요청" }));
+    rerender(
+      <MemoryRouter>
+        <ClosingWizardPage ctx={{ ...ctx, year: year(1, 2025, { status: "closed" }), readOnlyReason: "closed" }} />
+      </MemoryRouter>,
+    );
+    await screen.findByText(/마감 이력 없음/);
+    fail(new Error("2026년도 요청이 거절되었습니다"));
+    await waitFor(() => expect(listClosings).toHaveBeenCalledTimes(3)); // the failure re-read, but only for what is true now
+    expect(screen.queryByText("2026년도 요청이 거절되었습니다")).toBeNull();
+  });
+
+  it("연도가 없으면 안내", () => {
+    renderPage(ctxAs("u1", { year: null }));
+    expect(screen.getByText(/선택된 학과나 연도가 없습니다/)).toBeInTheDocument();
+  });
+});

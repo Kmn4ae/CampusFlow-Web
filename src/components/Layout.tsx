@@ -3,6 +3,7 @@ import { Link, NavLink, Outlet, useLocation, useMatch } from "react-router";
 import { Bell, Menu, LogOut, User } from "lucide-react";
 import { useDepositReview } from "../hooks/useDeposits";
 import { useEvidenceNeeded } from "../hooks/useEvidenceNeeded";
+import { useFrozenYear } from "../hooks/useFrozenYear";
 import { LEDGER_CHANGED, myInbox, myRequestInbox } from "../lib/db/ledger";
 import { permissionLabel } from "../lib/ledgerFormat";
 import Toast from "./Toast";
@@ -73,6 +74,8 @@ export default function Layout({
   const evidence = useEvidenceNeeded(ctx, writes) ?? 0;
   // 입금 확인 필요: student deposits the bank screen cannot settle by itself (only changes with writes, not with every page)
   const deposits = useDepositReview(ctx, writes) ?? 0;
+  // A close request in flight freezes the year's writes: say so on every screen (read again with the writes and the page)
+  const frozen = useFrozenYear(ctx, `${writes}:${pathname}`);
   const alerts = pending + evidence + deposits;
   // One top-bar panel at a time: the notification drawer or my profile. Its button toggles it; a click elsewhere,
   // Esc, or moving to another screen or year closes it.
@@ -263,6 +266,12 @@ export default function Layout({
           </nav>
         </aside>
         <main className="min-w-0 flex-1 px-4 py-6 print:p-0">
+          {frozen && pathname !== "/ledger/closing" && (
+            <p role="status" className="mb-4 flex flex-wrap items-center gap-x-2 rounded border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900 print:hidden">
+              <span>이 연도는 마감 요청 중이라 기록과 수정이 잠겨 있습니다. 철회하거나 확정되면 바뀝니다.</span>
+              <Link to="/ledger/closing" className="underline">연도 마감 화면</Link>
+            </p>
+          )}
           <Outlet />
           {/* Mounted at the first visit and kept, so the upload queue and open editors survive visits to other menus */}
           {(onReceipts || receiptsSeen) && (

@@ -4,6 +4,8 @@ import { useState } from "react";
 import { Link, MemoryRouter, Route, Routes } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { countEvidenceNeeded, listBankRows } from "../../lib/db/bank";
+import { listClosings } from "../../lib/db/closing";
+import type { FiscalYearClosing } from "../../types/closing";
 import { LEDGER_CHANGED, listCategories, listEvents, listTransactions, loadFeeData, myInbox, myRequestInbox } from "../../lib/db/ledger";
 import { makeCtx, org, role } from "../../test/orgFixtures";
 import type { BankRow } from "../../types/bank";
@@ -21,6 +23,7 @@ vi.mock("../UploadWorkbench", () => ({
 vi.mock("../ReceiptsListView", () => ({ default: () => <p>목록</p> }));
 vi.mock("../../lib/db/ledger");
 vi.mock("../../lib/db/bank");
+vi.mock("../../lib/db/closing");
 
 beforeEach(() => {
   vi.mocked(myInbox).mockReset().mockResolvedValue([]);
@@ -31,6 +34,7 @@ beforeEach(() => {
   vi.mocked(loadFeeData).mockReset();
   vi.mocked(listCategories).mockResolvedValue([]);
   vi.mocked(listEvents).mockResolvedValue([]);
+  vi.mocked(listClosings).mockReset().mockResolvedValue({ closings: [], names: new Map() });
 });
 
 const waiting = (id: number) =>
@@ -48,6 +52,7 @@ function renderLayout(ctx: OrgContextValue, path = "/") {
           <Route path="settings" element={<><p>설정 본문</p><Link to="/receipts">영수증으로</Link></>} />
           <Route path="inbox" element={<p>승인 요청 본문</p>} />
           <Route path="ledger/bank" element={<p>은행 대조 본문</p>} />
+          <Route path="ledger/closing" element={<p>마감 본문</p>} />
           <Route path="receipts" element={null} />
         </Route>
       </Routes>
@@ -413,5 +418,58 @@ describe("Layout", () => {
     renderLayout(makeCtx());
     await waitFor(() => expect(myInbox).toHaveBeenCalled());
     expect(screen.getByRole("button", { name: "알림" })).toBeInTheDocument();
+  });
+
+  describe("마감 요청 중 동결 안내", () => {
+    const requested = { id: 5, fiscal_year_id: 2, status: "requested" } as FiscalYearClosing;
+    const freezeText = /마감 요청 중이라 기록과 수정이 잠겨 있습니다/;
+
+    it("열린 연도에 요청 중인 마감이 있으면 모든 화면 위에 안내와 마감 화면 링크를 보인다", async () => {
+      vi.mocked(listClosings).mockResolvedValue({ closings: [requested], names: new Map() });
+      renderLayout(makeCtx());
+      expect(await screen.findByText(freezeText)).toBeInTheDocument();
+      expect(listClosings).toHaveBeenCalledWith(2);
+      expect(screen.getByRole("link", { name: "연도 마감 화면" })).toHaveAttribute("href", "/ledger/closing");
+      expect(screen.getByText("대시보드 본문")).toBeInTheDocument();
+    });
+
+    it("마감 화면에서는 같은 안내를 중복해서 보이지 않는다", async () => {
+      vi.mocked(listClosings).mockResolvedValue({ closings: [requested], names: new Map() });
+      renderLayout(makeCtx(), "/ledger/closing");
+      await waitFor(() => expect(listClosings).toHaveBeenCalled());
+      expect(await screen.findByText("마감 본문")).toBeInTheDocument();
+      expect(screen.queryByText(freezeText)).toBeNull();
+    });
+
+    it("철회됐거나 확정된 마감, 닫힌 연도, 읽지 못한 경우에는 안내가 없다", async () => {
+      for (const [closings, ctx] of [
+        [[{ ...requested, status: "cancelled" }], makeCtx()],
+        [[{ ...requested, status: "closed" }], makeCtx()],
+        [[requested], makeCtx({ year: { ...makeCtx().year!, status: "closed" }, readOnlyReason: "closed" })],
+      ] as const) {
+        vi.mocked(listClosings).mockResolvedValue({ closings: [...closings] as FiscalYearClosing[], names: new Map() });
+        cleanup();
+        renderLayout(ctx);
+        await waitFor(() => expect(screen.getByText("대시보드 본문")).toBeInTheDocument());
+        await act(async () => {});
+        expect(screen.queryByText(freezeText)).toBeNull();
+      }
+      vi.mocked(listClosings).mockRejectedValue(new Error("x"));
+      cleanup();
+      renderLayout(makeCtx());
+      await act(async () => {});
+      expect(screen.queryByText(freezeText)).toBeNull();
+    });
+
+    it("철회로 마감 요청이 사라지면(쓰기 뒤) 안내가 없어진다", async () => {
+      vi.mocked(listClosings).mockResolvedValue({ closings: [requested], names: new Map() });
+      renderLayout(makeCtx());
+      expect(await screen.findByText(freezeText)).toBeInTheDocument();
+      vi.mocked(listClosings).mockResolvedValue({ closings: [{ ...requested, status: "cancelled" } as FiscalYearClosing], names: new Map() });
+      act(() => {
+        window.dispatchEvent(new Event(LEDGER_CHANGED));
+      });
+      await waitFor(() => expect(screen.queryByText(freezeText)).toBeNull());
+    });
   });
 });

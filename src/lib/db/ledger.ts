@@ -40,6 +40,7 @@ const CONSTRAINT_MESSAGES: [string, string][] = [
   ["cohort_fees_org_id_cohort_key", "이 학번의 회비 기준이 방금 정해졌습니다. 목록을 다시 확인해 주세요."],
   ["student_payments_one_link", "같은 학생이 이 거래에 두 번 연결될 수 없습니다."],
   ["event_payments_transaction_id_participant_id_key", "같은 참가자가 이 거래에 두 번 연결될 수 없습니다."],
+  ["fiscal_year_closings_one_active", "이미 마감을 요청했거나 마감된 연도입니다. 화면을 새로 고쳐 주세요."],
 ];
 
 /** Korean message for a failed write: the DB's own Korean text, a known constraint, or a generic notice. */
@@ -81,7 +82,7 @@ export async function write<T>(fn: string, args: Record<string, unknown>): Promi
 }
 
 // transactions, signoffs and audit_log have no FK to profiles (PGRST200), so names come from a separate query.
-async function loadNames(ids: (string | null)[]): Promise<Map<string, string>> {
+export async function loadNames(ids: (string | null)[]): Promise<Map<string, string>> {
   const unique = [...new Set(ids.filter((id): id is string => !!id))];
   const names = new Map<string, string>();
   if (unique.length === 0) return names;

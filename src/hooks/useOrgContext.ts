@@ -107,6 +107,7 @@ export function useOrgContext(userId: string): OrgContextValue {
   }, []);
 
   return {
+    userId,
     loading,
     error,
     organizations: data.organizations,
