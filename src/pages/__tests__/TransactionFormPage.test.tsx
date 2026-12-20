@@ -1051,7 +1051,7 @@ describe("학생 환불 (5-2)", () => {
     expect(await screen.findByLabelText("과잠 수량")).toHaveValue("1");
     expect(screen.getByLabelText("항목")).toHaveValue("8");
     expect(screen.getByLabelText("등록한 학기 수")).toHaveValue("1");
-    expect(screen.getByLabelText("금액")).toHaveValue("105000"); // 200,000 − (200,000 − 50,000) × 30% − 50,000
+    expect(await screen.findByDisplayValue("105000")).toBe(screen.getByLabelText("금액")); // 200,000 − (200,000 − 50,000) × 30% − 50,000; an effect fills it
   });
 
   it("순납부액보다 큰 금액은 막는다", async () => {

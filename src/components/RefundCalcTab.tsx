@@ -49,6 +49,9 @@ export default function RefundCalcTab({
           {result != null && result.calculatedAmount < 1 && (
             <p className="text-xs text-slate-600">환불할 금액이 0원이면 지출을 만들 수 없습니다(지출은 1원 이상).</p>
           )}
+          {result == null && policy != null && state.reason !== "overpayment" && (
+            <p className="text-xs text-amber-700">환불 계산에 필요한 값을 확인하세요(등록한 학기 수 0~20, 물품 수량 0~100).</p>
+          )}
           {result == null && state.reason !== "overpayment" && !policy && (
             <p className="text-xs text-slate-600">
               세칙 없이 환불하려면 장부에서 '환불' 지출을 직접 작성해 금액과 사유를 적을 수 있습니다.{" "}

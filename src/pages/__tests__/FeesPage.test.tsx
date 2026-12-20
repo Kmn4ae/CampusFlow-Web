@@ -259,6 +259,19 @@ describe("FeesPage", () => {
       expect(screen.getByText(/0원이면 지출을 만들 수 없습니다/)).toBeInTheDocument();
     });
 
+    it("잘못된 물품 수량이면 결과를 지우고 이유를 알리며 환불 지출 작성을 막는다", async () => {
+      vi.mocked(listFeePolicies).mockResolvedValue([policy]);
+      renderPage();
+      await screen.findByLabelText("학생회비 요약");
+      openTab("환불 계산기");
+      await userEvent.type(await screen.findByLabelText("학번·이름 검색"), "김가");
+      await userEvent.click(screen.getByRole("button", { name: "선택" }));
+      fireEvent.change(screen.getByLabelText("과잠 수량"), { target: { value: "101" } });
+      expect(screen.queryByLabelText("계산 근거")).not.toBeInTheDocument();
+      expect(screen.getByText(/물품 수량 0~100/)).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "환불 지출 작성" })).toBeDisabled();
+    });
+
     it("쓰기 뒤 세칙을 다시 읽지 못하면 이전 세칙으로 계산하지 않고 세칙·계산기 탭을 비운다", async () => {
       let fail = false;
       vi.mocked(listFeePolicies).mockImplementation(() => (fail ? Promise.reject(new Error("x")) : Promise.resolve([policy])));
