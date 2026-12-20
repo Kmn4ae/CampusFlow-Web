@@ -205,6 +205,7 @@ function TransactionForm({ ctx, year, data, editing }: { ctx: OrgContextValue; y
     const mine = event.participants.filter((p) => p.event_id === Number(eventId));
     return participantViews(mine, students, fees, event.fees, eventPaid(event.payments, event.approvedIds, replacedId));
   }, [event, fee, fees, eventId, replacedId]);
+  const hadExtras = useRef(data.extras.length > 0); // the row holds extra documents (stored before, or attached by an earlier save of this visit)
   const [savedId, setSavedId] = useState<number | null>(null); // a failed submit must not create a second draft on retry
   const [evidence, setEvidence] = useState<Evidence>(
     tx?.evidence_path ? { kind: "keep", path: tx.evidence_path, total: tx.evidence_total } : NO_EVIDENCE,
@@ -284,7 +285,11 @@ function TransactionForm({ ctx, year, data, editing }: { ctx: OrgContextValue; y
   useEffect(() => {
     if (isRefund && !amountTouched && refundResult) setAmount(refundResult.calculatedAmount > 0 ? String(refundResult.calculatedAmount) : "");
   }, [isRefund, amountTouched, refundResult?.calculatedAmount]); // eslint-disable-line react-hooks/exhaustive-deps
-  const dialogRows: DialogRow[] = isRefund
+  // Only the confirm dialog shows these rows: not worked out on every keystroke, and students are looked up in a Map, not scanned per link
+  const studentById = useMemo(() => new Map((fee?.students ?? []).map((s) => [s.id, s])), [fee?.students]);
+  const dialogRows: DialogRow[] = !confirming
+    ? []
+    : isRefund
     ? [{ key: refundStudent ?? 0, label: refundStudentRow ? `${refundStudentRow.name} (${refundStudentRow.student_no})` : "학생", amount: amountResult.value ?? 0, badge: null }]
     : isEventFee
     ? eventLinks.map((l) => {
@@ -299,7 +304,7 @@ function TransactionForm({ ctx, year, data, editing }: { ctx: OrgContextValue; y
         };
       })
     : links.map((l) => {
-        const st = fee?.students.find((x) => x.id === l.student_id);
+        const st = studentById.get(l.student_id);
         const c = checkPaymentAgainstCohort(fees.get(l.student_id), Number(l.amount));
         return {
           key: l.student_id,
@@ -473,7 +478,11 @@ function TransactionForm({ ctx, year, data, editing }: { ctx: OrgContextValue; y
       }
       // Never without roster access: null would remove a link the caller cannot see. A row moved out of 환불 loses its link in save_draft
       if (roster && isRefund && refundStudentRow) await setRefundLink(newId, makeLink(refundStudentRow.id));
-      if (roster && (isRefund || data.extras.length > 0)) await syncExtras(newId, uid, isRefund ? extras : []);
+      // A refund that was saved with extra documents earlier in this visit and is now another kind must drop them too
+      if (roster && (isRefund || hadExtras.current)) {
+        await syncExtras(newId, uid, isRefund ? extras : []);
+        hadExtras.current = isRefund;
+      }
       if (!(await syncEvidence(newId, uid))) {
         // The draft is saved; the uploaded file stays for a retry, and nothing is submitted
         setError("임시저장은 했지만 증빙은 붙이지 않았습니다. 다른 파일을 고르거나 다시 저장해 중복 의심으로 붙일 수 있습니다.");

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { notify } from "./Toast";
 import {
   cancelRequest,
@@ -19,10 +19,10 @@ import type { OrgContextValue } from "../types/org";
 
 interface Loaded {
   requests: ChangeRequest[];
-  texts: Map<number, string>;
+  catNames: Map<number, string>;
+  eventNames: Map<number, string>;
   names: Map<string, string>;
   actions: Map<number, RequestAction[]>;
-  students: Map<number, string>; // "이름(학번)" for student requests; empty without roster access
 }
 
 const btn = "rounded border border-slate-300 px-2 py-1 text-xs disabled:opacity-50";
@@ -119,34 +119,40 @@ export default function RequestsPanel({ ctx }: { ctx: OrgContextValue }) {
   const [busy, setBusy] = useState(false);
   const [tick, setTick] = useState(0);
   const [all, setAll] = useState(false);
+  const [loading, setLoading] = useState(false); // a (re)load is under way: the rows on screen may already be handled
+  const [students, setStudents] = useState<Map<number, string>>(new Map()); // "이름(학번)" for the student requests on screen
 
   useEffect(() => {
     if (orgId == null || yearId == null) return;
     let stale = false;
     setError(null);
+    setLoading(true);
     Promise.all([listCategories(orgId), listEvents(yearId), listRequests(yearId)])
       .then(async ([categories, events, { requests: listed, names }]) => {
         // The DB shows these to roster readers only; whoever cannot read the roster is shown none, whatever arrives
         const requests = roster ? listed : listed.filter((r) => r.kind !== "student_entry_type");
         const pending = requests.filter(waiting);
-        const [lists, students] = await Promise.all([
-          // One failed lookup leaves that request without buttons; the others still render
-          Promise.all(pending.map((r) => requestActions(r.id).catch(() => [] as RequestAction[]))),
-          roster ? requestStudentNames(requests) : new Map<number, string>(),
-        ]);
-        const catNames = new Map(categories.map((c) => [c.id, c.name]));
-        const eventNames = new Map(events.map((e) => [e.id, e.name]));
+        // One failed lookup leaves that request without buttons; the others still render
+        const lists = await Promise.all(pending.map((r) => requestActions(r.id).catch(() => [] as RequestAction[])));
         return {
           requests,
           names,
-          students,
-          texts: new Map(requests.map((r) => [r.id, describeRequest(r, catNames, eventNames, students)])),
+          catNames: new Map(categories.map((c) => [c.id, c.name])),
+          eventNames: new Map(events.map((e) => [e.id, e.name])),
           actions: new Map(pending.map((r, i) => [r.id, lists[i]])),
         };
       })
       .then(
-        (d) => !stale && setData(d),
-        () => !stale && setError("변경 요청을 불러오지 못했습니다."),
+        (d) => {
+          if (stale) return;
+          setData(d);
+          setLoading(false);
+        },
+        () => {
+          if (stale) return;
+          setError("변경 요청을 불러오지 못했습니다.");
+          setLoading(false);
+        },
       );
     return () => {
       stale = true;
@@ -156,14 +162,35 @@ export default function RequestsPanel({ ctx }: { ctx: OrgContextValue }) {
   // Org or year changed: drop the previous rows so their buttons cannot act on the new scope.
   useEffect(() => {
     setData(null);
+    setStudents(new Map());
     setActionError(null);
   }, [orgId, yearId]);
+
+  // Names for the requests on screen only: with nothing student-related waiting, the roster is not read at all
+  // (the whole history is looked up when 전체 이력 is opened)
+  useEffect(() => {
+    if (!data || !roster) return;
+    const visible = all ? data.requests : data.requests.filter(waiting);
+    let stale = false;
+    requestStudentNames(visible).then(
+      (m) => !stale && setStudents(m),
+      () => !stale && setStudents(new Map()), // the rows then read 학생 #id
+    );
+    return () => {
+      stale = true;
+    };
+  }, [data, all, roster]);
+  const texts = useMemo(
+    () => new Map((data?.requests ?? []).map((r) => [r.id, describeRequest(r, data!.catNames, data!.eventNames, students)])),
+    [data, students],
+  );
 
   async function act(fn: () => Promise<string>) {
     setBusy(true);
     setActionError(null);
     try {
       notify(await fn());
+      setLoading(true); // locked in the same render that ends `busy`: no frame with live buttons before the re-read starts
       setTick((t) => t + 1);
     } catch (e) {
       setActionError(ledgerErrorMessage(e as Error));
@@ -223,12 +250,12 @@ export default function RequestsPanel({ ctx }: { ctx: OrgContextValue }) {
               <RequestRow
                 key={r.id}
                 r={r}
-                text={data.texts.get(r.id) ?? ""}
+                text={texts.get(r.id) ?? ""}
                 author={data.names.get(r.author_id) ?? "이름 미등록"}
                 actions={writable ? (data.actions.get(r.id) ?? []) : []}
-                busy={busy}
+                busy={busy || loading}
                 canReadRoster={roster}
-                students={data.students}
+                students={students}
                 run={(a, reason) => run(r, a, reason)}
               />
             ))}

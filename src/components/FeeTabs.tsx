@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import TableInput, { type ColumnSpec } from "./TableInput";
 import { requestChange } from "../lib/db/ledger";
 import { BASIS_LABELS, cohortLabel, parseCohortInput, previewLegacy } from "../lib/fees";
@@ -23,14 +23,17 @@ export function Problems({ errors }: { errors: string[] }) {
     </ul>
   );
 }
-export function PreviewList({ title, items }: { title: string; items: string[] }) {
-  if (items.length === 0) return null;
+/** How many lines a preview shows. Callers cut the list to this many *before* formatting each line, and pass the full
+ * count as `total`: a pasted roster of thousands is not turned into thousands of strings on every keystroke. */
+export const PREVIEW_MAX = 200;
+export function PreviewList({ title, items, total = items.length }: { title: string; items: string[]; total?: number }) {
+  if (total === 0) return null;
   return (
     <details>
-      <summary className="cursor-pointer">{title} {items.length}명</summary>
+      <summary className="cursor-pointer">{title} {total}명</summary>
       <ul className="ml-4 list-disc">
-        {items.slice(0, 200).map((t) => <li key={t}>{t}</li>)}
-        {items.length > 200 && <li>외 {items.length - 200}명</li>}
+        {items.slice(0, PREVIEW_MAX).map((t) => <li key={t}>{t}</li>)}
+        {total > PREVIEW_MAX && <li>외 {total - PREVIEW_MAX}명</li>}
       </ul>
     </details>
   );
@@ -153,8 +156,11 @@ export function LegacyTab({ students, fees, busy, act, yearId }: { students: Stu
   const [inputKey, setInputKey] = useState(0);
   const [basis, setBasis] = useState<LegacyBasis>("excel");
   const [note, setNote] = useState("");
-  const preview = rows.length > 0 ? previewLegacy(students, fees, rows.map((r) => ({ student_no: r.student_no, amount: r.amount })), basis) : null;
-  const sum = preview?.rows.reduce((a, r) => a + r.amount, 0) ?? 0;
+  const preview = useMemo(
+    () => (rows.length > 0 ? previewLegacy(students, fees, rows.map((r) => ({ student_no: r.student_no, amount: r.amount })), basis) : null),
+    [rows, students, fees, basis],
+  );
+  const sum = useMemo(() => preview?.rows.reduce((a, r) => a + r.amount, 0) ?? 0, [preview]);
 
   function submit() {
     if (!preview) return;
@@ -197,7 +203,8 @@ export function LegacyTab({ students, fees, busy, act, yearId }: { students: Stu
               </p>
               <PreviewList
                 title="학번 기준 불일치 내역"
-                items={preview.mismatches.map(({ student: s, amount: amt, due, diff }) =>
+                total={preview.mismatches.length}
+                items={preview.mismatches.slice(0, PREVIEW_MAX).map(({ student: s, amount: amt, due, diff }) =>
                   due == null
                     ? `${s.student_no} ${s.name} (${cohortLabel(s.cohort)}) · 입력 ${formatWon(amt)} (회비 기준 없음)`
                     : `${s.student_no} ${s.name} (${cohortLabel(s.cohort)}) · 입력 ${formatWon(amt)} / 기준 ${formatWon(due)} (${diff! > 0 ? "+" : "−"}${formatWon(Math.abs(diff!))})`,

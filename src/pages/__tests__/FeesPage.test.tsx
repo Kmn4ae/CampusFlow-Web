@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -285,6 +285,33 @@ describe("FeesPage", () => {
       expect(screen.queryByLabelText("현재 적용 세칙")).not.toBeInTheDocument();
       openTab("환불 계산기");
       expect(screen.queryByLabelText("학번·이름 검색")).not.toBeInTheDocument();
+    });
+
+    it("마운트할 때 세칙은 한 번만 읽는다", async () => {
+      renderPage();
+      await screen.findByLabelText("학생회비 요약");
+      await waitFor(() => expect(listFeePolicies).toHaveBeenCalled());
+      expect(listFeePolicies).toHaveBeenCalledTimes(1);
+    });
+
+    it("다른 학과로 바꾸면 새 세칙을 읽기 전까지 이전 학과의 세칙을 보이지 않는다", async () => {
+      vi.mocked(listFeePolicies).mockResolvedValueOnce([policy]);
+      const ctx = makeCtx();
+      const view = render(
+        <MemoryRouter>
+          <FeesPage ctx={ctx} />
+        </MemoryRouter>,
+      );
+      await screen.findByLabelText("학생회비 요약");
+      openTab("환불 세칙");
+      expect(await screen.findByLabelText("현재 적용 세칙")).toBeInTheDocument();
+      vi.mocked(listFeePolicies).mockReturnValue(new Promise(() => {})); // the other organization's rules never arrive
+      view.rerender(
+        <MemoryRouter>
+          <FeesPage ctx={{ ...ctx, organization: { ...ctx.organization!, id: 2 } }} />
+        </MemoryRouter>,
+      );
+      await waitFor(() => expect(screen.queryByLabelText("현재 적용 세칙")).not.toBeInTheDocument());
     });
 
     it("읽기 전용 연도에는 세칙 요청 입력과 환불 지출 작성이 없다", async () => {

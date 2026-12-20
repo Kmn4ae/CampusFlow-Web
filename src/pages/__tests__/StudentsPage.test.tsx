@@ -56,6 +56,37 @@ describe("StudentsPage", () => {
     expect(screen.getByText("이다라")).toBeInTheDocument();
   });
 
+  it("명단이 100명을 넘으면 100명씩 보여 주고, 검색·필터를 바꾸면 처음 100명으로 돌아간다", async () => {
+    const user = userEvent.setup();
+    const many = Array.from({ length: 250 }, (_, i) => stu(i + 1, `2021${String(i + 1).padStart(6, "0")}`, `학생${i + 1}`));
+    vi.mocked(loadFeeData).mockResolvedValue({ ...data, students: many });
+    renderPage();
+    await screen.findByText("학생1");
+    expect(screen.getAllByRole("row")).toHaveLength(101); // header + 100
+    expect(screen.queryByText("학생101")).toBeNull();
+    await user.click(screen.getByRole("button", { name: /100명 더 보기 \(100 \/ 250명 표시 중\)/ }));
+    expect(screen.getAllByRole("row")).toHaveLength(201);
+    await user.click(screen.getByRole("button", { name: /50명 더 보기 \(200 \/ 250명 표시 중\)/ }));
+    expect(screen.getAllByRole("row")).toHaveLength(251);
+    expect(screen.queryByRole("button", { name: /더 보기/ })).toBeNull();
+    await user.type(screen.getByLabelText("학번·이름 검색"), "학생"); // searching starts over
+    expect(screen.getAllByRole("row")).toHaveLength(101);
+    expect(screen.getByRole("button", { name: /100명 더 보기 \(100 \/ 250명 표시 중\)/ })).toBeInTheDocument();
+  });
+
+  it("명단 올리기: 큰 명단도 미리보기는 200줄만 그리고 전체 인원은 그대로 센다", async () => {
+    renderPage();
+    await screen.findByText("김가나");
+    openImport();
+    const lines = Array.from({ length: 450 }, (_, i) => `2024${String(i + 1).padStart(6, "0")}\t신입${i + 1}`).join("\n");
+    paste(`학번\t이름\n${lines}`);
+    const preview = screen.getByRole("region", { name: "미리보기" });
+    expect(within(preview).getByText("추가 450명")).toBeInTheDocument();
+    const added = within(preview).getByText("추가 450명").closest("details")!;
+    expect(within(added).getAllByRole("listitem")).toHaveLength(201); // 200 lines + "외 250명"
+    expect(within(preview).getByText("외 250명")).toBeInTheDocument();
+  });
+
   it("학생 수정: 이름·학적은 불러온 updated_at 그대로 고치고, 회비 기준 연도는 변경 요청으로 보낸다", async () => {
     const user = userEvent.setup();
     renderPage();

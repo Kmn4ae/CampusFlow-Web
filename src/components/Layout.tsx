@@ -38,7 +38,9 @@ export default function Layout({
   const { pathname } = useLocation();
   // 승인 요청 badge and the bell: my transactions and change requests waiting, none on failure
   const [waiting, setWaiting] = useState({ transactions: 0, requests: 0 });
-  const [writes, setWrites] = useState(0); // bumped after every ledger write: a sign-off may empty the inbox in place
+  // Bumped after every ledger write (a sign-off may empty the inbox in place) and when the tab is shown again (someone
+  // else may have acted meanwhile). Moving between pages does not read the badges again.
+  const [writes, setWrites] = useState(0);
   useEffect(() => {
     // A bulk action (several deposits created in a row) fires many events: read the badges once after the burst
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -46,10 +48,13 @@ export default function Layout({
       clearTimeout(timer);
       timer = setTimeout(() => setWrites((n) => n + 1), 250);
     };
+    const shown = () => document.visibilityState === "visible" && bump();
     window.addEventListener(LEDGER_CHANGED, bump);
+    document.addEventListener("visibilitychange", shown);
     return () => {
       clearTimeout(timer);
       window.removeEventListener(LEDGER_CHANGED, bump);
+      document.removeEventListener("visibilitychange", shown);
     };
   }, []);
   useEffect(() => {
@@ -62,10 +67,10 @@ export default function Layout({
     return () => {
       stale = true;
     };
-  }, [yearId, pathname, writes]);
+  }, [yearId, writes]);
   const pending = waiting.transactions + waiting.requests;
   // 증빙 필요: the year's withdrawals no ledger transaction is paired with yet (a bank import or pairing changes it)
-  const evidence = useEvidenceNeeded(ctx, `${pathname}:${writes}`) ?? 0;
+  const evidence = useEvidenceNeeded(ctx, writes) ?? 0;
   // 입금 확인 필요: student deposits the bank screen cannot settle by itself (only changes with writes, not with every page)
   const deposits = useDepositReview(ctx, writes) ?? 0;
   const alerts = pending + evidence + deposits;

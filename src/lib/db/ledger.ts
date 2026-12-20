@@ -1,4 +1,5 @@
 import { supabase } from "../supabase";
+import { cached, clearDbCache } from "./cache";
 import type { Profile } from "../../types/org";
 import type {
   AuditLogEntry,
@@ -74,6 +75,7 @@ async function rpc<T>(fn: string, args: Record<string, unknown>): Promise<T> {
 export const LEDGER_CHANGED = "campusflow:ledger-changed";
 export async function write<T>(fn: string, args: Record<string, unknown>): Promise<T> {
   const data = await rpc<T>(fn, args);
+  clearDbCache(); // before anyone is told: what they read next must come from the database
   window.dispatchEvent(new Event(LEDGER_CHANGED));
   return data;
 }
@@ -90,10 +92,12 @@ async function loadNames(ids: (string | null)[]): Promise<Map<string, string>> {
 }
 
 /** Categories of an organization (hidden ones included, for old rows), kind then sort_order. */
-export async function listCategories(orgId: number): Promise<Category[]> {
-  const r = await supabase.from("categories").select("*").eq("org_id", orgId).order("kind").order("sort_order");
-  if (r.error) throw new Error(LOAD_FAILED);
-  return r.data as Category[];
+export function listCategories(orgId: number): Promise<Category[]> {
+  return cached(`categories:${orgId}`, async () => {
+    const r = await supabase.from("categories").select("*").eq("org_id", orgId).order("kind").order("sort_order");
+    if (r.error) throw new Error(LOAD_FAILED);
+    return r.data as Category[];
+  });
 }
 
 /** Events of a year (hidden ones included, for old rows), oldest first. */
@@ -105,14 +109,16 @@ export function listEvents(yearId: number): Promise<LedgerEvent[]> {
 
 /** Every row of a year the caller can see (RLS: own drafts, everything submitted), newest date first. */
 export function listTransactions(yearId: number): Promise<Transaction[]> {
-  return fetchAll<Transaction>((from, to) =>
-    supabase
-      .from("transactions")
-      .select("*", { count: "exact" })
-      .eq("fiscal_year_id", yearId)
-      .order("occurred_on", { ascending: false })
-      .order("id", { ascending: false })
-      .range(from, to),
+  return cached(`transactions:${yearId}`, () =>
+    fetchAll<Transaction>((from, to) =>
+      supabase
+        .from("transactions")
+        .select("*", { count: "exact" })
+        .eq("fiscal_year_id", yearId)
+        .order("occurred_on", { ascending: false })
+        .order("id", { ascending: false })
+        .range(from, to),
+    ),
   );
 }
 
@@ -124,8 +130,8 @@ export function listLedgerEntries(yearId: number): Promise<Transaction[]> {
 }
 
 /** Rows waiting for the caller's signature in a year (my_inbox), oldest wait first. */
-export async function myInbox(yearId: number): Promise<Transaction[]> {
-  return rpc<Transaction[]>("my_inbox", { p_fiscal_year_id: yearId });
+export function myInbox(yearId: number): Promise<Transaction[]> {
+  return cached(`my_inbox:${yearId}`, () => rpc<Transaction[]>("my_inbox", { p_fiscal_year_id: yearId }));
 }
 
 /** One row with everything the detail screen shows; null when the row is missing or not readable. */
@@ -222,7 +228,7 @@ export async function listRequests(yearId: number): Promise<{ requests: ChangeRe
 
 /** Requests in a year waiting for the caller's signature (my_request_inbox), oldest wait first. */
 export function myRequestInbox(yearId: number): Promise<ChangeRequest[]> {
-  return rpc<ChangeRequest[]>("my_request_inbox", { p_fiscal_year_id: yearId });
+  return cached(`my_request_inbox:${yearId}`, () => rpc<ChangeRequest[]>("my_request_inbox", { p_fiscal_year_id: yearId }));
 }
 
 /** Buttons the caller may use on a request now (the RPCs check again). */
@@ -421,7 +427,11 @@ export async function setPaymentLinks(transactionId: number, links: PaymentLink[
 }
 
 /** Everything the payment states need; empty rows for whoever cannot read the roster (RLS). */
-export async function loadFeeData(orgId: number): Promise<FeeData> {
+export function loadFeeData(orgId: number): Promise<FeeData> {
+  return cached(`fee_data:${orgId}`, () => loadFeeDataUncached(orgId));
+}
+
+async function loadFeeDataUncached(orgId: number): Promise<FeeData> {
   const categories = await listCategories(orgId);
   const fee = categories.find((c) => c.student_fee);
   const refund = categories.find((c) => c.student_refund);

@@ -1,4 +1,4 @@
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -190,7 +190,7 @@ describe("RequestsPanel", () => {
     });
     renderPanel(makeCtx({ canReadRoster: true }), [], [legacyReq]);
     expect(await screen.findByText("명단 상세 보기 (2명)")).toBeInTheDocument();
-    expect(screen.getByText("김가나(2023000009)")).toBeInTheDocument();
+    expect(await screen.findByText("김가나(2023000009)")).toBeInTheDocument(); // names arrive just after the rows
     expect(screen.getByText("학생 #10")).toBeInTheDocument();
     expect(screen.getByText("100,000원 · 기존 엑셀")).toBeInTheDocument();
     expect(screen.getByText("-10,000원 · 근거 없음(초기 조정)")).toBeInTheDocument();
@@ -228,5 +228,31 @@ describe("RequestsPanel", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("변경 요청을 불러오지 못했습니다.");
     await user.click(screen.getByRole("button", { name: "다시 불러오기" }));
     expect(await screen.findByText("항목 추가: 지출 · 회의비")).toBeInTheDocument();
+  });
+
+  it("대기 중인 학생 요청이 없으면 그 요청의 이름 조회를 하지 않고, 전체 이력을 열면 그때 가져온다", async () => {
+    const user = userEvent.setup();
+    vi.mocked(requestStudentNames).mockImplementation(async (rs) =>
+      rs.some((r) => r.kind === "student_cohort") ? new Map([[9, "김가나(2026000009)"]]) : new Map(),
+    );
+    const done = req(1, { kind: "student_cohort", status: "approved", payload: { student_id: 9, cohort: 2025 } });
+    renderPanel(makeCtx(), [], [done, req(2)]);
+    await screen.findByText(/회의비/);
+    await waitFor(() => expect(requestStudentNames).toHaveBeenCalled());
+    // only what is on screen was looked up: the pending request, which names no student
+    expect(vi.mocked(requestStudentNames).mock.calls.every(([rs]) => rs.every((r) => r.kind !== "student_cohort"))).toBe(true);
+    await user.click(screen.getByRole("button", { name: "전체 이력 보기" }));
+    expect(await screen.findByText("회비 기준 연도 변경: 김가나(2026000009) → 2025년도")).toBeInTheDocument();
+  });
+
+  it("처리한 뒤 목록을 다시 읽는 동안은 버튼을 잠근다(같은 요청을 한 번 더 누를 수 없다)", async () => {
+    const user = userEvent.setup();
+    renderPanel(makeCtx(), ["approve"], [req(1)]);
+    const button = await screen.findByRole("button", { name: "승인" });
+    vi.mocked(listRequests).mockReturnValue(new Promise(() => {})); // the reload never arrives
+    await user.click(button);
+    await waitFor(() => expect(listRequests).toHaveBeenCalledTimes(2));
+    expect(screen.getByRole("button", { name: "승인" })).toBeDisabled();
+    expect(signRequest).toHaveBeenCalledTimes(1);
   });
 });

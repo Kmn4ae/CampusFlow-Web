@@ -1,6 +1,7 @@
 import type { BankImportResult, BankRow, ParsedBankRow } from "../../types/bank";
 import { kstRange } from "../bank";
 import { supabase } from "../supabase";
+import { cached } from "./cache";
 import { fetchAll, write } from "./ledger";
 
 /** The DB message for a file that neither overlaps nor continues the stored rows (retry with allowGap). */
@@ -10,32 +11,36 @@ const LOAD_FAILED = "은행 거래내역을 불러오지 못했습니다. 잠시
 /** Stored rows of a year's dates (Korean time), oldest first. Readable by whoever can read the roster. */
 export function listBankRows(orgId: number, startsOn: string, endsOn: string): Promise<BankRow[]> {
   const { from, to } = kstRange(startsOn, endsOn);
-  return fetchAll<BankRow>((a, b) =>
-    supabase
-      .from("bank_rows")
-      .select("*", { count: "exact" })
-      .eq("org_id", orgId)
-      .gte("occurred_at", from)
-      .lt("occurred_at", to)
-      .order("occurred_at")
-      .order("id")
-      .range(a, b),
+  return cached(`bank_rows:${orgId}:${from}:${to}`, () =>
+    fetchAll<BankRow>((a, b) =>
+      supabase
+        .from("bank_rows")
+        .select("*", { count: "exact" })
+        .eq("org_id", orgId)
+        .gte("occurred_at", from)
+        .lt("occurred_at", to)
+        .order("occurred_at")
+        .order("id")
+        .range(a, b),
+    ),
   );
 }
 
 /** Withdrawals of the year with no ledger transaction paired: the 증빙 필요 count. */
-export async function countEvidenceNeeded(orgId: number, startsOn: string, endsOn: string): Promise<number> {
+export function countEvidenceNeeded(orgId: number, startsOn: string, endsOn: string): Promise<number> {
   const { from, to } = kstRange(startsOn, endsOn);
-  const r = await supabase
-    .from("bank_rows")
-    .select("id", { count: "exact", head: true })
-    .eq("org_id", orgId)
-    .gt("out_amount", 0)
-    .is("transaction_id", null)
-    .gte("occurred_at", from)
-    .lt("occurred_at", to);
-  if (r.error || r.count == null) throw new Error(LOAD_FAILED);
-  return r.count;
+  return cached(`evidence_needed:${orgId}:${from}:${to}`, async () => {
+    const r = await supabase
+      .from("bank_rows")
+      .select("id", { count: "exact", head: true })
+      .eq("org_id", orgId)
+      .gt("out_amount", 0)
+      .is("transaction_id", null)
+      .gte("occurred_at", from)
+      .lt("occurred_at", to);
+    if (r.error || r.count == null) throw new Error(LOAD_FAILED);
+    return r.count;
+  });
 }
 
 /** Store a parsed file (oldest first). Refused when it neither overlaps nor continues the stored rows, unless allowGap. */
