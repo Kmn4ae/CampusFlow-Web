@@ -295,6 +295,7 @@ export async function uploadEvidence(file: File, expectedUid: string | null): Pr
   if (!uid) throw new Error("로그인이 필요합니다.");
   if (uid !== expectedUid) throw new Error("저장 중에 로그인한 계정이 바뀌었습니다. 화면을 새로고침한 뒤 다시 저장해 주세요.");
   const ext = extOf(file.name);
+  if (!MIME[ext]) throw new Error("이 형식은 증빙으로 올릴 수 없습니다. 사진은 JPEG로 변환해 주세요."); // HEIC is converted before it gets here
   const path = `${uid}/evidence/${crypto.randomUUID()}.${ext}`;
   const r = await supabase.storage.from(BUCKET).upload(path, file, { contentType: MIME[ext], upsert: false });
   if (r.error) throw new Error("증빙 파일을 올리지 못했습니다. 잠시 후 다시 시도해 주세요.");

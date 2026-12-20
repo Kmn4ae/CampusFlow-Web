@@ -13,7 +13,10 @@ import { supabase } from "./supabase";
 
 export const MAX_FILE_BYTES = 10 * 1024 * 1024;
 export const MAX_BATCH_FILES = 20;
-export const ALLOWED_EXTENSIONS = [".pdf", ".jpg", ".jpeg", ".png", ".webp"];
+export const ALLOWED_EXTENSIONS = [".pdf", ".jpg", ".jpeg", ".png", ".webp", ".heic", ".heif"];
+
+/** An iPhone photo. Only Safari can draw it, and a file kept in Storage must be viewable: see heicToJpeg. */
+export const isHeic = (file: File): boolean => /\.(heic|heif)$/i.test(file.name);
 
 const BASE_URL: string = import.meta.env.VITE_API_BASE_URL ?? "";
 const API = "/api/v1/receipts";
@@ -145,6 +148,14 @@ export function ocrReceipt(file: File): Promise<ReceiptOut> {
   const form = new FormData();
   form.append("file", file);
   return json<ReceiptOut>(`${API}/ocr`, { method: "POST", body: form });
+}
+
+/** The photo as an upright JPEG (long side <= 2400 px), made by the server; the original is not kept anywhere. */
+export async function heicToJpeg(file: File): Promise<File> {
+  const form = new FormData();
+  form.append("file", file);
+  const bytes = await (await send("/api/v1/images/to-jpeg", { method: "POST", body: form })).arrayBuffer();
+  return new File([bytes], file.name.replace(/\.(heic|heif)$/i, ".jpg"), { type: "image/jpeg" });
 }
 
 export function batchReceipts(files: File[], autoSave: boolean): Promise<BatchFileOutcome[]> {

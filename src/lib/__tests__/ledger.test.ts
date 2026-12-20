@@ -248,6 +248,12 @@ describe("evidence", () => {
     expect(storageBucket.upload).toHaveBeenCalledWith(path, expect.any(File), { contentType: "image/jpeg", upsert: false });
   });
 
+  it("never stores an iPhone photo as it is: it must be converted to JPEG first", async () => {
+    storageBucket.upload.mockReset().mockResolvedValue({ data: {}, error: null });
+    for (const name of ["a.heic", "a.HEIF"]) await expect(uploadEvidence(new File(["x"], name), "a")).rejects.toThrow("JPEG로 변환");
+    expect(storageBucket.upload).not.toHaveBeenCalled();
+  });
+
   it("reports a failed upload in Korean", async () => {
     storageBucket.upload.mockResolvedValue({ data: null, error: { message: "mime type not supported" } });
     await expect(uploadEvidence(new File(["x"], "a.pdf"), "a")).rejects.toThrow("증빙 파일을 올리지 못했습니다");

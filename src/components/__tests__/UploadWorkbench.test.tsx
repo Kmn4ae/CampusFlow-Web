@@ -2,13 +2,15 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import UploadWorkbench from "../UploadWorkbench";
-import { batchReceipts, ocrReceipt } from "../../lib/api";
+import { batchReceipts, heicToJpeg, ocrReceipt } from "../../lib/api";
 import type { BatchFileOutcome, ReceiptOut } from "../../types/receipt";
 
 vi.mock("../../lib/api", () => ({
   MAX_BATCH_FILES: 20,
-  ALLOWED_EXTENSIONS: [".pdf", ".jpg", ".jpeg", ".png", ".webp"],
-  fileError: (f: File) => (/\.(pdf|jpe?g|png|webp)$/i.test(f.name) ? null : "지원하지 않는 형식입니다."),
+  ALLOWED_EXTENSIONS: [".pdf", ".jpg", ".jpeg", ".png", ".webp", ".heic", ".heif"],
+  fileError: (f: File) => (/\.(pdf|jpe?g|png|webp|heic|heif)$/i.test(f.name) ? null : "지원하지 않는 형식입니다."),
+  isHeic: (f: File) => /\.(heic|heif)$/i.test(f.name),
+  heicToJpeg: vi.fn(),
   ocrReceipt: vi.fn(),
   batchReceipts: vi.fn(),
   confirmReceipt: vi.fn(),
@@ -31,8 +33,44 @@ const pick = (...files: File[]) => fireEvent.change(screen.getByLabelText("영�
 const merchantInput = () => screen.getAllByLabelText("상호").find((el) => !el.closest("[hidden]"))!;
 
 beforeEach(() => {
+  vi.mocked(heicToJpeg).mockReset();
   vi.spyOn(URL, "createObjectURL").mockImplementation(() => "blob:mock");
   vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+});
+
+describe("UploadWorkbench: 아이폰 사진(HEIC)", () => {
+  const heic = () => new File(["h"], "IMG_1.HEIC");
+
+  it("미리보기는 서버가 만든 JPEG로, 인식은 원본 그대로 보낸다", async () => {
+    const jpeg = new File(["j"], "IMG_1.jpg", { type: "image/jpeg" });
+    vi.mocked(heicToJpeg).mockResolvedValue(jpeg);
+    vi.mocked(ocrReceipt).mockResolvedValue(receipt("한가게"));
+    const original = heic();
+    render(<UploadWorkbench />);
+    pick(original);
+    expect(await screen.findByAltText("IMG_1.HEIC 미리보기")).toBeInTheDocument();
+    expect(heicToJpeg).toHaveBeenCalledWith(original);
+    expect(URL.createObjectURL).toHaveBeenCalledWith(jpeg); // the frame shows the JPEG
+    await userEvent.click(screen.getByRole("button", { name: /인식 시작/ }));
+    await waitFor(() => expect(ocrReceipt).toHaveBeenCalledWith(original)); // the server reads the HEIC itself
+  });
+
+  it("미리보기를 못 만들어도 인식은 막지 않는다", async () => {
+    vi.mocked(heicToJpeg).mockRejectedValue(new Error("x"));
+    vi.mocked(ocrReceipt).mockResolvedValue(receipt("한가게"));
+    render(<UploadWorkbench />);
+    pick(heic());
+    expect(await screen.findByText(/미리보기를 만들 수 없습니다/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: /인식 시작/ }));
+    await waitFor(() => expect(ocrReceipt).toHaveBeenCalledTimes(1));
+  });
+
+  it("일반 사진은 서버에 변환을 부탁하지 않는다", async () => {
+    render(<UploadWorkbench />);
+    pick(png("a.png"));
+    expect(await screen.findByAltText("a.png 미리보기")).toBeInTheDocument();
+    expect(heicToJpeg).not.toHaveBeenCalled();
+  });
 });
 
 describe("UploadWorkbench", () => {

@@ -26,7 +26,7 @@ import {
   removeTransactionEvidence,
   setRefundLink,
 } from "../lib/db/refunds";
-import { ALLOWED_EXTENSIONS, fileError, ocrReceipt } from "../lib/api";
+import { ALLOWED_EXTENSIONS, fileError, heicToJpeg, isHeic, ocrReceipt } from "../lib/api";
 import { KIND_LABELS, canWriteCarryover, counterpartyLabel, formatWon, parseAmount, priorYearForCorrection } from "../lib/ledgerFormat";
 import { notify } from "../components/Toast";
 import EvidenceView from "../components/EvidenceView";
@@ -217,6 +217,8 @@ function TransactionForm({ ctx, year, data, editing }: { ctx: OrgContextValue; y
   const [fileKey, setFileKey] = useState(0); // remounts the file input when the evidence is removed
   const [fileNote, setFileNote] = useState<string | null>(null);
   const [reading, setReading] = useState(false);
+  const [converting, setConverting] = useState(false); // a HEIC is being turned into a JPEG: the evidence is not attached yet
+  const [extraBusy, setExtraBusy] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [feeEvidenceOpen, setFeeEvidenceOpen] = useState(false); // 학생회비: the optional attachment stays folded
@@ -330,15 +332,36 @@ function TransactionForm({ ctx, year, data, editing }: { ctx: OrgContextValue; y
     (!isEventFee || eventId !== "") &&
     (carryover || (categoryId !== "" && actualDate >= range.starts_on && actualDate <= range.ends_on));
 
-  async function pickFile(file: File | undefined) {
-    if (!file) return;
-    const bad = fileError(file);
+  async function pickFile(chosen: File | undefined) {
+    if (!chosen) return;
+    const bad = fileError(chosen);
     if (bad) {
       setFileNote(bad);
       setFileKey((k) => k + 1);
       return;
     }
+    let file = chosen;
+    if (isHeic(chosen)) {
+      // Storage keeps the picked file and only Safari can draw a HEIC: what gets attached (and read) is the JPEG the server makes
+      picked.current = chosen;
+      setFileNote("사진을 변환하는 중…");
+      setReading(true);
+      setConverting(true);
+      try {
+        file = await heicToJpeg(chosen);
+      } catch (e) {
+        if (picked.current === chosen) {
+          setFileNote(e instanceof Error ? e.message : "사진을 변환하지 못했습니다.");
+          setReading(false);
+          setConverting(false);
+          setFileKey((k) => k + 1);
+        }
+        return;
+      }
+      if (picked.current !== chosen) return; // another file was picked, or the evidence removed, meanwhile
+    }
     picked.current = file;
+    setConverting(false);
     setEvidence({ kind: "new", file, fingerprint: "", total: null });
     if (transfer) {
       setFileNote(null); // a transfer capture: no OCR, so no receipt server needed
@@ -375,6 +398,7 @@ function TransactionForm({ ctx, year, data, editing }: { ctx: OrgContextValue; y
     setEvidence(NO_EVIDENCE);
     setFileNote(null);
     setReading(false);
+    setConverting(false);
     setFileKey((k) => k + 1);
   }
 
@@ -576,7 +600,7 @@ function TransactionForm({ ctx, year, data, editing }: { ctx: OrgContextValue; y
               </>
             )}
             {evidence.kind === "new" && <p className="text-slate-600">새 증빙: {evidence.file.name}</p>}
-            {evidence.kind !== "none" && (
+            {(evidence.kind !== "none" || converting) && (
               <button type="button" onClick={removeEvidence} disabled={busy} className="text-slate-600 underline disabled:opacity-50">
                 증빙 떼기
               </button>
@@ -626,7 +650,7 @@ function TransactionForm({ ctx, year, data, editing }: { ctx: OrgContextValue; y
             )}
           </fieldset>
         )}
-        {isRefund && roster && fee && <ExtraEvidencesField drafts={extras} disabled={busy} onChange={setExtras} />}
+        {isRefund && roster && fee && <ExtraEvidencesField drafts={extras} disabled={busy} onChange={setExtras} onBusyChange={setExtraBusy} />}
         {isRefund && attached && (
           <p role="status" className="text-sm text-amber-700">
             이 거래에는 예전에 붙인 기본 증빙이 있습니다. 환불 서류는 추가 증빙으로만 받으므로 저장하면 떼어집니다. 필요한 서류는 추가 증빙으로 다시 올려 주세요.
@@ -715,13 +739,13 @@ function TransactionForm({ ctx, year, data, editing }: { ctx: OrgContextValue; y
         </label>
         {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
         <div className="flex gap-2">
-          <button type="submit" disabled={!valid || busy || reading} className="rounded border border-slate-300 px-3 py-1.5 text-sm disabled:opacity-50">
+          <button type="submit" disabled={!valid || busy || reading || extraBusy} className="rounded border border-slate-300 px-3 py-1.5 text-sm disabled:opacity-50">
             임시저장
           </button>
           <button
             ref={submitButton}
             type="button"
-            disabled={!valid || busy || reading || noEvidence}
+            disabled={!valid || busy || reading || extraBusy || noEvidence}
             onClick={() => (transfer ? setConfirming(true) : void save(true))}
             className="rounded bg-slate-900 px-3 py-1.5 text-sm text-white disabled:opacity-50"
           >
