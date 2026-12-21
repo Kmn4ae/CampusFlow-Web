@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router";
 import { CheckCircle2, Lock, TriangleAlert } from "lucide-react";
+import PdfDownloadButton from "../components/PdfDownloadButton";
 import { notify } from "../components/Toast";
 import { kstText } from "../lib/bank";
 import {
@@ -26,6 +27,7 @@ import {
   requestFiscalYearClose,
   type ClosingList,
 } from "../lib/db/closing";
+import { exportSettlementPdf } from "../lib/api";
 import { listYearOfficers } from "../lib/db/org";
 import { formatWon } from "../lib/ledgerFormat";
 import type { ClosingReadiness, FiscalYearClosing } from "../types/closing";
@@ -148,6 +150,17 @@ export default function ClosingWizardPage({ ctx }: { ctx: OrgContextValue }) {
 }
 
 type Run = <T>(action: () => Promise<T>, done: (r: T) => string) => Promise<T | undefined>;
+
+/** The year's closing confirmation as an official A4 PDF; the server takes the confirmed closing, else the one asked for. */
+function HandoverPdf({ closing }: { closing: FiscalYearClosing }) {
+  return (
+    <PdfDownloadButton
+      label="마감 확인서 PDF"
+      scope={`${closing.org_id}:${closing.fiscal_year_id}`}
+      download={() => exportSettlementPdf({ doc_type: "handover", fiscal_year_id: closing.fiscal_year_id })}
+    />
+  );
+}
 
 function Facts({ closing, names }: { closing: FiscalYearClosing; names: Map<string, string> }) {
   return (
@@ -284,6 +297,7 @@ function RequestedPanel({
         요청이 진행되는 동안 이 연도의 거래·증빙·변경 요청·명단·은행 내역 등 모든 기록과 수정이 잠겨 있습니다. 철회하면 바로 풀립니다.
       </p>
       <Facts closing={closing} names={names} />
+      <HandoverPdf closing={closing} />
       {actors.canApprove ? (
         <div className="space-y-2 border-t border-slate-200 pt-3">
           <p className="text-sm text-slate-700">
@@ -360,6 +374,7 @@ function ClosedPanel({
           {name(names, closing.approved_by)}이(가) {closing.approved_at ? kstText(closing.approved_at) : ""}에 확정했습니다. 이 연도는 다시 열 수 없습니다.
         </p>
         <Facts closing={closing} names={names} />
+        <HandoverPdf closing={closing} />
       </section>
       <section className={card} aria-label="다음 연도">
         <h3 className="font-medium text-slate-900">3단계 · 다음 연도</h3>

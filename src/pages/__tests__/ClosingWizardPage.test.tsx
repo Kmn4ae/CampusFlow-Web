@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { notify } from "../../components/Toast";
+import { ApiError, exportSettlementPdf } from "../../lib/api";
 import {
   approveFiscalYearClose,
   cancelFiscalYearClose,
@@ -21,6 +22,7 @@ import ClosingWizardPage from "../ClosingWizardPage";
 vi.mock("../../lib/db/closing");
 vi.mock("../../lib/db/org");
 vi.mock("../../components/Toast");
+vi.mock("../../lib/api", async (orig) => ({ ...(await orig<typeof import("../../lib/api")>()), exportSettlementPdf: vi.fn() }));
 
 const treasurer = role(1, "총무", { can_confirm: true });
 const president = role(2, "학회장", { can_approve: true });
@@ -58,6 +60,7 @@ beforeEach(() => {
   vi.mocked(approveFiscalYearClose).mockResolvedValue();
   vi.mocked(prepareNextFiscalYear).mockResolvedValue(3);
   vi.mocked(openNextFiscalYear).mockResolvedValue(88);
+  vi.mocked(exportSettlementPdf).mockReset().mockResolvedValue();
   vi.spyOn(window, "confirm").mockReturnValue(true);
 });
 
@@ -229,6 +232,69 @@ describe("요청 중: 동결 · 철회 · 확정", () => {
     await userEvent.type(await screen.findByLabelText("확정 확인 문구"), "확인했습니다");
     await userEvent.click(screen.getByRole("button", { name: "마감 확정" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("요청 뒤에 처리할 항목이 생겼습니다");
+  });
+});
+
+describe("마감 확인서 PDF", () => {
+  const closedYear = year(2, 2026, { status: "closed" });
+  const pdfBtn = () => screen.getByRole("button", { name: "마감 확인서 PDF" });
+
+  it("마감 요청 중: 그 연도의 확인서를 받는다(학회장·요청자·다른 임원 모두)", async () => {
+    setClosings(closing());
+    for (const user of ["u1", "u2", "u3"]) {
+      const view = renderPage(ctxAs(user));
+      await userEvent.click(await screen.findByRole("button", { name: "마감 확인서 PDF" }));
+      expect(exportSettlementPdf).toHaveBeenLastCalledWith({ doc_type: "handover", fiscal_year_id: 2 });
+      view.unmount();
+    }
+    expect(exportSettlementPdf).toHaveBeenCalledTimes(3);
+  });
+
+  it("마감 확정 뒤: 확정 정보 칸에 있고 같은 요청을 보낸다", async () => {
+    setClosings(closing({ status: "closed", approved_by: "u2", approved_at: "2026-12-22T01:00:00Z" }));
+    renderPage(ctxAs("u1", { year: closedYear, readOnlyReason: "closed" }));
+    const panel = await screen.findByLabelText("마감 확정");
+    await userEvent.click(within(panel).getByRole("button", { name: "마감 확인서 PDF" }));
+    expect(exportSettlementPdf).toHaveBeenCalledWith({ doc_type: "handover", fiscal_year_id: 2 });
+  });
+
+  it("마감 이력 없이 닫힌 연도, 점검 단계, 철회된 이력만 있는 연도에는 버튼이 없다", async () => {
+    setClosings();
+    const closedView = renderPage(ctxAs("u1", { year: closedYear, readOnlyReason: "closed" }));
+    await screen.findByText(/마감 이력 없음/);
+    expect(screen.queryByRole("button", { name: "마감 확인서 PDF" })).toBeNull();
+    closedView.unmount();
+    setClosings(closing({ status: "cancelled", cancelled_by: "u1", cancelled_at: "2026-12-21T05:00:00Z" }));
+    renderPage(ctxAs("u1"));
+    await screen.findByLabelText("마감 사전 점검");
+    expect(screen.queryByRole("button", { name: "마감 확인서 PDF" })).toBeNull();
+  });
+
+  it("서버가 거절하면 사유를 그 자리에 보인다", async () => {
+    setClosings(closing());
+    vi.mocked(exportSettlementPdf).mockRejectedValue(new ApiError(404, "회계연도 또는 마감 기록을 찾을 수 없습니다."));
+    renderPage(ctxAs("u1"));
+    await userEvent.click(await screen.findByRole("button", { name: "마감 확인서 PDF" }));
+    expect(await screen.findByText("회계연도 또는 마감 기록을 찾을 수 없습니다.")).toBeInTheDocument();
+    expect(pdfBtn()).toBeEnabled();
+  });
+
+  it("연도를 바꾸면 이전 연도의 오류가 새 연도에 남지 않는다", async () => {
+    setClosings(closing());
+    vi.mocked(exportSettlementPdf).mockRejectedValue(new Error("2026년도 확인서 오류"));
+    const ctx = ctxAs("u1");
+    const { rerender } = renderPage(ctx);
+    await userEvent.click(await screen.findByRole("button", { name: "마감 확인서 PDF" }));
+    await screen.findByText("2026년도 확인서 오류");
+    setClosings(closing({ id: 6, fiscal_year_id: 3 }));
+    rerender(
+      <MemoryRouter>
+        <ClosingWizardPage ctx={{ ...ctx, year: year(3, 2027) }} />
+      </MemoryRouter>,
+    );
+    expect(screen.queryByText("2026년도 확인서 오류")).toBeNull();
+    await userEvent.click(await screen.findByRole("button", { name: "마감 확인서 PDF" }));
+    expect(exportSettlementPdf).toHaveBeenLastCalledWith({ doc_type: "handover", fiscal_year_id: 3 });
   });
 });
 

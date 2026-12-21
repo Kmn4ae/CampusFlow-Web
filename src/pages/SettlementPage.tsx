@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import BankReconSheet from "../components/print/BankReconSheet";
+import PdfDownloadButton from "../components/PdfDownloadButton";
 import PublicSnapshotsPanel from "../components/PublicSnapshotsPanel";
 import EvidenceSheet from "../components/print/EvidenceSheet";
 import ReportSheet from "../components/print/ReportSheet";
-import { exportSettlementExcel } from "../lib/api";
+import { exportSettlementExcel, exportSettlementPdf } from "../lib/api";
 import { listBankRows } from "../lib/db/bank";
 import { evidenceUrls, listCategories, listEvents, listLedgerEntries } from "../lib/db/ledger";
 import { listYearOfficers } from "../lib/db/org";
@@ -12,7 +13,7 @@ import { buildReport, evidenceSheet, periodError, reconcile } from "../lib/settl
 import type { BankRow } from "../types/bank";
 import type { Category, LedgerEvent, Transaction } from "../types/ledger";
 import type { Officer, OrgContextValue } from "../types/org";
-import type { SettlementMode, SettlementPeriod } from "../types/settlement";
+import type { SettlementMode, SettlementPdfRequest, SettlementPeriod } from "../types/settlement";
 
 type Tab = "excel" | "report" | "evidence" | "bank" | "public";
 const TAB_LABELS: Record<Tab, string> = { excel: "엑셀", report: "수지결산서", evidence: "증빙철", bank: "은행 대조", public: "학우 공개" };
@@ -148,6 +149,14 @@ export default function SettlementPage({ ctx }: { ctx: OrgContextValue }) {
     }
   }
 
+  // What the server makes is what the open tab shows: the same period, the mode, the names ticked, the photos left out
+  function pdfRequest(t: Tab): SettlementPdfRequest {
+    const base = { fiscal_year_id: year!.id, date_from: period.from, date_to: period.to };
+    if (t === "evidence") return { ...base, doc_type: "evidence", exclude_ids: [...excluded].sort((a, b) => a - b) };
+    if (t === "bank") return { ...base, doc_type: "bank", with_counterparty: withNames };
+    return { ...base, doc_type: "report", mode };
+  }
+
   const toggle = (id: number) =>
     setExcluded((prev) => {
       const next = new Set(prev);
@@ -223,6 +232,24 @@ export default function SettlementPage({ ctx }: { ctx: OrgContextValue }) {
             <button type="button" className={btn} disabled={!printable} onClick={() => window.print()}>
               인쇄
             </button>
+            {tab === "report" && (
+              <fieldset className="inline-flex items-center gap-3">
+                <legend className="sr-only">PDF 종류</legend>
+                <label className="inline-flex items-center gap-1">
+                  <input type="radio" name="pdf-mode" checked={mode === "public"} onChange={() => setMode("public")} /> 공개용
+                </label>
+                <label className="inline-flex items-center gap-1">
+                  <input type="radio" name="pdf-mode" checked={mode === "internal"} disabled={!roster} onChange={() => setMode("internal")} /> 내부용
+                </label>
+              </fieldset>
+            )}
+            <PdfDownloadButton
+              key={tab}
+              label="공식 PDF 내려받기"
+              scope={`${orgId}:${year.id}`}
+              disabled={!ok || (tab === "evidence" && !evidence)}
+              download={() => exportSettlementPdf(pdfRequest(tab))}
+            />
             {/* Chrome's own header and footer (the address, the date) are a print-dialog setting the page cannot switch off */}
             <span className="text-slate-500">인쇄 창에서 '머리글 및 바닥글'을 끄면 주소가 찍히지 않습니다.</span>
             {tab === "report" && <span className="text-slate-600">학생 돈(학생회비·환불·행사 참가비)의 거래처·적요는 항목 이름으로 가립니다.</span>}

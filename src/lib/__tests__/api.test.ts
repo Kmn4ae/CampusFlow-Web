@@ -8,6 +8,7 @@ import {
   deleteReceipt,
   exportExcel,
   exportSettlementExcel,
+  exportSettlementPdf,
   fileError,
   heicToJpeg,
   isHeic,
@@ -15,6 +16,7 @@ import {
   ocrReceipt,
   parseKbPdf,
 } from "../api";
+import type { SettlementPdfRequest } from "../../types/settlement";
 import { supabase } from "../supabase";
 
 vi.mock("../supabase", () => ({
@@ -352,6 +354,72 @@ describe("exportSettlementExcel", () => {
     auth.getSession.mockResolvedValue({ data: { session: { access_token: "tok1", user: { id: "b" } } } } as never);
     fetchMock.mockResolvedValue(new Response(new Blob(["x"]), { status: 200 }));
     await expect(exportSettlementExcel(7, period, "public")).rejects.toMatchObject({ status: 401 });
+    expect(dl.create).not.toHaveBeenCalled();
+  });
+});
+
+describe("exportSettlementPdf", () => {
+  const stubDownload = () => {
+    const create = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:x");
+    vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+    let name = "";
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
+      name = this.download;
+    });
+    return { create, name: () => name };
+  };
+  const req: SettlementPdfRequest = { doc_type: "evidence", fiscal_year_id: 7, date_from: "2026-03-01", date_to: "2026-06-30", exclude_ids: [3, 9] };
+
+  it("posts the request as it is, with the Bearer token, and saves the file under the server's Korean name", async () => {
+    const dl = stubDownload();
+    fetchMock.mockResolvedValue(
+      new Response(new Blob(["%PDF"]), { status: 200, headers: { "Content-Disposition": `attachment; filename="settlement.pdf"; filename*=UTF-8''${encodeURIComponent("증빙철_2026_20260301_20260630")}.pdf` } }),
+    );
+    await exportSettlementPdf(req);
+    const [url, init] = lastCall();
+    expect(url).toBe("/api/v1/settlement/export-pdf");
+    expect(init.method).toBe("POST");
+    expect(JSON.parse(init.body as string)).toEqual({ doc_type: "evidence", fiscal_year_id: 7, date_from: "2026-03-01", date_to: "2026-06-30", exclude_ids: [3, 9] });
+    expect(new Headers(init.headers).get("Authorization")).toBe("Bearer tok1");
+    expect(dl.name()).toBe("증빙철_2026_20260301_20260630.pdf");
+  });
+
+  it("a handover carries no period and no other option", async () => {
+    stubDownload();
+    fetchMock.mockResolvedValue(new Response(new Blob(["x"]), { status: 200 }));
+    await exportSettlementPdf({ doc_type: "handover", fiscal_year_id: 7 });
+    expect(JSON.parse(lastCall()[1].body as string)).toEqual({ doc_type: "handover", fiscal_year_id: 7 });
+  });
+
+  it("falls back to settlement.pdf without a header", async () => {
+    const dl = stubDownload();
+    fetchMock.mockResolvedValue(new Response(new Blob(["x"]), { status: 200 }));
+    await exportSettlementPdf({ doc_type: "report", fiscal_year_id: 7, mode: "public" });
+    expect(dl.name()).toBe("settlement.pdf");
+  });
+
+  it("403, 404, 413 and 422 read as PDF problems, 413 tells to split the period", async () => {
+    const dl = stubDownload();
+    for (const [status, text] of [
+      [403, "명단을 볼 수 있는 임원만"],
+      [404, "회계연도 또는 마감 기록을 찾을 수 없습니다"],
+      [413, "기간을 나누어 다시 시도해 주세요"],
+      [422, "회계연도 안이어야"],
+    ] as const) {
+      fetchMock.mockResolvedValue(jsonRes({ detail: "x" }, status));
+      await expect(exportSettlementPdf(req)).rejects.toMatchObject({ status, message: expect.stringContaining(text) });
+    }
+    expect(dl.create).not.toHaveBeenCalled();
+  });
+
+  it("other errors keep the usual messages, and a file is dropped when the account changed meanwhile", async () => {
+    const dl = stubDownload();
+    fetchMock.mockResolvedValue(jsonRes({ detail: "x" }, 502));
+    await expect(exportSettlementPdf(req)).rejects.toMatchObject({ status: 502, message: expect.stringContaining("데이터베이스") });
+    auth.getSession.mockResolvedValueOnce({ data: { session: { access_token: "tok1", user: { id: "a" } } } } as never);
+    auth.getSession.mockResolvedValue({ data: { session: { access_token: "tok1", user: { id: "b" } } } } as never);
+    fetchMock.mockResolvedValue(new Response(new Blob(["x"]), { status: 200 }));
+    await expect(exportSettlementPdf(req)).rejects.toMatchObject({ status: 401 });
     expect(dl.create).not.toHaveBeenCalled();
   });
 });

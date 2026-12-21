@@ -2,6 +2,20 @@
 
 export type SettlementMode = "public" | "internal";
 
+export type PdfDocType = "report" | "handover" | "bank" | "evidence";
+
+/** Body of POST /api/v1/settlement/export-pdf (Engine api/settlement_pdf.py). Left-out fields take the server's defaults:
+ * the whole year, 공개용, no names, nothing excluded. A handover has no period. */
+export interface SettlementPdfRequest {
+  doc_type: PdfDocType;
+  fiscal_year_id: number;
+  date_from?: string;
+  date_to?: string;
+  mode?: SettlementMode; // report only
+  with_counterparty?: boolean; // bank only
+  exclude_ids?: number[]; // evidence only: transaction ids, up to 200
+}
+
 /** A period inside one fiscal year, both ends inclusive, YYYY-MM-DD. */
 export interface SettlementPeriod {
   from: string;
