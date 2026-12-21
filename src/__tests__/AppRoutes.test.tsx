@@ -38,6 +38,7 @@ vi.mock("../pages/BankPage", () => ({
   },
 }));
 vi.mock("../pages/FeesPage", () => stub("회비 설정"));
+vi.mock("../pages/BudgetPage", () => stub("예산"));
 vi.mock("../pages/SettingsPage", () => ({
   default: () => {
     const { hash } = useLocation();
@@ -56,6 +57,7 @@ describe("App 라우트", () => {
   it.each([
     ["/ledger/bank", "화면:은행 대조"], // a fixed segment wins over /ledger/:id
     ["/ledger/fees", "화면:회비 설정"],
+    ["/ledger/budget", "화면:예산"],
     ["/ledger/new", "화면:거래 작성"],
     ["/ledger/12", "화면:거래 상세"],
     ["/ledger", "화면:장부"],

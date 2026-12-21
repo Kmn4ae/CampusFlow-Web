@@ -121,6 +121,11 @@ describe("LedgerListPage", () => {
     expect(screen.getByRole("link", { name: "거래 작성" })).toHaveAttribute("href", "/ledger/new");
   });
 
+  it("예산 버튼은 모든 임원에게 보이고 예산 화면으로 간다", async () => {
+    renderPage(makeCtx({ canReadRoster: false, readOnlyReason: "closed" }));
+    expect(await screen.findByRole("link", { name: "예산" })).toHaveAttribute("href", "/ledger/budget");
+  });
+
   it("결산 버튼은 명단 권한과 읽기 전용 여부와 상관없이 모든 임원에게 보인다", async () => {
     renderPage(makeCtx({ canReadRoster: false, readOnlyReason: "closed" }));
     expect(await screen.findByRole("link", { name: "결산" })).toHaveAttribute("href", "/ledger/settlement");
