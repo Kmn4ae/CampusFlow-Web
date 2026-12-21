@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { ApiError, exportSettlementExcel } from "../../lib/api";
+import { ApiError, exportSettlementExcel, exportSettlementPdf } from "../../lib/api";
 import { listBankRows } from "../../lib/db/bank";
 import { evidenceUrls, listCategories, listEvents, listLedgerEntries } from "../../lib/db/ledger";
 import { listYearOfficers } from "../../lib/db/org";
@@ -16,7 +16,7 @@ vi.mock("../../lib/db/ledger");
 vi.mock("../../lib/db/bank");
 vi.mock("../../lib/db/org");
 vi.mock("../../lib/db/publicSettlement");
-vi.mock("../../lib/api", async (orig) => ({ ...(await orig<typeof import("../../lib/api")>()), exportSettlementExcel: vi.fn() }));
+vi.mock("../../lib/api", async (orig) => ({ ...(await orig<typeof import("../../lib/api")>()), exportSettlementExcel: vi.fn(), exportSettlementPdf: vi.fn() }));
 
 const cat = (id: number, kind: Category["kind"], name: string, over: Partial<Category> = {}): Category => ({
   id, org_id: 1, kind, name, sort_order: id, hidden: false, created_at: "", student_fee: false, event_fee: false, student_refund: false, ...over,
@@ -57,6 +57,7 @@ beforeEach(() => {
   vi.mocked(evidenceUrls).mockResolvedValue(new Map());
   vi.mocked(listSnapshots).mockResolvedValue({ snapshots: [], names: new Map() });
   vi.mocked(exportSettlementExcel).mockReset().mockResolvedValue();
+  vi.mocked(exportSettlementPdf).mockReset().mockResolvedValue();
   vi.spyOn(window, "print").mockImplementation(() => {});
 });
 
@@ -249,6 +250,138 @@ describe("SettlementPage", () => {
     renderPage();
     expect(await screen.findByRole("alert")).toHaveTextContent("장부를 불러오지 못했습니다.");
     expect(screen.getByRole("button", { name: "인쇄" })).toBeDisabled();
+  });
+
+  describe("공식 PDF 내려받기", () => {
+    const pdfBtn = () => screen.getByRole("button", { name: "공식 PDF 내려받기" });
+
+    it("수지결산서: 연도·기간과 공개용이 기본, 내부용을 고르면 내부용으로 보낸다", async () => {
+      const user = userEvent.setup();
+      renderPage(makeCtx(), "/ledger/settlement?from=2026-04-01&to=2026-06-30");
+      await screen.findByRole("heading", { name: /수지결산서/ });
+      await user.click(pdfBtn());
+      expect(exportSettlementPdf).toHaveBeenLastCalledWith({ doc_type: "report", fiscal_year_id: 2, date_from: "2026-04-01", date_to: "2026-06-30", mode: "public" });
+      await user.click(screen.getByLabelText("내부용"));
+      await user.click(pdfBtn());
+      expect(exportSettlementPdf).toHaveBeenLastCalledWith(expect.objectContaining({ doc_type: "report", mode: "internal" }));
+    });
+
+    it("수지결산서: 명단 권한이 없으면 내부용을 고를 수 없고 공개용으로만 보낸다", async () => {
+      renderPage(makeCtx({ canReadRoster: false }));
+      await screen.findByRole("heading", { name: /수지결산서/ });
+      expect(screen.getByLabelText("내부용")).toBeDisabled();
+      await userEvent.click(pdfBtn());
+      expect(exportSettlementPdf).toHaveBeenLastCalledWith(expect.objectContaining({ mode: "public" }));
+    });
+
+    it("내부용을 고른 뒤 명단 권한이 사라지면 공개용으로 보낸다", async () => {
+      const ctx = makeCtx();
+      const view = renderPage(ctx);
+      await screen.findByRole("heading", { name: /수지결산서/ });
+      await userEvent.click(screen.getByLabelText("내부용"));
+      view.rerender(
+        <MemoryRouter initialEntries={["/ledger/settlement"]}>
+          <SettlementPage ctx={{ ...ctx, canReadRoster: false }} />
+        </MemoryRouter>,
+      );
+      await userEvent.click(pdfBtn());
+      expect(exportSettlementPdf).toHaveBeenLastCalledWith(expect.objectContaining({ mode: "public" }));
+    });
+
+    it("회계연도 밖 기간이면 막는다", async () => {
+      renderPage(makeCtx(), "/ledger/settlement?from=2025-01-01&to=2026-04-01");
+      await screen.findByRole("alert");
+      expect(pdfBtn()).toBeDisabled();
+    });
+
+    it("증빙철: 화면에서 뺀 증빙을 exclude_ids로 보내고, 다시 넣으면 빠진다", async () => {
+      const user = userEvent.setup();
+      renderPage();
+      await screen.findByRole("heading", { name: /수지결산서/ });
+      await user.click(screen.getByRole("tab", { name: "증빙철" }));
+      await user.click(await screen.findByLabelText("증빙 3 빼기"));
+      await user.click(pdfBtn());
+      expect(exportSettlementPdf).toHaveBeenLastCalledWith({ doc_type: "evidence", fiscal_year_id: 2, date_from: "2026-03-01", date_to: "2027-02-28", exclude_ids: [3] });
+      await user.click(screen.getByLabelText("증빙 3 다시 넣기"));
+      await user.click(pdfBtn());
+      expect(exportSettlementPdf).toHaveBeenLastCalledWith(expect.objectContaining({ doc_type: "evidence", exclude_ids: [] }));
+    });
+
+    it("증빙철: 413이면 기간을 나누라는 안내를 보이고 버튼이 다시 풀린다", async () => {
+      vi.mocked(exportSettlementPdf).mockRejectedValue(new ApiError(413, "증빙 사진이 너무 많습니다(60장까지). 기간을 나누어 다시 시도해 주세요."));
+      const user = userEvent.setup();
+      renderPage();
+      await screen.findByRole("heading", { name: /수지결산서/ });
+      await user.click(screen.getByRole("tab", { name: "증빙철" }));
+      await screen.findByLabelText("증빙 3 빼기");
+      await user.click(pdfBtn());
+      expect(await screen.findByText(/기간을 나누어 다시 시도해 주세요/)).toHaveAttribute("role", "alert");
+      expect(pdfBtn()).toBeEnabled();
+    });
+
+    it("증빙철: 증빙 자료를 읽기 전에는 막는다", async () => {
+      let finish!: (v: Transaction[]) => void;
+      vi.mocked(listLedgerEntries).mockReturnValue(new Promise((r) => (finish = r)));
+      renderPage();
+      await userEvent.click(screen.getByRole("tab", { name: "증빙철" }));
+      expect(pdfBtn()).toBeDisabled();
+      finish(entries);
+      await waitFor(() => expect(pdfBtn()).toBeEnabled());
+    });
+
+    it("은행 대조: 보낸분/받는분 체크 상태를 with_counterparty로 보낸다", async () => {
+      const user = userEvent.setup();
+      renderPage();
+      await screen.findByRole("heading", { name: /수지결산서/ });
+      await user.click(screen.getByRole("tab", { name: "은행 대조" }));
+      await screen.findByRole("heading", { name: /은행 대조 요약/ });
+      await user.click(pdfBtn());
+      expect(exportSettlementPdf).toHaveBeenLastCalledWith({ doc_type: "bank", fiscal_year_id: 2, date_from: "2026-03-01", date_to: "2027-02-28", with_counterparty: false });
+      await user.click(screen.getByLabelText("보낸분/받는분 포함"));
+      await user.click(pdfBtn());
+      expect(exportSettlementPdf).toHaveBeenLastCalledWith(expect.objectContaining({ doc_type: "bank", with_counterparty: true }));
+    });
+
+    it("공개용·내부용 고르기는 수지결산서 탭에만 있다", async () => {
+      const user = userEvent.setup();
+      renderPage();
+      await screen.findByRole("heading", { name: /수지결산서/ });
+      expect(screen.getByLabelText("내부용")).toBeInTheDocument();
+      await user.click(screen.getByRole("tab", { name: "증빙철" }));
+      expect(screen.queryByLabelText("내부용")).toBeNull();
+      await user.click(screen.getByRole("tab", { name: "은행 대조" }));
+      expect(screen.queryByLabelText("내부용")).toBeNull();
+    });
+
+    it("엑셀 탭과 학우 공개 탭에는 없다", async () => {
+      const user = userEvent.setup();
+      renderPage();
+      await user.click(screen.getByRole("tab", { name: "엑셀" }));
+      expect(screen.queryByRole("button", { name: "공식 PDF 내려받기" })).toBeNull();
+      await user.click(screen.getByRole("tab", { name: "학우 공개" }));
+      expect(screen.queryByRole("button", { name: "공식 PDF 내려받기" })).toBeNull();
+    });
+
+    it("탭을 옮기면 앞 탭의 오류는 남지 않고, 연도를 바꾸면 이전 연도의 오류도 사라진다", async () => {
+      vi.mocked(exportSettlementPdf).mockRejectedValue(new ApiError(403, "이 PDF는 명단을 볼 수 있는 임원만 받을 수 있습니다."));
+      const user = userEvent.setup();
+      const ctx = makeCtx();
+      const view = renderPage(ctx);
+      await screen.findByRole("heading", { name: /수지결산서/ });
+      await user.click(pdfBtn());
+      expect(await screen.findByText(/명단을 볼 수 있는 임원만 받을 수 있습니다/)).toBeInTheDocument();
+      await user.click(screen.getByRole("tab", { name: "증빙철" }));
+      expect(screen.queryByText(/명단을 볼 수 있는 임원만 받을 수 있습니다/)).toBeNull();
+      await user.click(screen.getByRole("tab", { name: "수지결산서" }));
+      await user.click(pdfBtn());
+      await screen.findByText(/명단을 볼 수 있는 임원만 받을 수 있습니다/);
+      view.rerender(
+        <MemoryRouter initialEntries={["/ledger/settlement"]}>
+          <SettlementPage ctx={{ ...ctx, year: { ...ctx.year!, id: 9, year: 2027 } }} />
+        </MemoryRouter>,
+      );
+      expect(screen.queryByText(/명단을 볼 수 있는 임원만 받을 수 있습니다/)).toBeNull();
+    });
   });
 
   it("학우 공개 탭: 명단 권한이 없어도 보이고, 인쇄 버튼·결산 불러오기 오류 없이 선택한 기간으로 발행 폼을 연다", async () => {

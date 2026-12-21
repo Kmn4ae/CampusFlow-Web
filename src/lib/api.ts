@@ -1,5 +1,5 @@
 import type { ParsedBankRow } from "../types/bank";
-import type { SettlementMode, SettlementPeriod } from "../types/settlement";
+import type { SettlementMode, SettlementPdfRequest, SettlementPeriod } from "../types/settlement";
 import type {
   BatchFileOutcome,
   ConfirmReceiptRequest,
@@ -206,7 +206,7 @@ function filenameFrom(header: string | null, fallback: string): string {
 async function saveDownload(res: Response, startUser: string | undefined, fallbackName: string): Promise<void> {
   const blob = await res.blob();
   if ((await currentUserId()) !== startUser) {
-    throw new ApiError(401, "계정이 바뀌어 엑셀 다운로드를 취소했습니다.");
+    throw new ApiError(401, "계정이 바뀌어 다운로드를 취소했습니다.");
   }
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
@@ -249,6 +249,30 @@ export async function exportSettlementExcel(fiscalYearId: number, period: Settle
     throw e;
   }
   await saveDownload(res, startUser, "settlement.xlsx");
+}
+
+const PDF_ERRORS: Record<number, string> = {
+  403: "이 PDF는 명단을 볼 수 있는 임원만 받을 수 있습니다.",
+  404: "회계연도 또는 마감 기록을 찾을 수 없습니다.",
+  413: "증빙 사진이 너무 많습니다(60장까지). 기간을 나누어 다시 시도해 주세요.",
+  422: "결산 기간은 그 회계연도 안이어야 하고, 증빙철에서 뺄 수 있는 건은 200건까지입니다.",
+};
+
+/** An official A4 PDF made by the server: 수지결산서, 연도 마감 확인서, 은행 대조표 or 증빙철. The server decides what the caller may get. */
+export async function exportSettlementPdf(req: SettlementPdfRequest): Promise<void> {
+  const startUser = await currentUserId();
+  let res: Response;
+  try {
+    res = await send("/api/v1/settlement/export-pdf", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(req),
+    });
+  } catch (e) {
+    if (e instanceof ApiError && PDF_ERRORS[e.status]) throw new ApiError(e.status, PDF_ERRORS[e.status], e.detail);
+    throw e;
+  }
+  await saveDownload(res, startUser, "settlement.pdf");
 }
 
 /** The bank parser refused the file: a code (see bankPdfMessage) and the row it stopped at, if any. */
