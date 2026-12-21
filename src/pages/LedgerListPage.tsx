@@ -71,6 +71,9 @@ export default function LedgerListPage({ ctx }: { ctx: OrgContextValue }) {
           <Link to="/ledger/settlement" className="rounded border border-slate-300 px-3 py-1.5 text-sm text-slate-900 hover:bg-slate-50">
             결산
           </Link>
+          <Link to="/ledger/closing" className="rounded border border-slate-300 px-3 py-1.5 text-sm text-slate-900 hover:bg-slate-50">
+            연도 마감
+          </Link>
           {/* Bank rows and the roster's fees are read by the same officers (can_read_roster) */}
           {ctx.canReadRoster && (
             <Link to="/ledger/bank" className="rounded border border-slate-300 px-3 py-1.5 text-sm text-slate-900 hover:bg-slate-50">

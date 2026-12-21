@@ -75,6 +75,7 @@ export interface Officer {
 }
 
 export interface OrgContextValue {
+  userId: string; // the signed-in user: only for "is this mine" hints, the DB decides who may act
   loading: boolean;
   error: string | null; // Korean message for the user
   organizations: Organization[]; // empty after loading = no active membership (NoOrgView)

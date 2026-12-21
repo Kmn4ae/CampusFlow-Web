@@ -126,6 +126,11 @@ describe("LedgerListPage", () => {
     expect(await screen.findByRole("link", { name: "결산" })).toHaveAttribute("href", "/ledger/settlement");
   });
 
+  it("연도 마감 버튼은 모든 임원에게 보이고 마감 화면으로 간다", async () => {
+    renderPage(makeCtx({ canReadRoster: false, readOnlyReason: "closed" }));
+    expect(await screen.findByRole("link", { name: "연도 마감" })).toHaveAttribute("href", "/ledger/closing");
+  });
+
   it("입금 확인 필요가 있으면 은행 대조에 따로 건수를 단다", async () => {
     vi.mocked(listBankRows).mockResolvedValue([{ id: 1, counterparty: "홍길동", remit_memo: "", in_amount: 30000, out_amount: 0, occurred_at: "2026-06-16T01:00:00+00:00", transaction_id: null } as BankRow]);
     vi.mocked(loadFeeData).mockResolvedValue({ students: [{ id: 1, org_id: 1, name: "홍길동", student_no: "2024000001", status: "enrolled", cohort: 2024, created_at: "", updated_at: "", entry_type: "regular" }], fees: [], payments: [], entries: [], refunds: [], refundEntries: [] });

@@ -44,6 +44,7 @@ describe("useOrgContext", () => {
     vi.mocked(loadOrgData).mockResolvedValue(data as never);
     const { result } = renderHook(() => useOrgContext("u1"));
     await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(result.current.userId).toBe("u1");
     expect(result.current.organization?.id).toBe(1);
     expect(result.current.year?.id).toBe(10);
     expect(result.current.myRoles.map((r) => r.id)).toEqual([1, 2]);
