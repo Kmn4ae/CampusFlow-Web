@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useSearchParams } from "react-router";
 import BankReconSheet from "../components/print/BankReconSheet";
+import PublicSnapshotsPanel from "../components/PublicSnapshotsPanel";
 import EvidenceSheet from "../components/print/EvidenceSheet";
 import ReportSheet from "../components/print/ReportSheet";
 import { exportSettlementExcel } from "../lib/api";
@@ -13,8 +14,8 @@ import type { Category, LedgerEvent, Transaction } from "../types/ledger";
 import type { Officer, OrgContextValue } from "../types/org";
 import type { SettlementMode, SettlementPeriod } from "../types/settlement";
 
-type Tab = "excel" | "report" | "evidence" | "bank";
-const TAB_LABELS: Record<Tab, string> = { excel: "엑셀", report: "수지결산서", evidence: "증빙철", bank: "은행 대조" };
+type Tab = "excel" | "report" | "evidence" | "bank" | "public";
+const TAB_LABELS: Record<Tab, string> = { excel: "엑셀", report: "수지결산서", evidence: "증빙철", bank: "은행 대조", public: "학우 공개" };
 const btn = "rounded border border-slate-300 px-3 py-1.5 text-sm text-slate-900 hover:bg-slate-50 disabled:opacity-50";
 const input = "rounded border border-slate-300 px-2 py-1 text-sm";
 
@@ -180,7 +181,7 @@ export default function SettlementPage({ ctx }: { ctx: OrgContextValue }) {
           <button type="button" className={btn} onClick={() => setParams({}, { replace: true })}>연도 전체</button>
         </div>
         {problem && <p role="alert" className="text-sm text-red-700">{problem}</p>}
-        {loadError && <p role="alert" className="text-sm text-red-700">{loadError}</p>}
+        {loadError && tab !== "public" && <p role="alert" className="text-sm text-red-700">{loadError}</p>}
         <div role="tablist" aria-label="결산 종류" className="flex flex-wrap gap-1 border-b border-slate-200">
           {tabs.map((t) => (
             <button
@@ -196,6 +197,7 @@ export default function SettlementPage({ ctx }: { ctx: OrgContextValue }) {
           ))}
         </div>
 
+        {tab === "public" && <PublicSnapshotsPanel ctx={ctx} period={period} periodProblem={problem} />}
         {tab === "excel" && (
           <div className="space-y-3 text-sm">
             <fieldset className="space-y-1">
@@ -216,7 +218,7 @@ export default function SettlementPage({ ctx }: { ctx: OrgContextValue }) {
             {downloadError && <p role="alert" className="text-red-700">{downloadError}</p>}
           </div>
         )}
-        {tab !== "excel" && (
+        {tab !== "excel" && tab !== "public" && (
           <div className="flex flex-wrap items-center gap-3 text-sm">
             <button type="button" className={btn} disabled={!printable} onClick={() => window.print()}>
               인쇄
@@ -238,7 +240,7 @@ export default function SettlementPage({ ctx }: { ctx: OrgContextValue }) {
         )}
         {tab === "evidence" && urlError && <p role="alert" className="text-sm text-red-700">{urlError}</p>}
         {tab === "bank" && bankError && <p role="alert" className="text-sm text-red-700">{bankError}</p>}
-        {tab !== "excel" && !loadError && ok && !ready && <p className="text-sm text-slate-600">불러오는 중…</p>}
+        {tab !== "excel" && tab !== "public" && !loadError && ok && !ready && <p className="text-sm text-slate-600">불러오는 중…</p>}
       </div>
 
       {tab === "report" && report && <ReportSheet report={report} signers={signers} />}

@@ -6,6 +6,7 @@ import { ApiError, exportSettlementExcel } from "../../lib/api";
 import { listBankRows } from "../../lib/db/bank";
 import { evidenceUrls, listCategories, listEvents, listLedgerEntries } from "../../lib/db/ledger";
 import { listYearOfficers } from "../../lib/db/org";
+import { listSnapshots } from "../../lib/db/publicSettlement";
 import { makeCtx, officer, role } from "../../test/orgFixtures";
 import type { BankRow } from "../../types/bank";
 import type { Category, Transaction } from "../../types/ledger";
@@ -14,6 +15,7 @@ import SettlementPage from "../SettlementPage";
 vi.mock("../../lib/db/ledger");
 vi.mock("../../lib/db/bank");
 vi.mock("../../lib/db/org");
+vi.mock("../../lib/db/publicSettlement");
 vi.mock("../../lib/api", async (orig) => ({ ...(await orig<typeof import("../../lib/api")>()), exportSettlementExcel: vi.fn() }));
 
 const cat = (id: number, kind: Category["kind"], name: string, over: Partial<Category> = {}): Category => ({
@@ -53,6 +55,7 @@ beforeEach(() => {
   vi.mocked(listYearOfficers).mockResolvedValue([officer(1, role(1, "총무"), "홍총무")]);
   vi.mocked(listBankRows).mockResolvedValue([]);
   vi.mocked(evidenceUrls).mockResolvedValue(new Map());
+  vi.mocked(listSnapshots).mockResolvedValue({ snapshots: [], names: new Map() });
   vi.mocked(exportSettlementExcel).mockReset().mockResolvedValue();
   vi.spyOn(window, "print").mockImplementation(() => {});
 });
@@ -246,5 +249,14 @@ describe("SettlementPage", () => {
     renderPage();
     expect(await screen.findByRole("alert")).toHaveTextContent("장부를 불러오지 못했습니다.");
     expect(screen.getByRole("button", { name: "인쇄" })).toBeDisabled();
+  });
+
+  it("학우 공개 탭: 명단 권한이 없어도 보이고, 인쇄 버튼·결산 불러오기 오류 없이 선택한 기간으로 발행 폼을 연다", async () => {
+    renderPage(makeCtx({ canReadRoster: false }), "/ledger/settlement?from=2026-04-01&to=2026-06-30");
+    await userEvent.click(screen.getByRole("tab", { name: "학우 공개" }));
+    expect(await screen.findByText("발행한 공개 결산이 없습니다.")).toBeInTheDocument();
+    expect(screen.getByLabelText("제목")).toHaveValue("2026년도 결산 (2026-04-01 ~ 2026-06-30)");
+    expect(screen.queryByRole("button", { name: "인쇄" })).toBeNull();
+    expect(listSnapshots).toHaveBeenCalledWith(2);
   });
 });
