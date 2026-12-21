@@ -1,8 +1,10 @@
-import { cleanup, render, screen, within } from "@testing-library/react";
+import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { countEvidenceNeeded, listBankRows } from "../../lib/db/bank";
+import { getBudgetExecution } from "../../lib/db/budget";
+import type { BudgetExecution, ExecutionLine } from "../../types/budget";
 import { listCategories, listLedgerEntries, listTransactions, loadFeeData, myInbox, myRequestInbox } from "../../lib/db/ledger";
 import type { BankRow } from "../../types/bank";
 import type { Category, ChangeRequest, Student, Transaction } from "../../types/ledger";
@@ -11,6 +13,7 @@ import DashboardPage from "../DashboardPage";
 
 vi.mock("../../lib/db/ledger");
 vi.mock("../../lib/db/bank");
+vi.mock("../../lib/db/budget");
 
 const tx = (id: number, kind: Transaction["kind"], amount: number, more: Partial<Transaction> = {}) =>
   ({ id, kind, amount, occurred_on: "2026-03-01", category_id: null, summary: "", ...more }) as Transaction;
@@ -22,6 +25,7 @@ const renderDash = (ctx = makeCtx()) =>
   );
 
 beforeEach(() => {
+  vi.mocked(getBudgetExecution).mockReset().mockResolvedValue(null);
   vi.mocked(loadFeeData).mockReset().mockResolvedValue({ students: [], fees: [], payments: [], entries: [], refunds: [], refundEntries: [] });
   vi.mocked(listLedgerEntries).mockReset().mockResolvedValue([]);
   vi.mocked(myInbox).mockReset().mockResolvedValue([]);
@@ -188,5 +192,64 @@ describe("DashboardPage", () => {
     renderDash();
     expect(await screen.findByRole("link", { name: "승인 요청 대기 0건" })).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /증빙 필요/ })).not.toBeInTheDocument();
+  });
+});
+
+describe("예산 집행 요약", () => {
+  const xl = (id: number, name: string, planned: number, confirmed: number, pending = 0): ExecutionLine => ({
+    id, category_id: id, category_name: name, event_id: null, event_name: null, planned_krw: planned, rationale: "",
+    confirmed_krw: confirmed, pending_krw: pending, remaining_krw: planned - confirmed - pending,
+    execution_rate_pct: planned ? Math.round((confirmed * 1000) / planned) / 10 : null,
+  });
+  const exec = (lines: ExecutionLine[]): BudgetExecution => ({
+    budget: { id: 1, version_no: 1, title: "본예산", note: "", approved_at: "" },
+    lines,
+    summary: { planned_krw: 3000, confirmed_krw: 1200, pending_krw: 300, remaining_krw: 1500, execution_rate_pct: 40, unbudgeted_confirmed_krw: 0, unbudgeted_pending_krw: 0 },
+  });
+
+  it("전체 확정 집행률과 80%·100% 줄 배지, 예산 화면 링크를 보인다", async () => {
+    vi.mocked(getBudgetExecution).mockResolvedValue(exec([xl(1, "식비", 1000, 100), xl(2, "인쇄", 1000, 900), xl(3, "회식", 1000, 1200), xl(4, "교통", 1000, 500, 600)]));
+    renderDash();
+    const section = await screen.findByRole("region", { name: "예산 집행" });
+    expect(section).toHaveTextContent("확정 집행률 40.0%");
+    expect(within(section).getByRole("link", { name: "예산 보기" })).toHaveAttribute("href", "/ledger/budget");
+    const items = within(section).getAllByRole("listitem");
+    expect(items).toHaveLength(3); // 식비 (10%) is not worth a line
+    expect(items[0]).toHaveTextContent("인쇄");
+    expect(within(items[0]).getByText("주의")).toBeInTheDocument();
+    expect(within(items[1]).getByText("초과")).toBeInTheDocument();
+    expect(items[2]).toHaveTextContent("결재 진행 포함 시 초과");
+    expect(getBudgetExecution).toHaveBeenCalledWith(2);
+  });
+
+  it("승인된 예산이 없거나 읽지 못하면 카드가 없고 다른 내용은 그대로다", async () => {
+    renderDash();
+    expect(await screen.findByText("컴퓨터학과")).toBeInTheDocument();
+    await waitFor(() => expect(getBudgetExecution).toHaveBeenCalled());
+    expect(screen.queryByRole("region", { name: "예산 집행" })).toBeNull();
+    cleanup();
+    vi.mocked(getBudgetExecution).mockRejectedValue(new Error("x"));
+    renderDash();
+    expect(await screen.findByText("컴퓨터학과")).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "예산 집행" })).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+  it("연도를 바꾸면 이전 연도의 예산 요약은 즉시 사라지고 새 연도의 응답으로 바뀐다", async () => {
+    let releaseOld!: () => void;
+    vi.mocked(getBudgetExecution).mockImplementation((id) =>
+      id === 2 ? Promise.resolve(exec([xl(1, "식비", 1000, 900)])) : new Promise((res) => (releaseOld = () => res(exec([xl(9, "새연도", 1000, 900)])))),
+    );
+    const ctx = makeCtx();
+    const view = renderDash(ctx);
+    await screen.findByRole("region", { name: "예산 집행" });
+    view.rerender(
+      <MemoryRouter>
+        <DashboardPage ctx={makeCtx({ year: { ...ctx.year!, id: 1, year: 2025 } })} />
+      </MemoryRouter>,
+    );
+    expect(screen.queryByRole("region", { name: "예산 집행" })).toBeNull();
+    releaseOld();
+    expect(await screen.findByRole("region", { name: "예산 집행" })).toHaveTextContent("새연도");
+    expect(getBudgetExecution).toHaveBeenLastCalledWith(1);
   });
 });

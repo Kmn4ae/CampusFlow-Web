@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { Upload } from "lucide-react";
+import BudgetNotice from "../components/BudgetNotice";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import {
   DUPLICATE_EVIDENCE,
@@ -704,6 +705,16 @@ function TransactionForm({ ctx, year, data, editing }: { ctx: OrgContextValue; y
           <input inputMode="numeric" className={field} value={amount} onChange={(e) => { setAmount(e.target.value); setAmountTouched(true); }} />
         </label>
         {amount !== "" && amountResult.error && <p role="alert" className="text-sm text-red-600">{amountResult.error}</p>}
+        {kind === "expense" && (
+          <BudgetNotice
+            yearId={year.id}
+            categoryId={categoryId === "" ? null : Number(categoryId)}
+            eventId={isRefund || eventId === "" ? null : Number(eventId)}
+            amount={amountResult.value}
+            original={editing ? null : tx}
+            originalId={replacedId}
+          />
+        )}
         {isRefund && refundResult && (
           <p className="text-sm text-slate-600">
             계산된 환불 금액 {formatWon(refundResult.calculatedAmount)}

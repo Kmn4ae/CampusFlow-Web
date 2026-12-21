@@ -6,8 +6,12 @@ import { useEvidenceNeeded } from "../hooks/useEvidenceNeeded";
 import { useRosterData } from "../hooks/useRosterData";
 import { rosterAlerts } from "../lib/fees";
 import LedgerDetail, { type Metric } from "../components/LedgerDetail";
+import LevelBadge from "../components/LevelBadge";
+import { attentionLines, lineLabel, percentText } from "../lib/budget";
+import { getBudgetExecution } from "../lib/db/budget";
 import { listCategories, listLedgerEntries, myInbox, myRequestInbox } from "../lib/db/ledger";
-import { ledgerTotals } from "../lib/ledgerFormat";
+import { formatWon, ledgerTotals } from "../lib/ledgerFormat";
+import type { BudgetExecution } from "../types/budget";
 import type { Category, LedgerTotals, Transaction } from "../types/ledger";
 import { READ_ONLY_LABELS, type FiscalYearStatus, type OrgContextValue } from "../types/org";
 
@@ -25,6 +29,9 @@ export default function DashboardPage({ ctx }: { ctx: OrgContextValue }) {
   } | null>(null);
   const [ledgerError, setLedgerError] = useState(false);
   const [metric, setMetric] = useState<Metric | null>(null); // the card whose chart is open
+  // The approved budget's execution of this year (null: none, or it could not be read: the card is simply absent).
+  // Kept with its year so another year never shows it, not even for the render before the effect runs.
+  const [budget, setBudget] = useState<{ yearId: number; exec: BudgetExecution } | null>(null);
   const roster = ctx.canReadRoster;
   const evidence = useEvidenceNeeded(ctx); // 증빙 필요: withdrawals with no paired transaction
   const deposits = useDepositReview(ctx); // 입금 확인 필요: student deposits that need a look
@@ -49,7 +56,21 @@ export default function DashboardPage({ ctx }: { ctx: OrgContextValue }) {
     };
   }, [yearId, orgId]);
 
+  useEffect(() => {
+    setBudget(null);
+    if (yearId == null) return;
+    let stale = false;
+    Promise.resolve(getBudgetExecution(yearId)).then(
+      (exec) => !stale && exec && setBudget({ yearId, exec }),
+      () => undefined,
+    );
+    return () => {
+      stale = true;
+    };
+  }, [yearId]);
+
   if (!organization || !year) return <p className="text-slate-500">선택된 학과 또는 회계연도가 없습니다.</p>;
+  const exec = budget && budget.yearId === year.id ? budget.exec : null;
 
   return (
     <div className="space-y-6">
@@ -76,6 +97,26 @@ export default function DashboardPage({ ctx }: { ctx: OrgContextValue }) {
           </div>
         )}
       </section>
+      {exec && (
+        <section aria-label="예산 집행" className="space-y-2 text-sm">
+          <p>
+            <span className="font-medium text-slate-900">예산 집행 · 확정 집행률 {percentText(exec.summary.execution_rate_pct)}</span>
+            <span className="text-slate-600">
+              {" "}(예산 {formatWon(exec.summary.planned_krw)} · 확정 {formatWon(exec.summary.confirmed_krw)} · 결재 진행 {formatWon(exec.summary.pending_krw)})
+            </span>{" "}
+            <Link to="/ledger/budget" className="underline">예산 보기</Link>
+          </p>
+          <ul className="space-y-0.5">
+            {attentionLines(exec).map(({ line, pending }) => (
+              <li key={line.id}>
+                {lineLabel(line)} {percentText(line.execution_rate_pct)}
+                <LevelBadge planned={line.planned_krw} confirmed={line.confirmed_krw} />
+                {pending && <span className="ml-2 text-xs text-red-700">결재 진행 포함 시 초과</span>}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
       <section aria-label="처리할 일" className="space-y-1 text-sm">
         {ledger && (
           <p>

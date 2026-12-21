@@ -27,6 +27,8 @@ import {
   setRefundLink,
 } from "../../lib/db/refunds";
 import { heicToJpeg, ocrReceipt } from "../../lib/api";
+import { getBudgetExecution } from "../../lib/db/budget";
+import type { BudgetExecution, ExecutionLine } from "../../types/budget";
 import type { ReceiptOut } from "../../types/receipt";
 import { makeCtx, role, year } from "../../test/orgFixtures";
 import type { Category, EventFee, EventParticipant, EventPayment, FeeData, LedgerEvent, Student, StudentPayment, Transaction } from "../../types/ledger";
@@ -36,6 +38,7 @@ import TransactionFormPage from "../TransactionFormPage";
 vi.mock("../../lib/db/ledger");
 vi.mock("../../lib/db/events");
 vi.mock("../../lib/db/refunds");
+vi.mock("../../lib/db/budget");
 vi.mock("../../lib/api", async (orig) => ({ ...(await orig<typeof import("../../lib/api")>()), ocrReceipt: vi.fn(), heicToJpeg: vi.fn() }));
 vi.mock("../../components/EvidenceView", () => ({ default: ({ path }: { path: string }) => <p>증빙 보기 {path}</p> }));
 vi.mock("../../components/Toast");
@@ -77,6 +80,7 @@ afterEach(() => {
 });
 
 beforeEach(() => {
+  vi.mocked(getBudgetExecution).mockReset().mockResolvedValue(null);
   vi.mocked(loadFeeData).mockResolvedValue({ students: [], fees: [], payments: [], entries: [], refunds: [], refundEntries: [] });
   vi.mocked(listPaymentLinks).mockResolvedValue([]);
   vi.mocked(loadEventData).mockResolvedValue({ fees: [], participants: [], payments: [], approvedIds: new Set() });
@@ -1289,5 +1293,107 @@ describe("학생 환불 (5-2)", () => {
     await screen.findByText("상세 화면");
     expect(addTransactionEvidence).toHaveBeenCalledWith(11, "other/evidence/b.jpg", "orig-hash", "통장사본");
     expect(setRefundLink).toHaveBeenCalledWith(11, expect.objectContaining({ student_id: 1, calculated_amount: 140000 }));
+  });
+});
+
+describe("예산 Soft Warning", () => {
+  const xl = (id: number, category_id: number, event_id: number | null, planned: number, confirmed: number): ExecutionLine => ({
+    id, category_id, category_name: "행사비", event_id, event_name: event_id ? "MT" : null, planned_krw: planned, rationale: "",
+    confirmed_krw: confirmed, pending_krw: 0, remaining_krw: planned - confirmed, execution_rate_pct: 0,
+  });
+  const budgetOf = (...lines: ExecutionLine[]): BudgetExecution => ({
+    budget: { id: 1, version_no: 2, title: "추경", note: "", approved_at: "" },
+    lines,
+    summary: { planned_krw: 0, confirmed_krw: 0, pending_krw: 0, remaining_krw: 0, execution_rate_pct: null, unbudgeted_confirmed_krw: 0, unbudgeted_pending_krw: 0 },
+  });
+
+  it("잔여 예산을 넘으면 경고하지만 저장·제출은 막지 않는다", async () => {
+    vi.mocked(getBudgetExecution).mockResolvedValue(budgetOf(xl(1, 2, null, 10000, 4000))); // remaining 6,000
+    const user = userEvent.setup();
+    renderPage();
+    await fill(user, "6000");
+    await waitFor(() => expect(getBudgetExecution).toHaveBeenCalledWith(2));
+    expect(screen.queryByText(/예산 초과 주의/)).toBeNull();
+    await user.clear(screen.getByLabelText("금액"));
+    await user.type(screen.getByLabelText("금액"), "6500");
+    expect(await screen.findByText(/예산 초과 주의/)).toHaveTextContent("6,000원");
+    expect(screen.getByText(/예산 초과 주의/)).toHaveTextContent("500원을 넘습니다");
+    expect(screen.getByRole("button", { name: "임시저장" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "저장 후 제출" })).toBeEnabled();
+  });
+
+  it("맞는 줄이 없으면 예산 외 집행 안내를 보이고, 승인된 예산이 없으면 아무것도 보이지 않는다", async () => {
+    vi.mocked(getBudgetExecution).mockResolvedValue(budgetOf(xl(1, 99, null, 10000, 0)));
+    const user = userEvent.setup();
+    renderPage();
+    await fill(user, "100");
+    expect(await screen.findByText(/예산 외 집행/)).toHaveTextContent("승인된 예산(v2)");
+    cleanup();
+    vi.mocked(getBudgetExecution).mockResolvedValue(null);
+    renderPage();
+    await fill(user, "100");
+    await waitFor(() => expect(getBudgetExecution).toHaveBeenCalledTimes(2));
+    expect(screen.queryByText(/예산/, { selector: "p[role=status]" })).toBeNull();
+  });
+
+  it("예산을 읽지 못해도 폼은 그대로 쓸 수 있다", async () => {
+    vi.mocked(getBudgetExecution).mockRejectedValue(new Error("x"));
+    const user = userEvent.setup();
+    renderPage();
+    await fill(user, "100");
+    expect(screen.getByRole("button", { name: "임시저장" })).toBeEnabled();
+    expect(screen.queryByText(/예산 초과|예산 외/)).toBeNull();
+  });
+
+  it("수입에는 같은 번호의 예산 줄이 있어도 경고하지 않는다", async () => {
+    vi.mocked(listCategories).mockResolvedValue([...cats, { ...cats[0], id: 3, kind: "income", name: "후원" }]);
+    vi.mocked(getBudgetExecution).mockResolvedValue(budgetOf(xl(1, 2, null, 10, 0), xl(2, 3, null, 10, 0)));
+    const user = userEvent.setup();
+    renderPage();
+    await fill(user, "100");
+    expect(await screen.findByText(/예산 초과 주의/)).toBeInTheDocument();
+    await user.selectOptions(screen.getByLabelText("종류"), "income");
+    await user.selectOptions(screen.getByLabelText("항목"), "3");
+    expect(screen.queryByText(/예산 초과 주의|예산 외 집행/)).toBeNull();
+  });
+
+  it("수정본 작성은 원본을 이미 불러왔으므로 원본을 한 번 더 읽지 않는다", async () => {
+    vi.mocked(getBudgetExecution).mockResolvedValue(budgetOf(xl(1, 2, null, 5000, 3000)));
+    renderPage(makeCtx(), "/ledger/new?replaces=7");
+    await screen.findByLabelText("금액");
+    await waitFor(() => expect(getBudgetExecution).toHaveBeenCalled());
+    expect(loadTransactionDetail).toHaveBeenCalledTimes(1);
+  });
+
+  it("작성 중인 수정본을 고칠 때는 원본을 읽어 올 때까지 경고하지 않고, 읽은 뒤 차액으로 비교한다", async () => {
+    const draftRevision = { ...approved, id: 12, status: "draft" as const, replaces_id: 7, amount: 5500, author_id: "me" };
+    let release!: () => void;
+    vi.mocked(loadTransactionDetail).mockImplementation((id) =>
+      id === 12
+        ? Promise.resolve({ tx: draftRevision, actions: ["edit"], signoffs: [], history: [], revisions: [], names: new Map(), isAuthor: true } as never)
+        : new Promise((res) => (release = () => res({ tx: approved, actions: [], signoffs: [], history: [], revisions: [], names: new Map(), isAuthor: false } as never))),
+    );
+    vi.mocked(getBudgetExecution).mockResolvedValue(budgetOf(xl(1, 2, null, 5000, 3000))); // remaining 2,000, original 3,000
+    renderPage(makeCtx(), "/ledger/12/edit");
+    expect(await screen.findByLabelText("금액")).toHaveValue("5500");
+    await waitFor(() => expect(getBudgetExecution).toHaveBeenCalled());
+    expect(screen.queryByText(/예산 초과 주의/)).toBeNull(); // waiting: 5,500 alone would warn wrongly
+    release();
+    expect(await screen.findByText(/예산 초과 주의/)).toHaveTextContent("500원을 넘습니다"); // 5,500 - 3,000 = 2,500 vs 2,000
+  });
+
+  it("같은 줄의 수정본은 원본 금액을 빼고 비교한다(원본 3,000원, 잔여 2,000원)", async () => {
+    vi.mocked(getBudgetExecution).mockResolvedValue(budgetOf(xl(1, 2, null, 5000, 3000)));
+    const user = userEvent.setup();
+    renderPage(makeCtx(), "/ledger/new?replaces=7");
+    await screen.findByLabelText("금액");
+    await user.clear(screen.getByLabelText("금액"));
+    await user.type(screen.getByLabelText("금액"), "5000"); // +2,000 over the original: fits
+    await waitFor(() => expect(getBudgetExecution).toHaveBeenCalled());
+    expect(screen.queryByText(/예산 초과 주의/)).toBeNull();
+    await user.clear(screen.getByLabelText("금액"));
+    await user.type(screen.getByLabelText("금액"), "5500");
+    expect(await screen.findByText(/예산 초과 주의/)).toHaveTextContent("이 수정으로 늘어나는 금액");
+    expect(screen.getByText(/예산 초과 주의/)).toHaveTextContent("500원을 넘습니다");
   });
 });

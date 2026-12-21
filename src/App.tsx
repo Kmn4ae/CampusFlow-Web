@@ -14,6 +14,7 @@ import InboxPage from "./pages/InboxPage";
 import StudentsPage from "./pages/StudentsPage";
 import BankPage from "./pages/BankPage";
 import FeesPage from "./pages/FeesPage";
+import BudgetPage from "./pages/BudgetPage";
 import EventsPage from "./pages/EventsPage";
 import SettlementPage from "./pages/SettlementPage";
 import ClosingWizardPage from "./pages/ClosingWizardPage";
@@ -54,6 +55,7 @@ function SignedIn({ userId, email, onSignOut }: { userId: string; email: string;
         {/* Keyed by organization: a statement read for one department must never be saved into another */}
         <Route path="ledger/bank" element={<BankPage key={ctx.organization?.id} ctx={ctx} />} />
         <Route path="ledger/fees" element={<FeesPage ctx={ctx} />} />
+        <Route path="ledger/budget" element={<BudgetPage ctx={ctx} />} />
         <Route path="ledger/events" element={<EventsPage ctx={ctx} />} />
         <Route path="ledger/settlement" element={<SettlementPage ctx={ctx} />} />
         <Route path="ledger/closing" element={<ClosingWizardPage ctx={ctx} />} />
