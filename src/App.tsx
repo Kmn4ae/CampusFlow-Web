@@ -17,6 +17,7 @@ import FeesPage from "./pages/FeesPage";
 import EventsPage from "./pages/EventsPage";
 import SettlementPage from "./pages/SettlementPage";
 import ClosingWizardPage from "./pages/ClosingWizardPage";
+import PublicSettlementPage from "./pages/PublicSettlementPage";
 
 function Spinner() {
   return (
@@ -73,7 +74,7 @@ function SignedIn({ userId, email, onSignOut }: { userId: string; email: string;
   );
 }
 
-export default function App() {
+function AuthedApp() {
   const { session, loading, notice, signIn, signInWithGoogle, signOut } = useAuth();
   if (loading) return <Spinner />;
   return (
@@ -104,6 +105,17 @@ export default function App() {
           )
         }
       />
+    </Routes>
+  );
+}
+
+/** The public settlement page is matched before anything that asks who is signed in: students open it without an account,
+ * and useAuth (session read, refresh, OAuth-error cleanup of the address) must not run for them. */
+export default function App() {
+  return (
+    <Routes>
+      <Route path="/public/settlement/:slug" element={<PublicSettlementPage />} />
+      <Route path="*" element={<AuthedApp />} />
     </Routes>
   );
 }
