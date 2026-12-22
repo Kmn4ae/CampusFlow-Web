@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useMemo, useRef, useState } from "react";
 import TableInput, { type ColumnSpec } from "./TableInput";
 import { requestChange } from "../lib/db/ledger";
 import { BASIS_LABELS, cohortLabel, parseCohortInput, previewLegacy } from "../lib/fees";
@@ -49,6 +49,7 @@ export function PreviewList({ title, items, total = items.length }: { title: str
 export function FeesTab(props: { students: Student[]; fees: CohortFee[]; writable: boolean; busy: boolean; act: Act; yearId: number | undefined }) {
   const [cohort, setCohort] = useState("");
   const [amount, setAmount] = useState("");
+  const amountRef = useRef<HTMLInputElement>(null); // 수정 and 기준 설정 fill the form below: going there shows it
   const amountResult = parseAmount(amount, "income");
   const cohortValue = parseCohortInput(cohort);
   const set = new Set(props.fees.map((f) => f.cohort));
@@ -75,6 +76,7 @@ export function FeesTab(props: { students: Student[]; fees: CohortFee[]; writabl
                     onClick={() => {
                       setCohort(String(f.cohort));
                       setAmount(String(f.amount));
+                      amountRef.current?.focus();
                     }}
                   >
                     수정
@@ -104,6 +106,7 @@ export function FeesTab(props: { students: Student[]; fees: CohortFee[]; writabl
                       onClick={() => {
                         setCohort(String(c));
                         setAmount("");
+                        amountRef.current?.focus();
                       }}
                     >
                       기준 설정
@@ -116,7 +119,8 @@ export function FeesTab(props: { students: Student[]; fees: CohortFee[]; writabl
         )}
       </Table>
       {props.writable && (
-        <Card>
+        <Card className="space-y-3">
+          <h3 className="text-base font-semibold text-ink">회비 기준 변경 요청</h3>
           <form
             aria-label="회비 기준 변경 요청"
             className="flex flex-wrap items-start gap-3"
@@ -141,7 +145,7 @@ export function FeesTab(props: { students: Student[]; fees: CohortFee[]; writabl
               <Input required={false} aria-required="true" inputMode="numeric" value={cohort} onChange={(e) => setCohort(e.target.value.trim())} />
             </FormField>
             <FormField label="회비" required className="w-40" error={amount !== "" && amountResult.error}>
-              <Input required={false} aria-required="true" inputMode="numeric" value={amount} onChange={(e) => setAmount(e.target.value)} />
+              <Input ref={amountRef} required={false} aria-required="true" inputMode="numeric" value={amount} onChange={(e) => setAmount(e.target.value)} />
             </FormField>
             {/* mt-[26px]: level with the inputs, below the field labels */}
             <Button type="submit" variant="primary" className="sm:mt-[26px]" disabled={props.busy || cohortValue == null || amountResult.value == null}>
@@ -203,6 +207,7 @@ export function LegacyTab({ students, fees, busy, act, yearId }: { students: Stu
       >
         <Input maxLength={200} value={note} onChange={(e) => setNote(e.target.value)} />
       </FormField>
+      {!preview && <p className="text-xs text-ink-muted">표를 붙여넣거나 CSV를 고르면 미리보기와 '변경 요청' 버튼이 나옵니다.</p>}
       {preview && (
         <Card as="section" aria-label="미리보기" className="space-y-3">
           <p className="font-medium tabular-nums">

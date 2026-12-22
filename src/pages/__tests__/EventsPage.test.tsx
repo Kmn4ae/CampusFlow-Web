@@ -75,8 +75,8 @@ describe("EventsPage", () => {
     renderPage();
     const table = await screen.findByRole("table", { name: "참가자 목록" });
     const row = (label: string) => within(table).getByText(label).closest("tr")!;
-    expect(row("2026000001 김가나")).toHaveTextContent("학생(학생회비 납부)10,000원15,000원완납(차액 발생)");
-    expect(row("2026000002 이다라")).toHaveTextContent("학생(학생회비 미납)15,000원5,000원부분 납부");
+    expect(row("2026000001 김가나")).toHaveTextContent("완납(차액 발생)학생(학생회비 납부)10,000원15,000원");
+    expect(row("2026000002 이다라")).toHaveTextContent("부분 납부학생(학생회비 미납)15,000원5,000원");
     expect(row("김교수")).toHaveTextContent("면제");
     expect(row("이외부")).toHaveTextContent("참가비 기준 없음");
     expect(screen.getByText(/받을 금액 25,000원 · 낸 금액 20,000원 · 미납액 10,000원 · 미납·부분 납부 1명/)).toBeInTheDocument();

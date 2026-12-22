@@ -37,7 +37,7 @@ const HINTS: Record<EventFeeKind, string> = {
   external: "",
 };
 
-const PAY_TONE: Record<EventPayState, BadgeTone> = { no_fee: "neutral", waived: "neutral", unpaid: "neutral", partial: "warning", paid: "success", diff: "success" };
+const PAY_TONE: Record<EventPayState, BadgeTone> = { no_fee: "neutral", waived: "neutral", unpaid: "warning", partial: "warning", paid: "success", diff: "success" };
 
 /** One staged participant before 등록: a roster student or a name. */
 interface Staged {
@@ -74,7 +74,7 @@ export default function EventsPage({ ctx }: { ctx: OrgContextValue }) {
     });
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 break-words break-keep">
       <PageHeader title="행사 참가비" back={{ to: "/ledger", label: "장부" }} />
       {rd.actionError && <Alert tone="danger" role="alert">{rd.actionError}</Alert>}
       {ev.error && (
@@ -176,8 +176,8 @@ function FeeStandards(props: {
                 <Td numeric>{current == null ? "기준 없음" : current === 0 ? "면제(0원)" : formatWon(current)}</Td>
                 {props.canRequest && (
                   <Td>
-                    <div className="flex items-center gap-2">
-                      <div className="w-28 shrink-0">
+                    <div className="flex flex-col items-start gap-2 sm:flex-row sm:items-center">
+                      <div className="w-24 shrink-0 sm:w-28">
                         <Input
                           aria-label={`${label} 새 금액`}
                           inputMode="numeric"
@@ -348,10 +348,10 @@ function Participants(props: {
             <thead>
               <tr>
                 <Th>참가자</Th>
+                <Th>상태</Th>
                 <Th>적용 참가비</Th>
                 <Th numeric>받을 금액</Th>
                 <Th numeric>낸 금액</Th>
-                <Th>상태</Th>
                 {props.canEdit && <Th aria-label="작업" />}
               </tr>
             </thead>
@@ -362,15 +362,15 @@ function Participants(props: {
                     {v.label}
                     <span className="ml-1 text-xs text-ink-muted">{PARTICIPANT_KIND_LABELS[v.participant.kind]}</span>
                   </Td>
+                  <Td>
+                    <Badge tone={PAY_TONE[v.state]}>{EVENT_PAY_STATE_LABELS[v.state]}</Badge>
+                  </Td>
                   <Td className="whitespace-nowrap">
                     {EVENT_FEE_KIND_LABELS[v.feeKind]}
                     {v.noCohortFee && <Badge tone="warning" className="ml-1">회비 기준 없음</Badge>}
                   </Td>
                   <Td numeric>{v.due == null ? "-" : formatWon(v.due)}</Td>
                   <Td numeric>{formatWon(v.paid)}</Td>
-                  <Td>
-                    <Badge tone={PAY_TONE[v.state]}>{EVENT_PAY_STATE_LABELS[v.state]}</Badge>
-                  </Td>
                   {props.canEdit && (
                     <Td>
                       <Button size="sm" disabled={busy} onClick={() => void remove(v.participant.id, v.label)}>빼기</Button>

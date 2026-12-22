@@ -54,7 +54,7 @@ export default function FeesPage({ ctx }: { ctx: OrgContextValue }) {
     return () => {
       stale = true;
     };
-  }, [orgId, roster, loading]);
+  }, [orgId, roster, loading, data]); // `data` too: a cached roster can arrive before `loading` is ever rendered as true
   const current = useMemo(() => (policies && ctx.year ? currentPolicy(policies, ctx.years, ctx.year) : null), [policies, ctx.years, ctx.year]);
 
   const tabKey = `${orgId}:${yearId}:${current?.id ?? 0}`;
@@ -65,7 +65,7 @@ export default function FeesPage({ ctx }: { ctx: OrgContextValue }) {
   const writable = !ctx.readOnlyReason && yearId != null;
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 break-words break-keep">
       <PageHeader title="회비 설정" back={{ to: "/ledger", label: "장부" }} />
       {data && <FeeSummaryView summary={feeSummary(data.students, fees, data.entries, data.payments)} />}
       <Tabs label="회비 설정" tabs={TABS} value={tab} onChange={setTab} idPrefix="fees-tab-" panelId="fees-panel" />
@@ -81,6 +81,7 @@ export default function FeesPage({ ctx }: { ctx: OrgContextValue }) {
           </Alert>
         )}
         {!error && !data && <p className="text-sm text-ink-muted">불러오는 중…</p>}
+        {data && !policies && !policyError && (tab === "policy" || tab === "refund") && <p className="text-sm text-ink-muted">불러오는 중…</p>}
         {policyError && <Alert tone="danger" role="alert">{policyError}</Alert>}
         {data && tab === "fees" && (
           <FeesTab students={data.students} fees={data.fees} writable={writable} busy={busy || loading || error != null} act={act} yearId={yearId} />

@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router";
 import DepositPanel from "../components/DepositPanel";
 import { notify } from "../components/Toast";
@@ -267,11 +267,11 @@ function MatchTab({ ctx, tick, onChanged }: { ctx: OrgContextValue; tick: number
           <thead>
             <tr>
               <Th numeric>일시</Th>
-              <Th>적요</Th>
+              <Th className="max-sm:hidden">적요</Th>
               <Th>보낸분/받는분</Th>
-              <Th numeric>출금</Th>
-              <Th numeric>입금</Th>
-              <Th numeric>잔액</Th>
+              <Th numeric className="max-sm:hidden">출금</Th>
+              <Th numeric className="max-sm:hidden">입금</Th>
+              <Th numeric className="max-sm:hidden">잔액</Th>
               <Th>연결된 거래</Th>
             </tr>
           </thead>
@@ -280,39 +280,50 @@ function MatchTab({ ctx, tick, onChanged }: { ctx: OrgContextValue; tick: number
               const tx = r.transaction_id == null ? null : txById.get(r.transaction_id);
               const cands = r.transaction_id == null && canWrite && open === r.id ? suggestions(r, data.txs.filter(inYear), linked) : [];
               return (
-                <tr key={r.id}>
-                  <Td numeric>{kstText(r.occurred_at)}</Td>
-                  <Td className="whitespace-nowrap">{r.type_label}</Td>
-                  <Td className="min-w-28">
-                    {r.counterparty}
-                    {r.remit_memo && <span className="block text-xs text-ink-muted">{r.remit_memo}</span>}
-                  </Td>
-                  <Td numeric className="text-expense">{r.out_amount > 0 ? formatWon(r.out_amount) : ""}</Td>
-                  <Td numeric className="text-income">{r.in_amount > 0 ? formatWon(r.in_amount) : ""}</Td>
-                  <Td numeric>{formatWon(r.balance)}</Td>
-                  <Td className="min-w-56">
-                    {r.transaction_id != null ? (
-                      <div className="flex flex-wrap items-center gap-2">
-                        <Link to={`/ledger/${r.transaction_id}`} className="focus-ring rounded text-brand underline">
-                          {tx ? `${tx.occurred_on} ${tx.summary}` : `거래 #${r.transaction_id}`}
-                        </Link>
-                        {canWrite && (
-                          <Button
-                            size="sm"
-                            disabled={busy}
-                            onClick={() => window.confirm("이 거래와의 연결을 해제할까요?") && void act(() => unlinkBankRow(r.id), "연결을 해제했습니다.")}
-                          >
-                            연결 해제
-                          </Button>
-                        )}
-                      </div>
-                    ) : canWrite ? (
-                      <div className="space-y-2">
+                <Fragment key={r.id}>
+                  <tr>
+                    <Td numeric>{kstText(r.occurred_at)}</Td>
+                    <Td className="whitespace-nowrap max-sm:hidden">{r.type_label}</Td>
+                    <Td className="min-w-28">
+                      {r.counterparty}
+                      {r.remit_memo && <span className="block text-xs text-ink-muted">{r.remit_memo}</span>}
+                      {/* Phone: the amount stands here so that 거래 찾기 fits beside it; the amount columns are hidden there */}
+                      <span className={`block tabular-nums sm:hidden ${r.out_amount > 0 ? "text-expense" : "text-income"}`}>
+                        {r.out_amount > 0 ? `−${formatWon(r.out_amount)}` : `+${formatWon(r.in_amount)}`}
+                      </span>
+                    </Td>
+                    <Td numeric className="text-expense max-sm:hidden">{r.out_amount > 0 ? formatWon(r.out_amount) : ""}</Td>
+                    <Td numeric className="text-income max-sm:hidden">{r.in_amount > 0 ? formatWon(r.in_amount) : ""}</Td>
+                    <Td numeric className="max-sm:hidden">{formatWon(r.balance)}</Td>
+                    <Td className="sm:min-w-56">
+                      {r.transaction_id != null ? (
+                        <div className="flex flex-wrap items-center gap-2">
+                          <Link to={`/ledger/${r.transaction_id}`} className="focus-ring rounded text-brand underline">
+                            {tx ? `${tx.occurred_on} ${tx.summary}` : `거래 #${r.transaction_id}`}
+                          </Link>
+                          {canWrite && (
+                            <Button
+                              size="sm"
+                              disabled={busy}
+                              onClick={() => window.confirm("이 거래와의 연결을 해제할까요?") && void act(() => unlinkBankRow(r.id), "연결을 해제했습니다.")}
+                            >
+                              연결 해제
+                            </Button>
+                          )}
+                        </div>
+                      ) : canWrite ? (
                         <Button size="sm" aria-expanded={open === r.id} onClick={() => setOpen(open === r.id ? null : r.id)}>
                           거래 찾기
                         </Button>
-                        {open === r.id &&
-                          (cands.length === 0 ? (
+                      ) : (
+                        <span className="text-ink-subtle">—</span>
+                      )}
+                    </Td>
+                  </tr>
+                  {canWrite && r.transaction_id == null && open === r.id && (
+                    <tr>
+                      <td colSpan={7} className="bg-surface-muted px-3 py-2.5">
+                        {cands.length === 0 ? (
                             <p className="text-xs text-ink-muted">
                               금액이 같고 날짜가 3일 안인 제출된 거래가 없습니다.{" "}
                               <Link to="/ledger/new" className="focus-ring rounded text-brand underline">거래 작성</Link>
@@ -333,13 +344,11 @@ function MatchTab({ ctx, tick, onChanged }: { ctx: OrgContextValue; tick: number
                                 </li>
                               ))}
                             </ul>
-                          ))}
-                      </div>
-                    ) : (
-                      <span className="text-ink-subtle">—</span>
-                    )}
-                  </Td>
-                </tr>
+                        )}
+                      </td>
+                    </tr>
+                  )}
+                </Fragment>
               );
             })}
           </tbody>
@@ -358,7 +367,7 @@ export default function BankPage({ ctx }: { ctx: OrgContextValue }) {
   const deposits = useDeposits(ctx, tick);
   if (!ctx.canReadRoster) return <p className="text-sm text-ink-muted">은행 거래내역은 현재·차기 임원만 볼 수 있습니다.</p>;
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 break-words break-keep">
       <PageHeader
         title="은행 대조"
         back={{ to: "/ledger", label: "장부" }}

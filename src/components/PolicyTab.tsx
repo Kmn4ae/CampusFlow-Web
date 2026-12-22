@@ -136,14 +136,14 @@ export default function PolicyTab(props: {
               <legend className="mb-1 font-medium text-ink-muted">개인 물품(받으면 환불에서 빼는 물품)</legend>
               {draft.items.map((it, i) => (
                 <div key={i} className="flex flex-wrap items-center gap-2">
-                  <div className="w-40">
+                  <div className="w-36 sm:w-40">
                     <Input
                       aria-label={`물품 ${i + 1} 이름`}
                       value={it.name}
                       onChange={(e) => set({ items: draft.items.map((x, j) => (j === i ? { ...x, name: e.target.value } : x)) })}
                     />
                   </div>
-                  <div className="w-28">
+                  <div className="w-24 sm:w-28">
                     <Input
                       aria-label={`물품 ${i + 1} 단가`}
                       inputMode="numeric"

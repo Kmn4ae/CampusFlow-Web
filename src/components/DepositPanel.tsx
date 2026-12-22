@@ -89,12 +89,13 @@ export default function DepositPanel({ ctx, matches, onChanged }: { ctx: OrgCont
             <thead>
               <tr>
                 <Th aria-label="선택" />
+                {/* The matched student and the reason come first: on a phone they must be in view next to the tick box */}
+                <Th>학생</Th>
+                <Th>상태</Th>
                 <Th numeric>일시</Th>
                 <Th>보낸분/받는분</Th>
                 <Th numeric>입금</Th>
-                <Th>학생</Th>
                 <Th numeric>기준 회비</Th>
-                <Th>상태</Th>
               </tr>
             </thead>
             <tbody>
@@ -116,13 +117,7 @@ export default function DepositPanel({ ctx, matches, onChanged }: { ctx: OrgCont
                         onChange={(e) => setTicked(new Map(ticked).set(m.row.id, e.target.checked))}
                       />
                     </Td>
-                    <Td numeric>{kstText(m.row.occurred_at)}</Td>
-                    <Td className="min-w-28">
-                      {m.row.counterparty}
-                      {m.row.remit_memo && <span className="block text-xs text-ink-muted">{m.row.remit_memo}</span>}
-                    </Td>
-                    <Td numeric className="text-income">{formatWon(m.row.in_amount)}</Td>
-                    <Td className="min-w-44">
+                    <Td className="min-w-36 sm:min-w-44">
                       {m.candidates.length === 1 ? (
                         `${m.candidates[0].student.name}(${m.candidates[0].student.student_no})`
                       ) : (
@@ -139,8 +134,7 @@ export default function DepositPanel({ ctx, matches, onChanged }: { ctx: OrgCont
                         </Select>
                       )}
                     </Td>
-                    <Td numeric>{picked?.due != null ? formatWon(picked.due) : "—"}</Td>
-                    <Td className="min-w-48">
+                    <Td className="min-w-40 sm:min-w-48">
                       {blocked ? (
                         <span className="text-xs text-warning">
                           이 학생의 같은 금액 거래가 이미 제출되어 있습니다(
@@ -161,6 +155,13 @@ export default function DepositPanel({ ctx, matches, onChanged }: { ctx: OrgCont
                         </>
                       )}
                     </Td>
+                    <Td numeric>{kstText(m.row.occurred_at)}</Td>
+                    <Td className="min-w-28">
+                      {m.row.counterparty}
+                      {m.row.remit_memo && <span className="block text-xs text-ink-muted">{m.row.remit_memo}</span>}
+                    </Td>
+                    <Td numeric className="text-income">{formatWon(m.row.in_amount)}</Td>
+                    <Td numeric>{picked?.due != null ? formatWon(picked.due) : "—"}</Td>
                   </tr>
                 );
               })}

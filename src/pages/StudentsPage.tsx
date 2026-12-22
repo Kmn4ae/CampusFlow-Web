@@ -1,3 +1,4 @@
+import { Check, ListFilter } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { PREVIEW_MAX, Problems, PreviewList, REQUESTED, type Act } from "../components/FeeTabs";
 import TableInput, { type ColumnSpec } from "../components/TableInput";
@@ -50,7 +51,7 @@ export default function StudentsPage({ ctx }: { ctx: OrgContextValue }) {
   const locked = busy || loading || error != null;
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 break-words break-keep">
       <PageHeader
         title="학생 명단"
         actions={
@@ -99,7 +100,7 @@ function payStatusText(f: StudentFee | undefined, s: Student): string {
   return `${PAY_STATE_LABELS[f.state]}${refunded}`;
 }
 
-const PAY_TONE: Record<PayState, BadgeTone> = { no_fee: "neutral", unpaid: "neutral", partial: "warning", paid: "success", over: "danger" };
+const PAY_TONE: Record<PayState, BadgeTone> = { no_fee: "neutral", unpaid: "warning", partial: "warning", paid: "success", over: "danger" };
 // Students who left: their rows are toned down ('상태 확인 필요' is not: it needs attention)
 const DEPARTED: StudentStatus[] = ["graduated", "withdrawn", "transferred_out"];
 // "unpaid_owing" is the 미납 of rosterAlerts (재학·휴학 only), so that card's number and its list agree
@@ -176,7 +177,10 @@ function RosterTab(props: {
                 on ? "border-brand bg-brand-soft" : "border-slate-200/80 bg-card hover:bg-surface"
               }`}
             >
-              <span className="block text-xs font-medium text-ink-muted">{label}</span>{" "}
+              <span className="flex items-center justify-between gap-2 text-xs font-medium text-ink-muted">
+                {label}
+                {on ? <Check className="h-4 w-4 text-brand" aria-hidden /> : <ListFilter className="h-4 w-4 text-ink-subtle" aria-hidden />}
+              </span>{" "}
               <span className={`mt-1 block text-lg font-semibold tabular-nums ${key === "unknown" && alerts.unknown > 0 ? "text-warning" : "text-ink"}`}>
                 {alerts[key]}명
               </span>
@@ -215,11 +219,12 @@ function RosterTab(props: {
           <tr>
             <Th>학번</Th>
             <Th>이름</Th>
-            <Th>회비 기준</Th>
-            <Th>입학 구분</Th>
+            {/* Both are in the 수정 row too: hidden on a phone so that 학적 and 납부 are in view */}
+            <Th className="max-sm:hidden">회비 기준</Th>
+            <Th className="max-sm:hidden">입학 구분</Th>
             <Th>학적</Th>
-            <Th numeric>낸 금액 / 회비</Th>
             <Th>납부</Th>
+            <Th numeric>낸 금액 / 회비</Th>
             {props.writable && <Th aria-label="작업" />}
           </tr>
         </thead>
@@ -234,15 +239,15 @@ function RosterTab(props: {
               <tr key={s.id} className={DEPARTED.includes(s.status) ? "text-ink-muted" : ""}>
                 <Td className="tabular-nums">{s.student_no}</Td>
                 <Td>{s.name}</Td>
-                <Td>{cohortLabel(s.cohort)}</Td>
-                <Td>{ENTRY_TYPE_LABELS[s.entry_type]}</Td>
+                <Td className="max-sm:hidden">{cohortLabel(s.cohort)}</Td>
+                <Td className="max-sm:hidden">{ENTRY_TYPE_LABELS[s.entry_type]}</Td>
                 <Td>
                   <Badge tone={s.status === "unknown" ? "warning" : "neutral"}>{STUDENT_STATUS_LABELS[s.status]}</Badge>
                 </Td>
+                <Td>{payText && <Badge tone={leaverRefunded ? "neutral" : PAY_TONE[f!.state]}>{payText}</Badge>}</Td>
                 <Td numeric>
                   {formatWon(f?.paid ?? 0)} / {f?.due == null ? "-" : formatWon(f.due)}
                 </Td>
-                <Td>{payText && <Badge tone={leaverRefunded ? "neutral" : PAY_TONE[f!.state]}>{payText}</Badge>}</Td>
                 {props.writable && (
                   <Td>
                     <Button size="sm" disabled={props.busy} onClick={() => setEditing(s.id)}>수정</Button>
@@ -276,12 +281,18 @@ function EditRow(props: { s: Student; busy: boolean; act: Act; yearId: number | 
       <td colSpan={8} className="bg-surface-muted px-3 py-3">
         {/* Pinned to the left edge: on a phone the table is scrolled to the 수정 button when this opens */}
         <div className="sticky left-3 flex max-w-[calc(100vw-3.5rem)] flex-wrap items-end gap-x-6 gap-y-3 whitespace-normal">
-          <span className="self-center font-medium tabular-nums">{s.student_no}</span>
+          <div className="flex w-full items-center justify-between gap-3">
+            <p className="text-xs text-ink-muted">
+              <span className="mr-2 text-sm font-medium tabular-nums text-ink">{s.student_no}</span>
+              이름·학적은 바로 저장되고, 회비 기준 연도·입학 구분은 승인되면 반영됩니다. 한 가지를 처리하면 이 칸이 닫힙니다.
+            </p>
+            <Button variant="ghost" size="sm" onClick={onClose}>닫기</Button>
+          </div>
           <div className="flex flex-wrap items-end gap-2">
-            <FormField label="이름" className="w-32">
+            <FormField label="이름" className="w-28 sm:w-32">
               <Input value={name} onChange={(e) => setName(e.target.value)} />
             </FormField>
-            <FormField label="학적" className="w-40">
+            <FormField label="학적" className="w-36 sm:w-40">
               <Select value={status} onChange={(e) => setStatus(e.target.value as StudentStatus)}>
                 {STATUSES.map((v) => <option key={v} value={v}>{STUDENT_STATUS_LABELS[v]}</option>)}
               </Select>
@@ -328,7 +339,6 @@ function EditRow(props: { s: Student; busy: boolean; act: Act; yearId: number | 
               변경 요청
             </Button>
           </div>
-          <Button variant="ghost" onClick={onClose}>닫기</Button>
         </div>
       </td>
     </tr>

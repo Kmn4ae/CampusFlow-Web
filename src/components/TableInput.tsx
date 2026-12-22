@@ -136,6 +136,7 @@ export default function TableInput({
               ))}
             </tbody>
           </Table>
+          <p className="text-xs text-ink-muted">'양식 복사'는 머리글 줄만 복사합니다.</p>
           {copyFailed && (
             <Alert tone="warning" role="alert">복사하지 못했습니다. 예시의 머리글 줄을 직접 선택해 복사해 주세요.</Alert>
           )}

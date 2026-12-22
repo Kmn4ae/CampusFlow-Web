@@ -1,5 +1,6 @@
 import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { createRoot } from "react-dom/client";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ledgerErrorMessage, loadFeeData, requestChange } from "../../lib/db/ledger";
@@ -63,6 +64,32 @@ describe("FeesPage", () => {
     expect(screen.queryByRole("button", { name: "변경 요청" })).not.toBeInTheDocument();
     openTab("과거 납부");
     expect(screen.getByText("과거 납부는 진행 중인 연도의 임원만 요청할 수 있습니다.")).toBeInTheDocument();
+  });
+
+  it("명단이 캐시에서 바로 와서 '불러오는 중'이 그려진 적이 없어도 환불 세칙을 읽는다", async () => {
+    // Outside act, as in a browser: the roster's promise resolves before React renders the `loading` it was asked with
+    const env = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean };
+    const box = document.body.appendChild(document.createElement("div"));
+    const root = createRoot(box);
+    try {
+      env.IS_REACT_ACT_ENVIRONMENT = false;
+      root.render(<MemoryRouter><FeesPage ctx={makeCtx()} /></MemoryRouter>);
+      await vi.waitFor(() => expect(within(box).getByLabelText("학생회비 요약")).toBeInTheDocument());
+      within(box).getByRole("tab", { name: "환불 세칙" }).click();
+      await vi.waitFor(() => expect(within(box).getByLabelText("현재 적용 세칙")).toBeInTheDocument());
+      expect(listFeePolicies).toHaveBeenCalledTimes(1);
+    } finally {
+      root.unmount();
+      box.remove();
+      env.IS_REACT_ACT_ENVIRONMENT = true;
+    }
+  });
+
+  it("회비 기준의 '수정'은 아래 요청 양식을 채우고 회비 칸으로 옮긴다", async () => {
+    renderPage();
+    fireEvent.click(await screen.findByRole("button", { name: "수정" }));
+    expect(screen.getByRole("textbox", { name: "회비" })).toHaveFocus();
+    expect(screen.getByRole("textbox", { name: "회비" })).toHaveValue("300000");
   });
 
   it("명단 조회가 실패하면 오류와 다시 불러오기 버튼을 보이고, 누르면 다시 읽는다", async () => {
