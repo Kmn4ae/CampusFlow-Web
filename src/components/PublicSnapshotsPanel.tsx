@@ -6,13 +6,18 @@ import type { OrgContextValue } from "../types/org";
 import type { SettlementPeriod } from "../types/settlement";
 import type { SnapshotMeta, SnapshotStatus } from "../types/publicSettlement";
 import { notify } from "./Toast";
+import Alert from "./ui/Alert";
+import Badge, { type BadgeTone } from "./ui/Badge";
+import Button, { buttonClass } from "./ui/Button";
+import Card from "./ui/Card";
+import EmptyState from "./ui/EmptyState";
+import FormField from "./ui/FormField";
+import Input from "./ui/Input";
 
-const btn = "rounded border border-slate-300 px-3 py-1.5 text-sm text-slate-900 hover:bg-slate-50 disabled:opacity-50";
-const input = "rounded border border-slate-300 px-2 py-1 text-sm";
-const BADGES: Record<SnapshotStatus, [string, string]> = {
-  active: ["공개 중", "bg-green-100 text-green-800"],
-  expired: ["만료", "bg-slate-200 text-slate-700"],
-  revoked: ["폐기", "bg-red-100 text-red-800"],
+const BADGES: Record<SnapshotStatus, [string, BadgeTone]> = {
+  active: ["공개 중", "success"],
+  expired: ["만료", "neutral"],
+  revoked: ["폐기", "danger"],
 };
 
 type Loaded = { yearId: number; list: SnapshotList } | { yearId: number; error: string };
@@ -60,7 +65,9 @@ export default function PublicSnapshotsPanel({ ctx, period, periodProblem }: { c
   const mayPublish = canPublishRole(ctx.myRoles) && year.status !== "pending";
   const title = titleInput ?? defaultTitle(year.year, period.from, period.to);
   // the period problem is already shown above the tabs
-  const formProblem = titleError(title) ?? expiryError(expiryDay);
+  const titleProblem = titleError(title);
+  const expiryProblem = expiryError(expiryDay);
+  const formProblem = titleProblem ?? expiryProblem;
   const problem = periodProblem ?? formProblem;
   const origin = window.location.origin;
 
@@ -115,56 +122,58 @@ export default function PublicSnapshotsPanel({ ctx, period, periodProblem }: { c
   }
 
   return (
-    <div className="space-y-4 text-sm">
+    <div className="space-y-6 text-sm">
       {mayPublish ? (
         <form
-          className="space-y-3 rounded border border-slate-200 p-3"
+          className="space-y-4 rounded-xl border border-slate-200/80 bg-card p-4 shadow-xs sm:p-5"
           onSubmit={(e) => {
             e.preventDefault();
             publish();
           }}
         >
-          <p className="text-slate-600">
+          <p className="text-ink-muted">
             위에서 고른 기간({period.from} ~ {period.to})의 수지결산서를 지금 장부로 복사해 학우에게 공개합니다. 수지결산서 탭과 같은 가림 규칙이며, 발행 뒤 장부가 바뀌어도 공개본은 바뀌지 않습니다. 링크를 아는 누구나 로그인 없이 볼 수 있으니 먼저 수지결산서 탭에서 내용을 확인하세요.
           </p>
-          <label className="block">
-            제목
-            <input className={`${input} ml-2 w-full max-w-lg`} value={title} onChange={(e) => setTitleInput(e.target.value)} />
-          </label>
-          <label className="block">
-            공개 기한(선택)
-            <input type="date" className={`${input} ml-2`} min={todayKst()} value={expiryDay} onChange={(e) => setExpiryDay(e.target.value)} />
-            <span className="ml-2 text-slate-600">그날 23:59(한국 시각)까지. 비우면 직접 폐기할 때까지 공개됩니다.</span>
-          </label>
-          {formProblem && <p role="alert" className="text-red-700">{formProblem}</p>}
-          <button type="submit" className={btn} disabled={busy || problem != null}>
+          <FormField label="제목" required className="max-w-lg" error={titleProblem}>
+            <Input required={false} aria-required="true" value={title} onChange={(e) => setTitleInput(e.target.value)} />
+          </FormField>
+          <FormField
+            label="공개 기한(선택)"
+            className="max-w-lg"
+            help="그날 23:59(한국 시각)까지. 비우면 직접 폐기할 때까지 공개됩니다."
+            error={titleProblem ? null : expiryProblem}
+          >
+            <Input type="date" className="sm:w-48!" min={todayKst()} value={expiryDay} onChange={(e) => setExpiryDay(e.target.value)} />
+          </FormField>
+          <Button type="submit" variant="primary" disabled={busy || problem != null}>
             {busy ? "처리 중…" : "발행"}
-          </button>
+          </Button>
         </form>
       ) : (
-        <p className="text-slate-600">
+        <p className="text-ink-muted">
           {year.status === "pending"
             ? "아직 열리지 않은 연도는 결산을 공개할 수 없습니다."
             : "결산 공개(발행·폐기)는 총무·학회장·부학회장만 할 수 있습니다. 아래 목록은 볼 수 있습니다."}
         </p>
       )}
       {created && (
-        <p className="break-all rounded bg-green-50 p-2 text-green-900">
-          발행했습니다. 학우에게 줄 주소: <span className="font-mono">{created}</span>
-        </p>
-      )}
-      {actionError && <p role="alert" className="text-red-700">{actionError}</p>}
-
-      <section className="space-y-2">
-        <h3 className="font-medium">발행한 공개 결산</h3>
-        {!mine && <p className="text-slate-600">불러오는 중…</p>}
-        {mine && "error" in mine && (
-          <p role="alert" className="text-red-700">
-            {mine.error}{" "}
-            <button type="button" className="underline" onClick={reload}>다시 시도</button>
+        <Alert tone="success">
+          <p className="break-all">
+            발행했습니다. 학우에게 줄 주소: <span className="font-mono">{created}</span>
           </p>
+        </Alert>
+      )}
+      {actionError && <Alert tone="danger" role="alert">{actionError}</Alert>}
+
+      <section className="space-y-3">
+        <h3 className="text-base font-semibold text-ink">발행한 공개 결산</h3>
+        {!mine && <p className="text-ink-muted">불러오는 중…</p>}
+        {mine && "error" in mine && (
+          <Alert tone="danger" role="alert">
+            {mine.error} <Button size="sm" className="ml-2" onClick={reload}>다시 시도</Button>
+          </Alert>
         )}
-        {mine && "list" in mine && mine.list.snapshots.length === 0 && <p className="text-slate-600">발행한 공개 결산이 없습니다.</p>}
+        {mine && "list" in mine && mine.list.snapshots.length === 0 && <EmptyState title="발행한 공개 결산이 없습니다." />}
         {mine && "list" in mine && (
           <ul className="space-y-2">
             {mine.list.snapshots.map((s) => {
@@ -173,30 +182,32 @@ export default function PublicSnapshotsPanel({ ctx, period, periodProblem }: { c
               const names = mine.list.names;
               const canRevoke = st === "active" && (canPublishRole(ctx.myRoles) || s.published_by === ctx.userId);
               return (
-                <li key={s.id} className="space-y-1 rounded border border-slate-200 p-3">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className={`rounded px-1.5 py-0.5 text-xs ${BADGES[st][1]}`}>{BADGES[st][0]}</span>
-                    <span className="font-medium">{s.title}</span>
-                  </div>
-                  <p className="text-slate-600">
-                    기간 {s.period_starts_on} ~ {s.period_ends_on} · {kstText(s.published_at)} 발행({names.get(s.published_by) ?? "알 수 없음"})
-                    {s.expires_at ? ` · ${kstText(s.expires_at)}까지` : " · 기한 없음"}
-                    {s.revoked_at ? ` · ${kstText(s.revoked_at)} 폐기(${(s.revoked_by && names.get(s.revoked_by)) || "알 수 없음"})` : ""}
-                  </p>
-                  {st === "active" && (
-                    <>
-                      <p className="break-all font-mono text-xs text-slate-700">{url}</p>
-                      <div className="flex flex-wrap gap-2">
-                        <button type="button" className={btn} onClick={() => void copy(url)}>링크 복사</button>
-                        <a className={btn} href={url} target="_blank" rel="noopener noreferrer">새 탭에서 열기</a>
-                        {canRevoke && (
-                          <button type="button" className={`${btn} text-red-700`} disabled={busy} onClick={() => revoke(s)}>
-                            폐기
-                          </button>
-                        )}
-                      </div>
-                    </>
-                  )}
+                <li key={s.id}>
+                  <Card className="space-y-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Badge tone={BADGES[st][1]}>{BADGES[st][0]}</Badge>
+                      <span className="break-all font-medium">{s.title}</span>
+                    </div>
+                    <p className="text-ink-muted">
+                      기간 {s.period_starts_on} ~ {s.period_ends_on} · {kstText(s.published_at)} 발행({names.get(s.published_by) ?? "알 수 없음"})
+                      {s.expires_at ? ` · ${kstText(s.expires_at)}까지` : " · 기한 없음"}
+                      {s.revoked_at ? ` · ${kstText(s.revoked_at)} 폐기(${(s.revoked_by && names.get(s.revoked_by)) || "알 수 없음"})` : ""}
+                    </p>
+                    {st === "active" && (
+                      <>
+                        <p className="break-all font-mono text-xs text-ink-muted">{url}</p>
+                        <div className="flex flex-wrap gap-2">
+                          <Button size="sm" onClick={() => void copy(url)}>링크 복사</Button>
+                          <a className={buttonClass("secondary", "sm")} href={url} target="_blank" rel="noopener noreferrer">새 탭에서 열기</a>
+                          {canRevoke && (
+                            <Button variant="danger" size="sm" disabled={busy} onClick={() => revoke(s)}>
+                              폐기
+                            </Button>
+                          )}
+                        </div>
+                      </>
+                    )}
+                  </Card>
                 </li>
               );
             })}

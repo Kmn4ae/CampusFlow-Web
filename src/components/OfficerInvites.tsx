@@ -8,15 +8,20 @@ import { invitableRoles, inviteManager, inviteState, inviteUrl, nextInviteYearId
 import type { CreatedInvite, OfficerInvite } from "../types/officers";
 import type { Officer, OrgContextValue, OrgRole } from "../types/org";
 import { notify } from "./Toast";
+import Alert from "./ui/Alert";
+import Badge, { type BadgeTone } from "./ui/Badge";
+import Button from "./ui/Button";
+import Card from "./ui/Card";
+import FormField from "./ui/FormField";
+import Input from "./ui/Input";
+import Select from "./ui/Select";
 
-const btn = "rounded border border-slate-300 px-3 py-1.5 text-sm text-slate-900 hover:bg-slate-50 disabled:opacity-50";
-const input = "rounded border border-slate-300 px-2 py-1 text-sm";
-const BADGES: Record<InviteState, [string, string]> = {
-  waiting: ["대기 중", "bg-green-100 text-green-800"],
-  void: ["무효", "bg-amber-100 text-amber-800"],
-  expired: ["만료", "bg-slate-200 text-slate-700"],
-  accepted: ["수락", "bg-blue-100 text-blue-800"],
-  cancelled: ["취소", "bg-red-100 text-red-800"],
+const BADGES: Record<InviteState, [string, BadgeTone]> = {
+  waiting: ["대기 중", "brand"],
+  void: ["무효", "warning"],
+  expired: ["만료", "neutral"],
+  accepted: ["수락", "success"],
+  cancelled: ["취소", "danger"],
 };
 
 const message = (e: unknown, fallback: string) => (e instanceof Error ? e.message : fallback);
@@ -201,94 +206,95 @@ function InviteSection({
 
   return (
     <section aria-label={title} className="space-y-3 text-sm">
-      <h3 className="font-medium text-slate-900">{title}</h3>
-      {note && <p className="text-slate-600">{note}</p>}
+      <h3 className="text-base font-semibold text-ink">{title}</h3>
+      {note && <p className="text-ink-muted">{note}</p>}
       {created && (
-        <div className="space-y-2 rounded bg-green-50 p-3 text-green-900">
-          <p>
-            {created.roleName} · {created.target_email} · {kstText(created.expires_at)}까지
-          </p>
-          <p>지금만 볼 수 있습니다. 복사해서 받는 사람에게 직접 전달하세요.</p>
-          <p className="break-all font-mono text-xs">{created.url}</p>
-          <button type="button" className={btn} onClick={() => void copy(created.url)}>링크 복사</button>
-        </div>
+        <Alert tone="success">
+          <div className="space-y-2">
+            <p>
+              {created.roleName} · {created.target_email} · {kstText(created.expires_at)}까지
+            </p>
+            <p>지금만 볼 수 있습니다. 복사해서 받는 사람에게 직접 전달하세요.</p>
+            <p className="break-all font-mono text-xs">{created.url}</p>
+            <Button size="sm" onClick={() => void copy(created.url)}>링크 복사</Button>
+          </div>
+        </Alert>
       )}
-      {actionError && <p role="alert" className="text-red-700">{actionError}</p>}
+      {actionError && <Alert tone="danger" role="alert">{actionError}</Alert>}
       {error && (
-        <p role="alert" className="text-red-700">
-          {error}{" "}
-          <button type="button" className="underline" onClick={reload}>다시 시도</button>
-        </p>
+        <Alert tone="danger" role="alert" action={<Button size="sm" onClick={reload}>다시 시도</Button>}>
+          {error}
+        </Alert>
       )}
       {!ready ? (
-        !error && <p className="text-slate-600">불러오는 중…</p>
+        !error && <p className="text-ink-muted">불러오는 중…</p>
       ) : (
         <>
           {blocked ? (
-            <p className="text-amber-800">{blocked}</p>
+            <p className="text-warning">{blocked}</p>
           ) : !isManager ? (
-            <p className="text-slate-600">초대는 학회장(공석이면 부학회장)만 만들 수 있습니다.</p>
+            <p className="text-ink-muted">초대는 학회장(공석이면 부학회장)만 만들 수 있습니다.</p>
           ) : options.length === 0 ? (
-            <p className="text-slate-600">초대할 수 있는 빈 역할이 없습니다.</p>
+            <p className="text-ink-muted">초대할 수 있는 빈 역할이 없습니다.</p>
           ) : (
             <form
-              className="space-y-2 rounded border border-slate-200 p-3"
+              className="space-y-3 rounded-xl border border-slate-200/80 bg-card p-4 shadow-xs"
               onSubmit={(e) => {
                 e.preventDefault();
                 submit();
               }}
             >
-              <p className="text-slate-600">
+              <p className="text-ink-muted">
                 받는 사람은 이 이메일로 만든 CampusFlow 계정이 있어야 합니다. 계정이 없으면 운영자에게 먼저 요청해 주세요. 링크는 24시간 동안 한 번만 쓸 수 있습니다.
               </p>
-              {formNote && <p className="text-slate-600">{formNote}</p>}
-              <div className="flex flex-wrap items-center gap-2">
-                <label>
-                  역할
-                  <select className={`${input} ml-2`} value={picked?.id ?? ""} onChange={(e) => setRoleId(Number(e.target.value))}>
+              {formNote && <p className="text-ink-muted">{formNote}</p>}
+              <div className="grid gap-3 sm:grid-cols-[10rem_1fr_auto] sm:items-end">
+                <FormField label="역할" required>
+                  <Select required={false} aria-required="true" value={picked?.id ?? ""} onChange={(e) => setRoleId(Number(e.target.value))}>
                     <option value="" disabled>역할 선택</option>
                     {options.map((r) => (
                       <option key={r.id} value={r.id}>{r.name}</option>
                     ))}
-                  </select>
-                </label>
-                <label>
-                  이메일
-                  <input type="email" required className={`${input} ml-2`} value={email} onChange={(e) => setEmail(e.target.value)} />
-                </label>
-                <button type="submit" className={btn} disabled={busy || !picked || !email.trim()}>
+                  </Select>
+                </FormField>
+                <FormField label="이메일" required>
+                  <Input type="email" required value={email} onChange={(e) => setEmail(e.target.value)} />
+                </FormField>
+                <Button type="submit" variant="primary" disabled={busy || !picked || !email.trim()}>
                   {busy ? "처리 중…" : "초대 링크 만들기"}
-                </button>
+                </Button>
               </div>
             </form>
           )}
           {invites.length === 0 ? (
-            <p className="text-slate-600">보낸 초대가 없습니다.</p>
+            <p className="text-ink-muted">보낸 초대가 없습니다.</p>
           ) : (
             <ul className="space-y-2">
               {invites.map((i) => {
                 const state = inviteState(i, manager);
                 const live = state === "waiting" || state === "void";
                 return (
-                  <li key={i.id} className="space-y-1 rounded border border-slate-200 p-3">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className={`rounded px-1.5 py-0.5 text-xs ${BADGES[state][1]}`}>{BADGES[state][0]}</span>
-                      <span className="font-medium">{roleName(i.role_id)}</span>
-                      <span className="break-all">{i.target_email}</span>
-                    </div>
-                    <p className="text-slate-600">
-                      {who(i.created_by)} · {kstText(i.created_at)} 보냄
-                      {live && ` · ${kstText(i.expires_at)}까지`}
-                      {state === "expired" && ` · ${kstText(i.expires_at)} 만료`}
-                      {state === "accepted" && ` · ${who(i.accepted_by)} · ${i.accepted_at ? kstText(i.accepted_at) : ""} 수락`}
-                      {state === "cancelled" && ` · ${who(i.cancelled_by)} · ${i.cancelled_at ? kstText(i.cancelled_at) : ""} 취소`}
-                    </p>
-                    {state === "void" && <p className="text-amber-800">초대를 보낸 사람의 권한이 바뀌어 쓸 수 없습니다. 취소한 뒤 다시 보내 주세요.</p>}
-                    {live && (isManager || i.created_by === userId) && (
-                      <button type="button" className={`${btn} text-red-700`} disabled={busy} onClick={() => cancel(i)}>
-                        취소
-                      </button>
-                    )}
+                  <li key={i.id}>
+                    <Card className="space-y-2">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Badge tone={BADGES[state][1]}>{BADGES[state][0]}</Badge>
+                        <span className="font-medium">{roleName(i.role_id)}</span>
+                        <span className="break-all">{i.target_email}</span>
+                      </div>
+                      <p className="text-ink-muted">
+                        {who(i.created_by)} · {kstText(i.created_at)} 보냄
+                        {live && ` · ${kstText(i.expires_at)}까지`}
+                        {state === "expired" && ` · ${kstText(i.expires_at)} 만료`}
+                        {state === "accepted" && ` · ${who(i.accepted_by)} · ${i.accepted_at ? kstText(i.accepted_at) : ""} 수락`}
+                        {state === "cancelled" && ` · ${who(i.cancelled_by)} · ${i.cancelled_at ? kstText(i.cancelled_at) : ""} 취소`}
+                      </p>
+                      {state === "void" && <p className="text-warning">초대를 보낸 사람의 권한이 바뀌어 쓸 수 없습니다. 취소한 뒤 다시 보내 주세요.</p>}
+                      {live && (isManager || i.created_by === userId) && (
+                        <Button variant="danger" size="sm" disabled={busy} onClick={() => cancel(i)}>
+                          취소
+                        </Button>
+                      )}
+                    </Card>
                   </li>
                 );
               })}

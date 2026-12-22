@@ -15,12 +15,16 @@ import type { MembershipRemoval } from "../types/officers";
 import type { FiscalYear, Officer, OrgContextValue } from "../types/org";
 import OfficerInvites from "./OfficerInvites";
 import { notify } from "./Toast";
-
-const btn = "rounded border border-slate-300 px-3 py-1.5 text-sm text-slate-900 hover:bg-slate-50 disabled:opacity-50";
-const small = "rounded border border-slate-300 px-2 py-1 text-xs text-red-700 hover:bg-slate-50 disabled:opacity-50";
+import Alert from "./ui/Alert";
+import Badge from "./ui/Badge";
+import Button from "./ui/Button";
+import Card from "./ui/Card";
+import FormField from "./ui/FormField";
+import { Table, Td, Th } from "./ui/Table";
+import Textarea from "./ui/Textarea";
 
 export default function OfficersPanel({ ctx }: { ctx: OrgContextValue }) {
-  if (!ctx.year) return <p className="text-slate-500">선택된 회계연도가 없습니다.</p>;
+  if (!ctx.year) return <p className="text-sm text-ink-muted">선택된 회계연도가 없습니다.</p>;
   // A year has a panel of its own: no list, half-written reason, error or late answer reaches the next one
   return <YearOfficers key={ctx.year.id} ctx={ctx} year={ctx.year} />;
 }
@@ -82,12 +86,11 @@ function YearOfficers({ ctx, year }: { ctx: OrgContextValue; year: FiscalYear })
   }, [year.id, roles, tick]);
 
   const loadError = error && (
-    <p role="alert" className="text-sm text-red-600">
-      임원 목록을 불러오지 못했습니다.{" "}
-      <button type="button" className="underline" onClick={reload}>다시 시도</button>
-    </p>
+    <Alert tone="danger" role="alert">
+      임원 목록을 불러오지 못했습니다. <Button size="sm" className="ml-2" onClick={reload}>다시 시도</Button>
+    </Alert>
   );
-  if (!officers) return loadError || <p className="text-slate-500">불러오는 중…</p>;
+  if (!officers) return loadError || <p className="text-sm text-ink-muted">불러오는 중…</p>;
 
   const active = officers.filter((o) => o.membership.status === "active");
   const revoked = officers.filter((o) => o.membership.status === "revoked");
@@ -150,50 +153,52 @@ function YearOfficers({ ctx, year }: { ctx: OrgContextValue; year: FiscalYear })
     <div className="space-y-6">
       {loadError}
       <section aria-label="임원" className="space-y-3">
-        <h3 className="font-medium text-slate-900">임원</h3>
-        {warnError && <p role="alert" className="text-sm text-red-600">지연 경고를 불러오지 못했습니다.</p>}
+        <h3 className="text-base font-semibold text-ink">임원</h3>
+        {warnError && <Alert tone="danger" role="alert">지연 경고를 불러오지 못했습니다.</Alert>}
         {mine && frozen && (
-          <p className="text-sm text-amber-800">마감 요청 중에는 사직하거나 해임을 요청·승인할 수 없습니다. 해임 요청 철회는 할 수 있습니다.</p>
+          <Alert tone="warning">마감 요청 중에는 사직하거나 해임을 요청·승인할 수 없습니다. 해임 요청 철회는 할 수 있습니다.</Alert>
         )}
-        {actionError && <p role="alert" className="text-sm text-red-700">{actionError}</p>}
-        <table className="w-full text-left text-sm">
-          <thead className="text-slate-500">
+        {actionError && <Alert tone="danger" role="alert">{actionError}</Alert>}
+        <Table>
+          <thead>
             <tr>
-              <th className="py-1">역할</th>
-              <th className="py-1">이름</th>
-              <th className="py-1">임명 경로</th>
-              <th className="py-1">지연 경고</th>
-              {mine && <th className="py-1">사직·해임</th>}
+              <Th>역할</Th>
+              <Th>이름</Th>
+              <Th>임명 경로</Th>
+              <Th numeric>지연 경고</Th>
+              {mine && <Th>사직·해임</Th>}
             </tr>
           </thead>
           <tbody>
             {active.map((o) => (
-              <tr key={o.membership.id} className="border-t border-slate-100">
-                <td className="py-1">{o.role.name}</td>
-                <td className="py-1">{nameOf(o)}</td>
-                <td className="py-1">{o.membership.appointed_via === "operator" ? "운영자" : "초대 수락"}</td>
-                <td className="py-1">{warnings ? (warnings.get(o.membership.id) ?? 0) : "-"}</td>
+              <tr key={o.membership.id}>
+                <Td className="whitespace-nowrap">{o.role.name}</Td>
+                <Td className="whitespace-nowrap">{nameOf(o)}</Td>
+                <Td className="whitespace-nowrap">{o.membership.appointed_via === "operator" ? "운영자" : "초대 수락"}</Td>
+                <Td numeric>{warnings ? (warnings.get(o.membership.id) ?? 0) : "-"}</Td>
                 {mine && (
-                  <td className="space-x-2 py-1">
-                    {openRemoval(rows, o.membership.id) && <span className="text-xs text-amber-800">해임 요청 진행 중</span>}
-                    {mayResign(o) && (
-                      <button type="button" className={small} aria-label={`${o.role.name} 사직`} disabled={busy} onClick={() => setFormId(o.membership.id)}>
-                        사직
-                      </button>
-                    )}
-                    {mayRequest(o) && (
-                      <button type="button" className={small} aria-label={`${nameOf(o)} ${o.role.name} 해임 요청`} disabled={busy} onClick={() => setFormId(o.membership.id)}>
-                        해임 요청
-                      </button>
-                    )}
-                  </td>
+                  <Td>
+                    <div className="flex items-center gap-2 whitespace-nowrap">
+                      {openRemoval(rows, o.membership.id) && <Badge tone="warning">해임 요청 진행 중</Badge>}
+                      {mayResign(o) && (
+                        <Button size="sm" aria-label={`${o.role.name} 사직`} disabled={busy} onClick={() => setFormId(o.membership.id)}>
+                          사직
+                        </Button>
+                      )}
+                      {mayRequest(o) && (
+                        <Button size="sm" aria-label={`${nameOf(o)} ${o.role.name} 해임 요청`} disabled={busy} onClick={() => setFormId(o.membership.id)}>
+                          해임 요청
+                        </Button>
+                      )}
+                    </div>
+                  </Td>
                 )}
               </tr>
             ))}
           </tbody>
-        </table>
+        </Table>
         {mine && changeable && officerCount(officers) < MIN_OFFICERS_FOR_REMOVAL && (
-          <p className="text-sm text-slate-600">해임은 임원이 {MIN_OFFICERS_FOR_REMOVAL}명 이상일 때만 요청할 수 있습니다.</p>
+          <p className="text-sm text-ink-muted">해임은 임원이 {MIN_OFFICERS_FOR_REMOVAL}명 이상일 때만 요청할 수 있습니다.</p>
         )}
         {target && (
           <ReasonForm
@@ -212,35 +217,36 @@ function YearOfficers({ ctx, year }: { ctx: OrgContextValue; year: FiscalYear })
         )}
       </section>
       {removals && "error" in removals && (
-        <p role="alert" className="text-sm text-red-600">
-          {removals.error}{" "}
-          <button type="button" className="underline" onClick={reload}>다시 시도</button>
-        </p>
+        <Alert tone="danger" role="alert" action={<Button size="sm" onClick={reload}>다시 시도</Button>}>
+          {removals.error}
+        </Alert>
       )}
       {open.length > 0 && (
-        <section aria-label="진행 중인 해임 요청" className="space-y-2 text-sm">
-          <h3 className="font-medium text-slate-900">진행 중인 해임 요청</h3>
+        <section aria-label="진행 중인 해임 요청" className="space-y-3 text-sm">
+          <h3 className="text-base font-semibold text-ink">진행 중인 해임 요청</h3>
           <ul className="space-y-2">
             {open.map((r) => {
               const block = approvalBlock(r, officers);
               return (
-                <li key={r.id} className="space-y-1 rounded border border-slate-200 p-3">
-                  <p className="font-medium">
-                    {who(r.target_user_id)} · {seatOf(r)}
-                  </p>
-                  <p className="whitespace-pre-wrap break-words">{r.reason}</p>
-                  <p className="text-slate-600">
-                    {who(r.requested_by)} · {kstText(r.requested_at)} 요청
-                  </p>
-                  {changeable && block && <p className="text-amber-800">{block}</p>}
-                  <div className="flex gap-2">
-                    {changeable && canApproveRemoval(r, userId, officers) && (
-                      <button type="button" className={`${btn} text-red-700`} disabled={busy} onClick={() => approve(r)}>해임 승인</button>
-                    )}
-                    {canWithdrawRemoval(r, userId, officers) && (
-                      <button type="button" className={btn} disabled={busy} onClick={() => withdraw(r)}>요청 철회</button>
-                    )}
-                  </div>
+                <li key={r.id}>
+                  <Card className="space-y-2">
+                    <p className="font-medium">
+                      {who(r.target_user_id)} · {seatOf(r)}
+                    </p>
+                    <p className="whitespace-pre-wrap break-words">{r.reason}</p>
+                    <p className="text-ink-muted">
+                      {who(r.requested_by)} · {kstText(r.requested_at)} 요청
+                    </p>
+                    {changeable && block && <p className="text-warning">{block}</p>}
+                    <div className="flex flex-wrap gap-2">
+                      {changeable && canApproveRemoval(r, userId, officers) && (
+                        <Button variant="danger" size="sm" disabled={busy} onClick={() => approve(r)}>해임 승인</Button>
+                      )}
+                      {canWithdrawRemoval(r, userId, officers) && (
+                        <Button size="sm" disabled={busy} onClick={() => withdraw(r)}>요청 철회</Button>
+                      )}
+                    </div>
+                  </Card>
                 </li>
               );
             })}
@@ -248,50 +254,50 @@ function YearOfficers({ ctx, year }: { ctx: OrgContextValue; year: FiscalYear })
         </section>
       )}
       <OfficerInvites ctx={ctx} officers={officers} removed={known && removedUsers(known.removals)} frozen={frozen} tick={tick} reload={reload} />
-      <section>
-        <h3 className="mb-2 font-medium text-slate-900">회수 이력</h3>
-        <table className="w-full text-left text-sm" aria-label="회수 이력">
-          <thead className="text-slate-500">
+      <section className="space-y-3">
+        <h3 className="text-base font-semibold text-ink">회수 이력</h3>
+        <Table aria-label="회수 이력">
+          <thead>
             <tr>
-              <th className="py-1">역할</th>
-              <th className="py-1">이름</th>
-              <th className="py-1">회수일</th>
-              <th className="py-1">사유</th>
+              <Th>역할</Th>
+              <Th>이름</Th>
+              <Th numeric>회수일</Th>
+              <Th>사유</Th>
             </tr>
           </thead>
           <tbody>
             {revoked.map((o) => (
-              <tr key={o.membership.id} className="border-t border-slate-100">
-                <td className="py-1">{o.role.name}</td>
-                <td className="py-1">{nameOf(o)}</td>
-                <td className="py-1">{o.membership.revoked_at && kstDate(o.membership.revoked_at)}</td>
-                <td className="whitespace-pre-wrap break-words py-1">{o.membership.revoked_reason}</td>
+              <tr key={o.membership.id}>
+                <Td className="whitespace-nowrap">{o.role.name}</Td>
+                <Td className="whitespace-nowrap">{nameOf(o)}</Td>
+                <Td numeric>{o.membership.revoked_at && kstDate(o.membership.revoked_at)}</Td>
+                <Td className="min-w-40 whitespace-pre-wrap break-words">{o.membership.revoked_reason}</Td>
               </tr>
             ))}
           </tbody>
-        </table>
+        </Table>
       </section>
       {ended.length > 0 && (
-        <section aria-label="해임 요청 이력" className="space-y-2 text-sm">
-          <h3 className="font-medium text-slate-900">해임 요청 이력</h3>
+        <section aria-label="해임 요청 이력" className="space-y-3 text-sm">
+          <h3 className="text-base font-semibold text-ink">해임 요청 이력</h3>
           <ul className="space-y-2">
             {ended.map((r) => {
               const approved = r.status === "approved";
               const [by, at] = approved ? [r.approved_by, r.approved_at] : [r.cancelled_by, r.cancelled_at];
               return (
-                <li key={r.id} className="space-y-1 rounded border border-slate-200 p-3">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className={`rounded px-1.5 py-0.5 text-xs ${approved ? "bg-red-100 text-red-800" : "bg-slate-200 text-slate-700"}`}>
-                      {approved ? "해임" : "취소"}
-                    </span>
-                    <span className="font-medium">
-                      {who(r.target_user_id)} · {seatOf(r)}
-                    </span>
-                  </div>
-                  <p className="whitespace-pre-wrap break-words">{r.reason}</p>
-                  <p className="text-slate-600">
-                    {who(r.requested_by)} · {kstText(r.requested_at)} 요청 · {who(by)} · {at ? kstText(at) : ""} {approved ? "승인" : "취소"}
-                  </p>
+                <li key={r.id}>
+                  <Card className="space-y-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Badge tone={approved ? "danger" : "neutral"}>{approved ? "해임" : "취소"}</Badge>
+                      <span className="font-medium">
+                        {who(r.target_user_id)} · {seatOf(r)}
+                      </span>
+                    </div>
+                    <p className="whitespace-pre-wrap break-words">{r.reason}</p>
+                    <p className="text-ink-muted">
+                      {who(r.requested_by)} · {kstText(r.requested_at)} 요청 · {who(by)} · {at ? kstText(at) : ""} {approved ? "승인" : "취소"}
+                    </p>
+                  </Card>
                 </li>
               );
             })}
@@ -317,24 +323,23 @@ function ReasonForm({
   return (
     <form
       aria-label={title}
-      className="space-y-2 rounded border border-slate-200 p-3 text-sm"
+      className="space-y-3 rounded-xl border border-slate-200/80 bg-card p-4 text-sm shadow-xs"
       onSubmit={(e) => {
         e.preventDefault();
         if (!busy && isValidReason(reason)) onSubmit(reason.trim());
       }}
     >
-      <p className="font-medium text-slate-900">{title}</p>
-      <p className="text-amber-800">{note}</p>
-      <label className="block">
-        사유
-        <textarea autoFocus rows={3} className="mt-1 w-full rounded border border-slate-300 px-2 py-1" value={reason} onChange={(e) => setReason(e.target.value)} />
-      </label>
-      <p className={length > MAX_OFFICER_REASON ? "text-red-700" : "text-slate-600"}>
+      <p className="font-semibold text-ink">{title}</p>
+      <p className="text-warning">{note}</p>
+      <FormField label="사유" required>
+        <Textarea autoFocus required={false} aria-required="true" value={reason} onChange={(e) => setReason(e.target.value)} />
+      </FormField>
+      <p className={length > MAX_OFFICER_REASON ? "text-danger" : "text-ink-muted"}>
         {length}/{MAX_OFFICER_REASON}자
       </p>
       <div className="flex gap-2">
-        <button type="submit" className={`${btn} text-red-700`} disabled={busy || !isValidReason(reason)}>{busy ? "처리 중…" : action}</button>
-        <button type="button" className={btn} disabled={busy} onClick={onClose}>닫기</button>
+        <Button type="submit" variant="danger" disabled={busy || !isValidReason(reason)}>{busy ? "처리 중…" : action}</Button>
+        <Button disabled={busy} onClick={onClose}>닫기</Button>
       </div>
     </form>
   );

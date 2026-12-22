@@ -1,7 +1,15 @@
-import { Loader2 } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { Loader2, Printer } from "lucide-react";
+import { useEffect, useMemo, useState, type ReactNode } from "react";
 import { useParams } from "react-router";
-import { TABLE, NUM, SHORT, TD, TH } from "../components/print/tableStyle";
+import Alert from "../components/ui/Alert";
+import Badge from "../components/ui/Badge";
+import BrandMark from "../components/ui/BrandMark";
+import Button from "../components/ui/Button";
+import Card from "../components/ui/Card";
+import FormField from "../components/ui/FormField";
+import Input from "../components/ui/Input";
+import Select from "../components/ui/Select";
+import { Table, Td, Th } from "../components/ui/Table";
 import { useSecretAddress } from "../hooks/useSecretAddress";
 import { getPublicSettlement } from "../lib/db/publicSettlement";
 import { kstDate } from "../lib/bank";
@@ -10,8 +18,14 @@ import { filterLedger } from "../lib/publicSettlement";
 import type { PublicCategorySum, PublicSettlement } from "../types/publicSettlement";
 
 const NOT_FOUND = "공개 결산을 찾을 수 없거나 기간이 만료·폐기되었습니다.";
-const input = "rounded border border-slate-300 px-2 py-1 text-sm";
-const HEAD = `${TH} text-center`;
+// Paper keeps the look of the printed sheets (components/print/tableStyle): the same sizes, and separate borders so that
+// Chrome does not lose a line at a page break
+const BOX = "print:overflow-visible print:rounded-none print:border-0 print:shadow-none";
+const PAPER = "print:border-separate print:border-spacing-0 print:border-l print:border-t print:border-slate-400 print:text-xs";
+const CELL = "print:border-b print:border-r print:border-slate-400 print:px-2 print:py-0.5";
+const HEAD = `${CELL} print:bg-slate-100 print:text-center print:font-semibold print:text-ink`;
+const TD = `${CELL} print:align-middle`;
+const SHORT = `${TD} whitespace-nowrap`;
 
 type Loaded = { slug: string; result: { data: PublicSettlement | null } | { error: string } };
 
@@ -57,26 +71,24 @@ export default function PublicSettlementPage() {
 
   if (!current) {
     return (
-      <main className="flex min-h-screen items-center justify-center text-slate-500">
+      <main className="flex min-h-screen items-center justify-center bg-surface text-sm text-ink-muted">
         <Loader2 className="mr-2 h-5 w-5 animate-spin" aria-hidden /> 불러오는 중…
       </main>
     );
   }
   if ("error" in current) {
     return (
-      <main className="flex min-h-screen flex-col items-center justify-center gap-3 p-4 text-sm text-slate-700">
-        <p role="alert">{current.error} 잠시 후 다시 시도해 주세요.</p>
-        <button type="button" onClick={() => setAttempt((n) => n + 1)} className="rounded-md border border-slate-300 px-3 py-1.5 hover:bg-slate-100">
-          다시 시도
-        </button>
-      </main>
+      <Notice>
+        <Alert tone="danger" role="alert">{current.error} 잠시 후 다시 시도해 주세요.</Alert>
+        <Button onClick={() => setAttempt((n) => n + 1)}>다시 시도</Button>
+      </Notice>
     );
   }
   if (!data) {
     return (
-      <main className="flex min-h-screen items-center justify-center p-4 text-sm text-slate-700">
-        <p role="alert">{NOT_FOUND}</p>
-      </main>
+      <Notice>
+        <Alert tone="warning" role="alert">{NOT_FOUND}</Alert>
+      </Notice>
     );
   }
 
@@ -90,27 +102,33 @@ export default function PublicSettlementPage() {
   ];
 
   return (
-    <main className="min-h-screen bg-slate-50 p-4 text-slate-900 print:bg-white print:p-0">
-      <article className="mx-auto w-full max-w-5xl space-y-5 rounded bg-white p-6 shadow print:max-w-none print:rounded-none print:p-0 print:shadow-none">
+    // The body keeps the app's gray: on paper it would show under a short report
+    <main className="min-h-screen bg-surface p-4 text-ink print:min-h-0 print:bg-white print:p-0 print:[body:has(&)]:bg-white">
+      <article className="mx-auto w-full max-w-5xl space-y-5 print:max-w-none">
         <header className="space-y-1">
-          <p className="text-sm text-slate-600">
+          <div className="flex items-center gap-2 pb-2 print:hidden">
+            <BrandMark />
+            <span className="font-semibold">CampusFlow</span>
+            <Badge tone="brand">학우 공개 결산</Badge>
+          </div>
+          <p className="text-sm text-ink-muted">
             {s.org_name} · {s.year}년도{s.cabinet_name ? ` · ${s.cabinet_name}` : ""}
           </p>
-          <h1 className="text-2xl font-semibold">{data.title}</h1>
-          <p className="text-sm text-slate-700">
+          <h1 className="break-words text-2xl font-semibold">{data.title}</h1>
+          <p className="text-sm tabular-nums">
             기간 {data.period_starts_on} ~ {data.period_ends_on}
           </p>
-          <p className="text-xs text-slate-500">
+          <p className="text-xs text-ink-muted">
             {kstDate(data.published_at)} 발행{data.expires_at ? ` · ${kstDate(data.expires_at)}까지 공개` : ""}. 발행 뒤 장부가 바뀌어도 이 화면은 바뀌지 않습니다.
           </p>
         </header>
 
         <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
           {cards.map(([label, n]) => (
-            <div key={label} className="rounded border border-slate-200 p-3">
-              <dt className="text-xs text-slate-600">{label}</dt>
+            <Card key={label} className="print:rounded print:p-3 print:shadow-none">
+              <dt className="text-xs text-ink-muted">{label}</dt>
               <dd className="mt-1 text-lg font-semibold tabular-nums">{formatWon(n)}</dd>
-            </div>
+            </Card>
           ))}
         </dl>
 
@@ -121,143 +139,150 @@ export default function PublicSettlementPage() {
 
         {s.events.length > 0 && (
           <section className="break-inside-avoid">
-            <h2 className="mb-1 text-sm font-semibold">행사별</h2>
-            <div className="overflow-x-auto print:overflow-visible">
-              <table className={`${TABLE} w-full`}>
-                <thead>
-                  <tr>
-                    <th className={HEAD}>행사</th>
-                    <th className={HEAD}>건수</th>
-                    <th className={HEAD}>수입</th>
-                    <th className={HEAD}>지출</th>
-                    <th className={HEAD}>차액</th>
+            <h2 className="mb-2 text-sm font-semibold">행사별</h2>
+            <Table wrapperClassName={BOX} className={PAPER}>
+              <thead>
+                <tr>
+                  <Th className={HEAD}>행사</Th>
+                  <Th numeric className={HEAD}>건수</Th>
+                  <Th numeric className={HEAD}>수입</Th>
+                  <Th numeric className={HEAD}>지출</Th>
+                  <Th numeric className={HEAD}>차액</Th>
+                </tr>
+              </thead>
+              <tbody>
+                {s.events.map((e) => (
+                  <tr key={e.name}>
+                    <Td className={SHORT}>{e.name}</Td>
+                    <Td numeric className={TD}>{e.count}</Td>
+                    <Td numeric className={`${TD} text-income print:text-ink`}>{formatWon(e.income)}</Td>
+                    <Td numeric className={`${TD} text-expense print:text-ink`}>{formatWon(e.expense)}</Td>
+                    <Td numeric className={TD}>{formatWon(e.net)}</Td>
                   </tr>
-                </thead>
-                <tbody>
-                  {s.events.map((e) => (
-                    <tr key={e.name}>
-                      <td className={SHORT}>{e.name}</td>
-                      <td className={NUM}>{e.count}</td>
-                      <td className={NUM}>{formatWon(e.income)}</td>
-                      <td className={NUM}>{formatWon(e.expense)}</td>
-                      <td className={NUM}>{formatWon(e.net)}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                ))}
+              </tbody>
+            </Table>
           </section>
         )}
 
-        <section className="space-y-2">
+        <section className="space-y-3">
           <h2 className="text-sm font-semibold">거래 내역</h2>
-          <div className="flex flex-wrap items-center gap-3 text-sm print:hidden">
-            <label>
-              항목
-              <select className={`${input} ml-2`} value={category} onChange={(e) => setCategory(e.target.value)}>
+          <div className="flex flex-wrap items-end gap-3 text-sm print:hidden">
+            <FormField label="항목" className="w-36">
+              <Select value={category} onChange={(e) => setCategory(e.target.value)}>
                 <option value="">전체</option>
                 {categories.map((c) => (
                   <option key={c} value={c}>
                     {c}
                   </option>
                 ))}
-              </select>
-            </label>
-            <label>
-              검색
-              <input type="search" className={`${input} ml-2`} placeholder="거래처·적요·행사" value={query} onChange={(e) => setQuery(e.target.value)} />
-            </label>
-            <button type="button" className="rounded border border-slate-300 px-3 py-1 hover:bg-slate-50" onClick={() => window.print()}>
+              </Select>
+            </FormField>
+            <FormField label="검색" className="w-48">
+              <Input type="search" placeholder="거래처·적요·행사" value={query} onChange={(e) => setQuery(e.target.value)} />
+            </FormField>
+            <Button onClick={() => window.print()}>
+              <Printer className="h-4 w-4" aria-hidden />
               인쇄
-            </button>
-            <span className="text-slate-600" aria-live="polite">
+            </Button>
+            <span className="pb-2.5 text-ink-muted" aria-live="polite">
               {filtered ? `${rows.length}건 / 전체 ${data.ledger.length}건` : `${data.ledger.length}건`}
             </span>
           </div>
           {filtered && (
-            <p className="hidden text-xs text-slate-700 print:block">
+            <p className="hidden text-xs print:block">
               걸러서 인쇄: 항목 {category || "전체"}{query.trim() ? ` · 검색 "${query.trim()}"` : ""} · {rows.length}건 / 전체 {data.ledger.length}건
             </p>
           )}
-          {filtered && <p className="text-xs text-slate-500 print:hidden">잔액은 기간 전체를 날짜순으로 이어 계산한 값이라, 걸러 보아도 그대로입니다.</p>}
-          <div className="overflow-x-auto print:overflow-visible">
-            <table className={`${TABLE} w-full`}>
-              <thead className="print:table-header-group">
-                <tr>
-                  <th className={HEAD}>번호</th>
-                  <th className={HEAD}>날짜</th>
-                  <th className={HEAD}>구분</th>
-                  <th className={HEAD}>항목</th>
-                  <th className={HEAD}>행사</th>
-                  <th className={HEAD}>거래처</th>
-                  <th className={HEAD}>적요</th>
-                  <th className={HEAD}>수입</th>
-                  <th className={HEAD}>지출</th>
-                  <th className={HEAD}>잔액</th>
+          {filtered && <p className="text-xs text-ink-muted print:hidden">잔액은 기간 전체를 날짜순으로 이어 계산한 값이라, 걸러 보아도 그대로입니다.</p>}
+          <Table wrapperClassName={BOX} className={PAPER}>
+            <thead className="print:table-header-group">
+              <tr>
+                <Th numeric className={HEAD}>번호</Th>
+                <Th numeric className={HEAD}>날짜</Th>
+                <Th className={HEAD}>구분</Th>
+                <Th className={HEAD}>항목</Th>
+                <Th className={HEAD}>행사</Th>
+                <Th className={HEAD}>거래처</Th>
+                <Th className={HEAD}>적요</Th>
+                <Th numeric className={HEAD}>수입</Th>
+                <Th numeric className={HEAD}>지출</Th>
+                <Th numeric className={HEAD}>잔액</Th>
+              </tr>
+            </thead>
+            <tbody>
+              {rows.map((r) => (
+                <tr key={r.no} className="break-inside-avoid">
+                  <Td numeric className={TD}>{r.no}</Td>
+                  <Td numeric className={TD}>{r.date}</Td>
+                  <Td className={SHORT}>
+                    {r.kind === "income" ? "수입" : "지출"}
+                    {r.prior_year_correction && <Badge tone="warning" className="ml-1 print:px-1 print:text-[10px]">전년도 정정</Badge>}
+                  </Td>
+                  <Td className={SHORT}>{r.category}</Td>
+                  <Td className={SHORT}>{r.event}</Td>
+                  <Td className={`${TD} min-w-24 print:min-w-0`}>{r.counterparty}</Td>
+                  <Td className={`${TD} min-w-32 print:min-w-0`}>{r.summary}</Td>
+                  <Td numeric className={`${TD} text-income print:text-ink`}>{r.income ? formatWon(r.income) : ""}</Td>
+                  <Td numeric className={`${TD} text-expense print:text-ink`}>{r.expense ? formatWon(r.expense) : ""}</Td>
+                  <Td numeric className={TD}>{formatWon(r.balance)}</Td>
                 </tr>
-              </thead>
-              <tbody>
-                {rows.map((r) => (
-                  <tr key={r.no} className="break-inside-avoid">
-                    <td className={NUM}>{r.no}</td>
-                    <td className={SHORT}>{r.date}</td>
-                    <td className={SHORT}>
-                      {r.kind === "income" ? "수입" : "지출"}
-                      {r.prior_year_correction && <span className="ml-1 rounded bg-amber-100 px-1 text-[10px] text-amber-800">전년도 정정</span>}
-                    </td>
-                    <td className={SHORT}>{r.category}</td>
-                    <td className={SHORT}>{r.event}</td>
-                    <td className={TD}>{r.counterparty}</td>
-                    <td className={TD}>{r.summary}</td>
-                    <td className={NUM}>{r.income ? formatWon(r.income) : ""}</td>
-                    <td className={NUM}>{r.expense ? formatWon(r.expense) : ""}</td>
-                    <td className={NUM}>{formatWon(r.balance)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-          {rows.length === 0 && <p className="text-sm text-slate-600">{data.ledger.length === 0 ? "이 기간에는 거래가 없습니다." : "조건에 맞는 거래가 없습니다."}</p>}
+              ))}
+            </tbody>
+          </Table>
+          {rows.length === 0 && <p className="text-sm text-ink-muted">{data.ledger.length === 0 ? "이 기간에는 거래가 없습니다." : "조건에 맞는 거래가 없습니다."}</p>}
         </section>
 
-        <p className="text-xs text-slate-500">학생회비·환불·행사 참가비는 학생 개인정보 보호를 위해 거래처를 비우고 적요를 항목 이름으로 표시합니다.</p>
+        <p className="text-xs text-ink-muted">학생회비·환불·행사 참가비는 학생 개인정보 보호를 위해 거래처를 비우고 적요를 항목 이름으로 표시합니다.</p>
       </article>
+    </main>
+  );
+}
+
+/** A link that does not work has only its message to show. */
+function Notice({ children }: { children: ReactNode }) {
+  return (
+    <main className="flex min-h-screen items-center justify-center bg-surface p-4">
+      <Card className="flex w-full max-w-sm flex-col items-center gap-3 text-center">
+        <BrandMark />
+        {children}
+      </Card>
     </main>
   );
 }
 
 function CategoryTable({ title, rows }: { title: string; rows: PublicCategorySum[] }) {
   return (
-    <section className="break-inside-avoid">
-      <h2 className="mb-1 text-sm font-semibold">{title}</h2>
+    <section className="min-w-0 break-inside-avoid">
+      <h2 className="mb-2 text-sm font-semibold">{title}</h2>
       {rows.length === 0 ? (
-        <p className="text-sm text-slate-600">없음</p>
+        <p className="text-sm text-ink-muted">없음</p>
       ) : (
-        <table className={`${TABLE} w-full`}>
+        <Table wrapperClassName={BOX} className={PAPER}>
           <thead>
             <tr>
-              <th className={HEAD}>항목</th>
-              <th className={HEAD}>건수</th>
-              <th className={HEAD}>금액</th>
+              <Th className={HEAD}>항목</Th>
+              <Th numeric className={HEAD}>건수</Th>
+              <Th numeric className={HEAD}>금액</Th>
             </tr>
           </thead>
           <tbody>
             {rows.map((r) => (
               <tr key={r.name}>
-                <td className={SHORT}>{r.name}</td>
-                <td className={NUM}>{r.count}</td>
-                <td className={NUM}>{formatWon(r.total)}</td>
+                <Td className={SHORT}>{r.name}</Td>
+                <Td numeric className={TD}>{r.count}</Td>
+                <Td numeric className={TD}>{formatWon(r.total)}</Td>
               </tr>
             ))}
-            <tr className="bg-slate-50 font-semibold">
-              <th scope="row" className={HEAD}>
+            <tr className="bg-surface-muted font-semibold print:bg-slate-50">
+              <Th scope="row" className={HEAD}>
                 합계
-              </th>
-              <td className={NUM}>{rows.reduce((n, r) => n + r.count, 0)}</td>
-              <td className={NUM}>{formatWon(rows.reduce((n, r) => n + r.total, 0))}</td>
+              </Th>
+              <Td numeric className={TD}>{rows.reduce((n, r) => n + r.count, 0)}</Td>
+              <Td numeric className={TD}>{formatWon(rows.reduce((n, r) => n + r.total, 0))}</Td>
             </tr>
           </tbody>
-        </table>
+        </Table>
       )}
     </section>
   );

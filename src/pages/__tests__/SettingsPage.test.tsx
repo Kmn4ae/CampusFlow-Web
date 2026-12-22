@@ -274,4 +274,24 @@ describe("SettingsPage", () => {
     expect(within(within(income).getByText("행사 참가비").closest("li")!).queryByRole("button", { name: "숨기기" })).not.toBeInTheDocument();
     expect(within(within(expense).getByText("환불").closest("li")!).queryByRole("button", { name: "숨기기" })).not.toBeInTheDocument();
   });
+
+  it("학과 영문 식별자는 바꿀 수 없다고 말하고, 지연 기준 일수에는 단위가 붙는다", async () => {
+    renderPage();
+    expect(screen.getByText("학과 영문 식별자")).toBeInTheDocument();
+    expect(screen.getByText("운영자가 정한 값이며 바꿀 수 없습니다")).toBeInTheDocument();
+    const form = await screen.findByRole("form", { name: "지연 기준 일수" });
+    expect(form.closest("dd")).toHaveTextContent("3일");
+    expect(within(form).getByRole("spinbutton")).toHaveValue(3);
+    expect(within(form).getByText("일")).toBeInTheDocument();
+  });
+
+  it("학생 기록과 연결된 기본 항목은 배지와 숨길 수 없는 이유를 보여준다", async () => {
+    vi.mocked(listCategories).mockResolvedValue([{ ...cat(1, "income", "학생회비"), student_fee: true }, cat(4, "income", "후원")]);
+    renderPage(makeCtx(), "항목·행사");
+    const list = await screen.findByRole("region", { name: "수입 항목" });
+    const fee = within(list).getByText("학생회비").closest("li")!;
+    expect(within(fee).getByText("기본 항목")).toBeInTheDocument();
+    expect(within(fee).getByText("납부·환불 기록과 연결되어 숨길 수 없습니다")).toBeInTheDocument();
+    expect(within(within(list).getByText("후원").closest("li")!).queryByText("기본 항목")).toBeNull();
+  });
 });

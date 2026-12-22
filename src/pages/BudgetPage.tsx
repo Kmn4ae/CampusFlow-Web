@@ -1,7 +1,18 @@
 import { useEffect, useMemo, useState } from "react";
-import { Link } from "react-router";
 import LevelBadge from "../components/LevelBadge";
 import { notify } from "../components/Toast";
+import Alert from "../components/ui/Alert";
+import Badge, { type BadgeTone } from "../components/ui/Badge";
+import Button from "../components/ui/Button";
+import Card from "../components/ui/Card";
+import EmptyState from "../components/ui/EmptyState";
+import FormField from "../components/ui/FormField";
+import Input from "../components/ui/Input";
+import PageHeader from "../components/ui/PageHeader";
+import Select from "../components/ui/Select";
+import { Table, Td, Th } from "../components/ui/Table";
+import Tabs from "../components/ui/Tabs";
+import Textarea from "../components/ui/Textarea";
 import { useFrozenYear } from "../hooks/useFrozenYear";
 import {
   LINES_MAX,
@@ -25,13 +36,6 @@ import type { Budget, BudgetExecution, BudgetLine, EditLine } from "../types/bud
 import type { Category, LedgerEvent } from "../types/ledger";
 import type { Officer, OrgContextValue } from "../types/org";
 
-const field = "mt-1 w-full rounded border border-slate-300 px-2 py-1.5 text-sm";
-const button = "rounded border border-slate-300 px-3 py-1.5 text-sm text-slate-900 hover:bg-slate-50 disabled:opacity-50";
-const primary = "rounded bg-slate-900 px-3 py-1.5 text-sm text-white disabled:opacity-50";
-const th = "border border-slate-200 bg-slate-50 px-2 py-1.5 text-left font-medium whitespace-nowrap";
-const td = "border border-slate-200 px-2 py-1.5";
-const num = `${td} text-right whitespace-nowrap`;
-
 const signed = (n: number) => `${n > 0 ? "+" : ""}${formatWon(n)}`;
 
 interface Loaded {
@@ -44,6 +48,10 @@ interface Loaded {
   draftLines: BudgetLine[]; // the lines of the draft, when there is one
 }
 
+type Tab = "exec" | "edit" | "history";
+const STATUS_TONES: Record<Budget["status"], BadgeTone> = { draft: "warning", approved: "success", superseded: "neutral" };
+const loading = <p className="text-sm text-ink-muted">불러오는 중…</p>;
+
 export default function BudgetPage({ ctx }: { ctx: OrgContextValue }) {
   const { year, organization } = ctx;
   const yearId = year?.id;
@@ -51,6 +59,8 @@ export default function BudgetPage({ ctx }: { ctx: OrgContextValue }) {
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [tick, setTick] = useState(0);
+  // Kept here, not in a section: a save reads everything again and the open tab must survive that
+  const [chosenTab, setTab] = useState<Tab>("exec");
   const frozen = useFrozenYear(ctx, tick);
 
   useEffect(() => {
@@ -79,31 +89,46 @@ export default function BudgetPage({ ctx }: { ctx: OrgContextValue }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- ctx.roles follows the organization
   }, [yearId, orgId, tick]);
 
-  if (!year || !organization) return <p className="text-slate-500">선택된 학과 또는 회계연도가 없습니다.</p>;
+  if (!year || !organization) return <p className="text-sm text-ink-muted">선택된 학과 또는 회계연도가 없습니다.</p>;
   // Kept with the year it was read for: another year never shows this one's budget, not even for a render
   const data = loaded && loaded.yearId === year.id ? loaded : null;
   const reload = () => setTick((t) => t + 1);
+  const mayEdit = ctx.myRoles.some((r) => r.can_confirm || r.can_approve || r.can_proxy_approve);
+  const tab: Tab = chosenTab === "edit" && !mayEdit ? "exec" : chosenTab; // the right can go with the organization
+  const tabs = [
+    { id: "exec" as const, label: "집행률 현황" },
+    ...(mayEdit ? [{ id: "edit" as const, label: "예산 편성" }] : []),
+    { id: "history" as const, label: "버전 이력" },
+  ];
 
   return (
     <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <h2 className="text-xl font-semibold text-slate-900">예산</h2>
-        <Link to="/ledger" className="text-sm text-slate-700 underline">← 장부</Link>
-      </div>
+      <PageHeader title="예산" back={{ to: "/ledger", label: "장부" }} />
+      <Tabs label="예산" tabs={tabs} value={tab} onChange={setTab} idPrefix="budget-tab-" panelId="budget-panel" />
       {error && (
-        <p role="alert" className="text-sm text-red-600">
-          {error}{" "}
-          <button type="button" className="underline" onClick={reload}>다시 불러오기</button>
-        </p>
+        <Alert tone="danger" role="alert" action={<Button size="sm" onClick={reload}>다시 불러오기</Button>}>
+          {error}
+        </Alert>
       )}
-      {!data && !error && <p className="text-slate-500">불러오는 중…</p>}
-      {data && (
-        <>
-          <ExecutionSection exec={data.exec} hasDraft={data.list.budgets.some((b) => b.status === "draft")} />
-          <EditorSection ctx={ctx} data={data} frozen={frozen != null} onChanged={reload} />
-          <VersionsSection data={data} />
-        </>
-      )}
+      {!data && !error && loading}
+      <div role="tabpanel" id="budget-panel" aria-labelledby={`budget-tab-${tab}`}>
+        {data && (
+          <>
+            {/* all three stay mounted: a half-written budget must survive a look at another tab */}
+            <div hidden={tab !== "exec"}>
+              <ExecutionSection exec={data.exec} hasDraft={data.list.budgets.some((b) => b.status === "draft")} />
+            </div>
+            {mayEdit && (
+              <div hidden={tab !== "edit"}>
+                <EditorSection ctx={ctx} data={data} frozen={frozen != null} onChanged={reload} />
+              </div>
+            )}
+            <div hidden={tab !== "history"}>
+              <VersionsSection data={data} />
+            </div>
+          </>
+        )}
+      </div>
     </div>
   );
 }
@@ -114,10 +139,8 @@ function ExecutionSection({ exec, hasDraft }: { exec: BudgetExecution | null; ha
   if (!exec) {
     return (
       <section aria-label="집행률 현황">
-        <h3 className="font-medium text-slate-900">집행률 현황</h3>
-        <p className="mt-1 text-sm text-slate-500">
-          승인된 예산이 없습니다.{hasDraft ? " 임시 예산이 승인되면 집행률이 계산됩니다." : ""}
-        </p>
+        <h3 className="text-base font-semibold text-ink">집행률 현황</h3>
+        <EmptyState title={`승인된 예산이 없습니다.${hasDraft ? " 임시 예산이 승인되면 집행률이 계산됩니다." : ""}`} />
       </section>
     );
   }
@@ -131,47 +154,46 @@ function ExecutionSection({ exec, hasDraft }: { exec: BudgetExecution | null; ha
   ];
   return (
     <section aria-label="집행률 현황" className="space-y-3">
-      <h3 className="font-medium text-slate-900">
-        집행률 현황 <span className="text-sm font-normal text-slate-500">v{exec.budget.version_no} {exec.budget.title}</span>
+      <h3 className="text-base font-semibold text-ink">
+        집행률 현황 <span className="text-sm font-normal text-ink-muted">v{exec.budget.version_no} {exec.budget.title}</span>
       </h3>
-      <dl className="grid grid-cols-2 gap-2 sm:grid-cols-5">
+      <dl className="grid grid-cols-2 gap-3 sm:grid-cols-5">
         {cards.map(([label, value]) => (
-          <div key={label} className="rounded border border-slate-200 p-3">
-            <dt className="text-xs text-slate-500">{label}</dt>
-            <dd className="mt-1 font-semibold text-slate-900">{value}</dd>
-          </div>
+          <Card key={label}>
+            <dt className="text-xs text-ink-muted">{label}</dt>
+            <dd className="mt-1 font-semibold tabular-nums text-ink">{value}</dd>
+          </Card>
         ))}
       </dl>
-      <div className="overflow-x-auto">
-        <table className="w-full border-collapse text-sm">
-          <thead>
-            <tr>
-              {["항목·행사", "예산", "확정 집행", "결재 진행", "잔여", "확정 집행률"].map((h) => (
-                <th key={h} className={th}>{h}</th>
-              ))}
-            </tr>
-          </thead>
-          <tbody>
-            {exec.lines.map((l) => (
-              <tr key={l.id}>
-                <td className={td} title={l.rationale || undefined}>{lineLabel(l)}</td>
-                <td className={num}>{formatWon(l.planned_krw)}</td>
-                <td className={num}>{formatWon(l.confirmed_krw)}</td>
-                <td className={num}>{formatWon(l.pending_krw)}</td>
-                <td className={num}>{formatWon(l.remaining_krw)}</td>
-                <td className={num}>
-                  {percentText(l.execution_rate_pct)}
-                  <LevelBadge planned={l.planned_krw} confirmed={l.confirmed_krw} />
-                  {overWithPending(l) && <span className="ml-2 text-xs text-red-700">결재 진행 포함 시 초과</span>}
-                </td>
-              </tr>
+      <Table>
+        <thead>
+          <tr>
+            <Th>항목·행사</Th>
+            {["예산", "확정 집행", "결재 진행", "잔여", "확정 집행률"].map((h) => (
+              <Th key={h} numeric>{h}</Th>
             ))}
-          </tbody>
-        </table>
-      </div>
-      <p className="text-sm text-slate-700">
+          </tr>
+        </thead>
+        <tbody>
+          {exec.lines.map((l) => (
+            <tr key={l.id}>
+              <Td className="min-w-32" title={l.rationale || undefined}>{lineLabel(l)}</Td>
+              <Td numeric>{formatWon(l.planned_krw)}</Td>
+              <Td numeric>{formatWon(l.confirmed_krw)}</Td>
+              <Td numeric>{formatWon(l.pending_krw)}</Td>
+              <Td numeric>{formatWon(l.remaining_krw)}</Td>
+              <Td numeric>
+                {percentText(l.execution_rate_pct)}
+                <LevelBadge planned={l.planned_krw} confirmed={l.confirmed_krw} />
+                {overWithPending(l) && <span className="ml-2 text-xs text-danger">결재 진행 포함 시 초과</span>}
+              </Td>
+            </tr>
+          ))}
+        </tbody>
+      </Table>
+      <p className="text-sm text-ink">
         예산 외 집행: 확정 {formatWon(s.unbudgeted_confirmed_krw)} · 결재 진행 {formatWon(s.unbudgeted_pending_krw)}
-        <span className="text-slate-500"> (승인된 예산에 해당 항목·행사의 줄이 없는 지출)</span>
+        <span className="text-ink-muted"> (승인된 예산에 해당 항목·행사의 줄이 없는 지출)</span>
       </p>
     </section>
   );
@@ -182,16 +204,14 @@ function ExecutionSection({ exec, hasDraft }: { exec: BudgetExecution | null; ha
 function EditorSection({ ctx, data, frozen, onChanged }: { ctx: OrgContextValue; data: Loaded; frozen: boolean; onChanged: () => void }) {
   const draft = data.list.budgets.find((b) => b.status === "draft") ?? null;
   const approved = data.list.budgets.find((b) => b.status === "approved") ?? null;
-  const mayEdit = ctx.myRoles.some((r) => r.can_confirm || r.can_approve || r.can_proxy_approve);
   const maySign = seatHolders(data.officers).approve?.membership.user_id === ctx.userId;
   const [copy, setCopy] = useState<{ title: string; lines: EditLine[] } | null>(null);
 
-  if (!mayEdit) return null;
   if (ctx.readOnlyReason || frozen) {
     return (
       <section aria-label="예산 편성">
-        <h3 className="font-medium text-slate-900">예산 편성</h3>
-        <p className="mt-1 text-sm text-slate-500">
+        <h3 className="text-base font-semibold text-ink">예산 편성</h3>
+        <p className="mt-1 text-sm text-ink-muted">
           {frozen ? "연도 마감 요청 중이라 예산을 편성하거나 승인할 수 없습니다. 철회하면 다시 편성할 수 있습니다." : "열려 있는 회계연도에서만 예산을 편성할 수 있습니다."}
         </p>
       </section>
@@ -200,13 +220,11 @@ function EditorSection({ ctx, data, frozen, onChanged }: { ctx: OrgContextValue;
   // A copy of the approved version fills the editor of a year without a draft; once the draft is saved it is the draft
   const seed = draft ? null : copy;
   return (
-    <section aria-label="예산 편성" className="space-y-3">
+    <Card as="section" aria-label="예산 편성" className="space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-2">
-        <h3 className="font-medium text-slate-900">{approved ? "추경 편성" : "본예산 편성"}</h3>
+        <h3 className="text-base font-semibold text-ink">{approved ? "추경 편성" : "본예산 편성"}</h3>
         {approved && !draft && !copy && (
-          <button
-            type="button"
-            className={button}
+          <Button
             onClick={() =>
               setCopy({
                 title: `${approved.title} 추경`.slice(0, 100),
@@ -217,11 +235,11 @@ function EditorSection({ ctx, data, frozen, onChanged }: { ctx: OrgContextValue;
             }
           >
             현재 승인본을 복사해 추경 초안 만들기
-          </button>
+          </Button>
         )}
       </div>
-      {seed && <p role="status" className="text-sm text-amber-700">승인본을 복사해 채웠습니다. 저장하기 전에는 초안이 만들어지지 않습니다.</p>}
-      {!draft && !seed && <p className="text-sm text-slate-500">임시 예산이 없습니다. 아래에서 제목과 항목을 적고 저장하면 초안이 만들어집니다.</p>}
+      {seed && <Alert tone="warning" role="status">승인본을 복사해 채웠습니다. 저장하기 전에는 초안이 만들어지지 않습니다.</Alert>}
+      {!draft && !seed && <p className="text-sm text-ink-muted">임시 예산이 없습니다. 아래에서 제목과 항목을 적고 저장하면 초안이 만들어집니다.</p>}
       <Editor
         key={`${draft?.id ?? (seed ? "copy" : "new")}:${draft?.updated_at ?? ""}`}
         ctx={ctx}
@@ -235,7 +253,7 @@ function EditorSection({ ctx, data, frozen, onChanged }: { ctx: OrgContextValue;
           onChanged();
         }}
       />
-    </section>
+    </Card>
   );
 }
 
@@ -297,84 +315,81 @@ function Editor(props: {
   const approveBlock = !draft ? null : dirty ? "저장하지 않은 변경이 있어 승인할 수 없습니다. 먼저 저장하세요." : data.draftLines.length === 0 ? "항목이 1개 이상 있어야 승인할 수 있습니다." : null;
 
   return (
-    <div className="space-y-3">
-      <label className="block text-sm">
-        제목
-        <input className={field} value={title} onChange={(e) => setTitle(e.target.value)} />
-      </label>
-      {errors.title && title !== "" && <p role="alert" className="text-sm text-red-600">{errors.title}</p>}
-      <label className="block text-sm">
-        메모
-        <textarea className={field} rows={2} value={note} onChange={(e) => setNote(e.target.value)} />
-      </label>
-      {errors.note && <p role="alert" className="text-sm text-red-600">{errors.note}</p>}
-      <div className="space-y-2">
+    <div className="space-y-4">
+      <FormField label="제목" required error={title !== "" ? errors.title : undefined}>
+        <Input required={false} aria-required="true" value={title} onChange={(e) => setTitle(e.target.value)} />
+      </FormField>
+      <FormField label="메모" error={errors.note}>
+        <Textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} />
+      </FormField>
+      <div className="space-y-3">
         {lines.map((l, i) => (
-          <div key={l.key} className="rounded border border-slate-200 p-2">
-            <div className="grid gap-2 sm:grid-cols-[1fr_1fr_9rem]">
-              <label className="block text-xs text-slate-600">
-                항목
-                <select aria-label={`항목 ${i + 1}`} className={field} value={l.category_id} onChange={(e) => patch(l.key, { category_id: e.target.value })}>
+          <div key={l.key} className="space-y-3 border-t border-slate-200 pt-3">
+            <div className="grid gap-3 sm:grid-cols-[1fr_1fr_9rem]">
+              <FormField label="항목" required>
+                <Select required={false} aria-required="true" aria-label={`항목 ${i + 1}`} value={l.category_id} onChange={(e) => patch(l.key, { category_id: e.target.value })}>
                   <option value="">선택</option>
                   {expense.filter((c) => !c.hidden || String(c.id) === l.category_id).map((c) => (
                     <option key={c.id} value={c.id}>{c.name}{c.hidden ? " (숨김)" : ""}</option>
                   ))}
-                </select>
-              </label>
-              <label className="block text-xs text-slate-600">
-                행사
-                <select aria-label={`행사 ${i + 1}`} className={field} value={l.event_id} onChange={(e) => patch(l.key, { event_id: e.target.value })}>
+                </Select>
+              </FormField>
+              <FormField label="행사">
+                <Select aria-label={`행사 ${i + 1}`} value={l.event_id} onChange={(e) => patch(l.key, { event_id: e.target.value })}>
                   <option value="">없음(항목 공통)</option>
                   {data.events.filter((ev) => !ev.hidden || String(ev.id) === l.event_id).map((ev) => (
                     <option key={ev.id} value={ev.id}>{ev.name}{ev.hidden ? " (숨김)" : ""}</option>
                   ))}
-                </select>
-              </label>
-              <label className="block text-xs text-slate-600">
-                예산 금액
-                <input aria-label={`금액 ${i + 1}`} inputMode="numeric" className={`${field} text-right`} value={l.amount} onChange={(e) => patch(l.key, { amount: e.target.value })} />
-              </label>
+                </Select>
+              </FormField>
+              <FormField label="예산 금액" required>
+                <Input required={false} aria-required="true" aria-label={`금액 ${i + 1}`} inputMode="numeric" className="text-right tabular-nums" value={l.amount} onChange={(e) => patch(l.key, { amount: e.target.value })} />
+              </FormField>
             </div>
-            <label className="mt-2 block text-xs text-slate-600">
-              산출 근거
-              <input aria-label={`근거 ${i + 1}`} className={field} value={l.rationale} onChange={(e) => patch(l.key, { rationale: e.target.value })} />
-            </label>
-            <div className="mt-1 flex items-center justify-between">
-              {errors.lines[i] ? <p role="alert" className="text-sm text-red-600">{i + 1}번 줄{catName(l.category_id) && `(${catName(l.category_id)})`}: {errors.lines[i]}</p> : <span />}
-              <button type="button" className="text-sm text-slate-600 underline" onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))}>
+            <FormField label="산출 근거">
+              <Input aria-label={`근거 ${i + 1}`} value={l.rationale} onChange={(e) => patch(l.key, { rationale: e.target.value })} />
+            </FormField>
+            <div className="flex items-center justify-between gap-2">
+              {errors.lines[i] ? <p role="alert" className="text-sm text-danger">{i + 1}번 줄{catName(l.category_id) && `(${catName(l.category_id)})`}: {errors.lines[i]}</p> : <span />}
+              <Button variant="ghost" size="sm" onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))}>
                 줄 삭제
-              </button>
+              </Button>
             </div>
           </div>
         ))}
-        {errors.general && <p role="alert" className="text-sm text-red-600">{errors.general}</p>}
-        <button type="button" className={button} disabled={lines.length >= LINES_MAX} onClick={() => setLines((ls) => [...ls, blankLine()])}>
+        {errors.general && <p role="alert" className="text-sm text-danger">{errors.general}</p>}
+        <Button disabled={lines.length >= LINES_MAX} onClick={() => setLines((ls) => [...ls, blankLine()])}>
           + 줄 추가
-        </button>
+        </Button>
       </div>
       {error && (
-        <p role="alert" className="text-sm text-red-600">
-          {error}{" "}
-          {/* the draft may have been saved by someone else: the approval token is stale until the screen reads it again */}
-          <button type="button" className="underline" disabled={busy} onClick={() => (!dirty || window.confirm("저장하지 않은 변경이 있으면 사라질 수 있습니다. 최신 내용을 다시 불러올까요?")) && props.onChanged()}>
-            최신 내용 다시 불러오기
-          </button>
-        </p>
+        <Alert
+          tone="danger"
+          role="alert"
+          action={
+            // the draft may have been saved by someone else: the approval token is stale until the screen reads it again
+            <Button size="sm" disabled={busy} onClick={() => (!dirty || window.confirm("저장하지 않은 변경이 있으면 사라질 수 있습니다. 최신 내용을 다시 불러올까요?")) && props.onChanged()}>
+              최신 내용 다시 불러오기
+            </Button>
+          }
+        >
+          {error}
+        </Alert>
       )}
       <div className="flex flex-wrap items-center gap-2">
-        <button type="button" className={primary} disabled={busy || !canSave} onClick={() => void save()}>
+        <Button variant="primary" disabled={busy || !canSave} onClick={() => void save()}>
           {draft ? "초안 저장" : "초안 만들기"}
-        </button>
-        {seed && <button type="button" className={button} disabled={busy} onClick={props.onCancelCopy}>복사 취소</button>}
+        </Button>
+        {seed && <Button disabled={busy} onClick={props.onCancelCopy}>복사 취소</Button>}
         {maySign && draft && (
-          <button type="button" className={button} disabled={busy || approveBlock != null} onClick={() => void approve()}>
+          <Button disabled={busy || approveBlock != null} onClick={() => void approve()}>
             승인
-          </button>
+          </Button>
         )}
-        {dirty && draft && <span className="text-sm text-amber-700">저장하지 않은 변경이 있습니다.</span>}
+        {dirty && draft && <span className="text-sm text-warning">저장하지 않은 변경이 있습니다.</span>}
       </div>
-      {maySign && approveBlock && <p className="text-sm text-slate-500">{approveBlock}</p>}
-      {draft && !maySign && <p className="text-sm text-slate-500">승인은 학회장(공석이면 부학회장)만 할 수 있습니다.</p>}
+      {maySign && approveBlock && <p className="text-sm text-ink-muted">{approveBlock}</p>}
+      {draft && !maySign && <p className="text-sm text-ink-muted">승인은 학회장(공석이면 부학회장)만 할 수 있습니다.</p>}
     </div>
   );
 }
@@ -411,78 +426,78 @@ function VersionsSection({ data }: { data: Loaded }) {
 
   return (
     <section aria-label="버전 이력" className="space-y-3">
-      <h3 className="font-medium text-slate-900">버전 이력</h3>
+      <h3 className="text-base font-semibold text-ink">버전 이력</h3>
       {budgets.length === 0 ? (
-        <p className="text-sm text-slate-500">아직 편성된 예산이 없습니다.</p>
+        <EmptyState title="아직 편성된 예산이 없습니다." />
       ) : (
-        <div className="overflow-x-auto">
-          <table className="w-full border-collapse text-sm">
-            <thead>
-              <tr>{["버전", "제목", "상태", "작성", "승인", "승인일"].map((h) => <th key={h} className={th}>{h}</th>)}</tr>
-            </thead>
-            <tbody>
-              {budgets.map((b) => (
-                <tr key={b.id}>
-                  <td className={`${td} whitespace-nowrap`}>v{b.version_no}</td>
-                  <td className={td}>{b.title}</td>
-                  <td className={`${td} whitespace-nowrap`}>{STATUS_LABELS[b.status]}</td>
-                  <td className={`${td} whitespace-nowrap`}>{names.get(b.created_by) ?? "-"}</td>
-                  <td className={`${td} whitespace-nowrap`}>{b.approved_by ? (names.get(b.approved_by) ?? "-") : "-"}</td>
-                  <td className={`${td} whitespace-nowrap`}>{b.approved_at ? b.approved_at.slice(0, 10) : "-"}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <Table>
+          <thead>
+            <tr>{["버전", "제목", "상태", "작성", "승인"].map((h) => <Th key={h}>{h}</Th>)}<Th numeric>승인일</Th></tr>
+          </thead>
+          <tbody>
+            {budgets.map((b) => (
+              <tr key={b.id}>
+                <Td className="whitespace-nowrap">v{b.version_no}</Td>
+                <Td className="min-w-32">{b.title}</Td>
+                <Td><Badge tone={STATUS_TONES[b.status]}>{STATUS_LABELS[b.status]}</Badge></Td>
+                <Td className="whitespace-nowrap">{names.get(b.created_by) ?? "-"}</Td>
+                <Td className="whitespace-nowrap">{b.approved_by ? (names.get(b.approved_by) ?? "-") : "-"}</Td>
+                <Td numeric>{b.approved_at ? b.approved_at.slice(0, 10) : "-"}</Td>
+              </tr>
+            ))}
+          </tbody>
+        </Table>
       )}
       {budgets.length >= 2 && (
-        <div className="space-y-2">
-          <div className="flex flex-wrap items-end gap-3 text-sm">
-            <label>
-              기준 버전
-              <select aria-label="기준 버전" className={field} value={from ?? ""} onChange={(e) => setFromId(Number(e.target.value))}>
+        <div className="space-y-3">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <FormField label="기준 버전">
+              <Select value={from ?? ""} onChange={(e) => setFromId(Number(e.target.value))}>
                 {budgets.map((b) => <option key={b.id} value={b.id}>v{b.version_no} {b.title} ({STATUS_LABELS[b.status]})</option>)}
-              </select>
-            </label>
-            <label>
-              비교 버전
-              <select aria-label="비교 버전" className={field} value={to ?? ""} onChange={(e) => setToId(Number(e.target.value))}>
+              </Select>
+            </FormField>
+            <FormField label="비교 버전">
+              <Select value={to ?? ""} onChange={(e) => setToId(Number(e.target.value))}>
                 {budgets.map((b) => <option key={b.id} value={b.id}>v{b.version_no} {b.title} ({STATUS_LABELS[b.status]})</option>)}
-              </select>
-            </label>
+              </Select>
+            </FormField>
           </div>
-          {failed && <p role="alert" className="text-sm text-red-600">버전 항목을 불러오지 못했습니다.</p>}
+          {failed && <Alert tone="danger" role="alert">버전 항목을 불러오지 못했습니다.</Alert>}
           {rows && (
-            <div className="overflow-x-auto">
-              <table className="w-full border-collapse text-sm" aria-label="버전 비교">
-                <thead>
-                  <tr>{["항목·행사", "기준", "비교", "증감", "구분"].map((h) => <th key={h} className={th}>{h}</th>)}</tr>
-                </thead>
-                <tbody>
-                  {changed.map((r) => (
-                    <tr key={`${r.category_id}:${r.event_id ?? ""}`}>
-                      <td className={td}>{lineLabel({ category_name: catName(r.category_id), event_name: evName(r.event_id) })}</td>
-                      <td className={num}>{r.before == null ? "-" : formatWon(r.before)}</td>
-                      <td className={num}>{r.after == null ? "-" : formatWon(r.after)}</td>
-                      <td className={`${num} ${r.delta > 0 ? "text-red-700" : r.delta < 0 ? "text-blue-700" : ""}`}>{signed(r.delta)}</td>
-                      <td className={`${td} whitespace-nowrap`}>{{ added: "추가", removed: "삭제", changed: "변경", same: "" }[r.change]}</td>
-                    </tr>
-                  ))}
-                  {changed.length === 0 && (
-                    <tr><td className={td} colSpan={5}>두 버전의 항목이 같습니다.</td></tr>
-                  )}
-                </tbody>
-                <tfoot>
-                  <tr>
-                    <th className={th}>합계</th>
-                    <td className={num}>{formatWon((rows ?? []).reduce((s, r) => s + (r.before ?? 0), 0))}</td>
-                    <td className={num}>{formatWon((rows ?? []).reduce((s, r) => s + (r.after ?? 0), 0))}</td>
-                    <td className={num}>{signed((rows ?? []).reduce((s, r) => s + r.delta, 0))}</td>
-                    <td className={td}>같은 항목 {(rows?.length ?? 0) - changed.length}줄</td>
+            <Table aria-label="버전 비교">
+              <thead>
+                <tr>
+                  <Th>항목·행사</Th>
+                  <Th numeric>기준</Th>
+                  <Th numeric>비교</Th>
+                  <Th numeric>증감</Th>
+                  <Th>구분</Th>
+                </tr>
+              </thead>
+              <tbody>
+                {changed.map((r) => (
+                  <tr key={`${r.category_id}:${r.event_id ?? ""}`}>
+                    <Td className="min-w-32">{lineLabel({ category_name: catName(r.category_id), event_name: evName(r.event_id) })}</Td>
+                    <Td numeric>{r.before == null ? "-" : formatWon(r.before)}</Td>
+                    <Td numeric>{r.after == null ? "-" : formatWon(r.after)}</Td>
+                    <Td numeric className="font-medium">{signed(r.delta)}</Td>
+                    <Td className="whitespace-nowrap">{{ added: "추가", removed: "삭제", changed: "변경", same: "" }[r.change]}</Td>
                   </tr>
-                </tfoot>
-              </table>
-            </div>
+                ))}
+                {changed.length === 0 && (
+                  <tr><Td colSpan={5}>두 버전의 항목이 같습니다.</Td></tr>
+                )}
+              </tbody>
+              <tfoot className="border-t border-slate-300 font-semibold">
+                <tr>
+                  <Th scope="row">합계</Th>
+                  <Td numeric>{formatWon((rows ?? []).reduce((s, r) => s + (r.before ?? 0), 0))}</Td>
+                  <Td numeric>{formatWon((rows ?? []).reduce((s, r) => s + (r.after ?? 0), 0))}</Td>
+                  <Td numeric>{signed((rows ?? []).reduce((s, r) => s + r.delta, 0))}</Td>
+                  <Td className="whitespace-nowrap">같은 항목 {(rows?.length ?? 0) - changed.length}줄</Td>
+                </tr>
+              </tfoot>
+            </Table>
           )}
         </div>
       )}
