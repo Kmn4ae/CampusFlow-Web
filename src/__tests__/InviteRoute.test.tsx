@@ -4,6 +4,7 @@ import { Link, MemoryRouter, useLocation } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import App from "../App";
 import { useOrgContext } from "../hooks/useOrgContext";
+import { previewOfficerInvite } from "../lib/db/officers";
 
 const auth = vi.hoisted(() => ({ session: null as null | { user: { id: string; email: string } } }));
 vi.mock("../hooks/useAuth", () => ({
@@ -50,6 +51,19 @@ describe("초대 주소", () => {
     expect(screen.getByText("new@x.kr")).toBeInTheDocument();
     expect(screen.queryByText("소속된 학과가 없습니다")).toBeNull();
     expect(useOrgContext).not.toHaveBeenCalled();
+  });
+
+  it("다른 탭에서 계정이 바로 바뀌면 앞 계정이 본 초대를 남기지 않고 다시 조회한다", async () => {
+    vi.mocked(previewOfficerInvite).mockResolvedValueOnce({
+      org_name: "컴퓨터공학과", year: 2026, role_name: "서기", expires_at: "2026-12-24T00:00:00Z", has_profile: true, full_name: "홍길동",
+    });
+    auth.session = me;
+    const view = render(tree());
+    expect(await screen.findByText("컴퓨터공학과")).toBeInTheDocument();
+    auth.session = { user: { id: "u2", email: "other@x.kr" } };
+    view.rerender(tree());
+    expect(await screen.findByText(/사용할 수 없는 초대입니다/)).toBeInTheDocument();
+    expect(screen.queryByText("컴퓨터공학과")).toBeNull();
   });
 
   it("주소를 떠나면 메타가 사라진다", async () => {
