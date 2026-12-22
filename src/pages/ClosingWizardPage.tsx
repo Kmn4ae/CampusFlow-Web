@@ -6,22 +6,29 @@ import { notify } from "../components/Toast";
 import { kstText } from "../lib/bank";
 import {
   CLOSING_LABELS,
+  HANDOVER_NOTE_MAX,
   NOTE_MAX,
   activeClosing,
+  canAcknowledgeHandover,
   checkRows,
   closingActors,
+  handoverNoteLength,
+  handoverProgress,
   nextYearOf,
   parseReported,
   phraseOk,
+  priorClosedYearOf,
   requestProblems,
   seatHolders,
   CONFIRM_PHRASE,
 } from "../lib/closing";
 import {
+  acknowledgeHandover,
   approveFiscalYearClose,
   cancelFiscalYearClose,
   getReadiness,
   listClosings,
+  listHandoverAcknowledgements,
   openNextFiscalYear,
   prepareNextFiscalYear,
   requestFiscalYearClose,
@@ -108,7 +115,7 @@ export default function ClosingWizardPage({ ctx }: { ctx: OrgContextValue }) {
         return r;
       } catch (e) {
         if (yearNow.current === startedIn) setActionError(e instanceof Error ? e.message : "요청을 처리하지 못했습니다.");
-        setTick((t) => t + 1); // the state may have changed under us (someone else acted): show what is true now
+        refresh(); // the state may have changed under us (someone else acted): show what is true now, not the short-lived cache
         return undefined;
       } finally {
         setBusy(false);
@@ -121,6 +128,10 @@ export default function ClosingWizardPage({ ctx }: { ctx: OrgContextValue }) {
   const data = loaded && loaded.yearId === year.id ? loaded : null;
   const closing = data ? activeClosing(data.list.closings) : null;
   const actors = data ? closingActors(ctx.userId, data.officers, closing) : null;
+  const prior = priorClosedYearOf(ctx.years, year);
+  const takeover = data && prior && (
+    <PriorHandover key={year.id} ctx={ctx} year={year} prior={prior} officers={data.officers} busy={busy} run={run} tick={tick} />
+  );
 
   return (
     <div className="space-y-4">
@@ -134,6 +145,7 @@ export default function ClosingWizardPage({ ctx }: { ctx: OrgContextValue }) {
           {year.status === "pending" && (
             <p className={card}>이 연도는 아직 열리지 않았습니다(인계 대기). 앞 연도의 마감과 개시가 끝나면 사용할 수 있습니다.</p>
           )}
+          {year.status !== "closed" && takeover}
           {year.status === "open" && !closing && (
             <OpenPanel ctx={ctx} data={data} canRequest={actors.canRequest} asOfficer={asOfficer} busy={busy} run={run} refresh={() => setTick((t) => t + 1)} />
           )}
@@ -141,8 +153,9 @@ export default function ClosingWizardPage({ ctx }: { ctx: OrgContextValue }) {
             <RequestedPanel closing={closing} names={data.list.names} actors={actors} busy={busy} run={run} />
           )}
           {year.status === "closed" && (
-            <ClosedPanel ctx={ctx} year={year} closing={closing} data={data} busy={busy} run={run} />
+            <ClosedPanel ctx={ctx} year={year} closing={closing} data={data} busy={busy} run={run} tick={tick} />
           )}
+          {year.status === "closed" && takeover}
           <History closings={data.list.closings} names={data.list.names} />
         </>
       )}
@@ -153,10 +166,10 @@ export default function ClosingWizardPage({ ctx }: { ctx: OrgContextValue }) {
 type Run = <T>(action: () => Promise<T>, done: (r: T) => string) => Promise<T | undefined>;
 
 /** The year's closing confirmation as an official A4 PDF; the server takes the confirmed closing, else the one asked for. */
-function HandoverPdf({ closing }: { closing: FiscalYearClosing }) {
+function HandoverPdf({ closing, label = "마감 확인서 PDF" }: { closing: FiscalYearClosing; label?: string }) {
   return (
     <PdfDownloadButton
-      label="마감 확인서 PDF"
+      label={label}
       scope={`${closing.org_id}:${closing.fiscal_year_id}`}
       download={() => exportSettlementPdf({ doc_type: "handover", fiscal_year_id: closing.fiscal_year_id })}
     />
@@ -186,6 +199,140 @@ function Facts({ closing, names }: { closing: FiscalYearClosing; names: Map<stri
         <div className="sm:col-span-2"><dt className="inline text-slate-500">마감 메모 </dt><dd className="inline whitespace-pre-wrap">{closing.closing_note}</dd></div>
       )}
     </dl>
+  );
+}
+
+/** One read that fails and retries on its own, apart from the rest of the page. `tick` reads it again in place; what is
+ * read never changes while mounted (the components below are keyed by it). */
+function usePart<T>(load: () => Promise<T>, tick: number) {
+  const [state, setState] = useState<{ data: T | null; error: string | null }>({ data: null, error: null });
+  const [again, setAgain] = useState(0);
+  useEffect(() => {
+    let stale = false;
+    load().then(
+      (data) => !stale && setState({ data, error: null }),
+      (e) => !stale && setState({ data: null, error: e instanceof Error ? e.message : "불러오지 못했습니다." }),
+    );
+    return () => {
+      stale = true;
+    };
+  }, [tick, again]);
+  return { ...state, retry: () => setAgain((n) => n + 1) };
+}
+
+function PartError({ message, retry }: { message: string; retry(): void }) {
+  return (
+    <div className="flex flex-wrap items-center gap-2 text-sm">
+      <p role="alert" className="text-red-700">{message}</p>
+      <button type="button" className={secondary} onClick={retry}>다시 시도</button>
+    </div>
+  );
+}
+
+/** What this year's officers take over: the closing of the year before, who confirmed it, and the confirmation itself.
+ * Nothing waits for it. Absent when the year before was closed without a closing record (nothing to confirm). */
+function PriorHandover({
+  ctx, year, prior, officers, busy, run, tick,
+}: {
+  ctx: OrgContextValue; year: FiscalYear; prior: FiscalYear; officers: Officer[]; busy: boolean; run: Run; tick: number;
+}) {
+  const { data, error, retry } = usePart(() => listClosings(prior.id), tick);
+  const closing = data ? activeClosing(data.closings) : null;
+  if (!error && closing?.status !== "closed") return null;
+  return (
+    <section className={card} aria-label="직전 연도 인수 확인">
+      <h3 className="font-medium text-slate-900">직전 연도({prior.year}년도) 인수 확인</h3>
+      {error && <PartError message={error} retry={retry} />}
+      {data && closing && (
+        <>
+          <Facts closing={closing} names={data.names} />
+          <HandoverPdf closing={closing} label={`${prior.year}년도 마감 확인서 PDF`} />
+          <HandoverStatus ctx={ctx} year={year} prior={prior} closing={closing} officers={officers} busy={busy} run={run} tick={tick} />
+        </>
+      )}
+    </section>
+  );
+}
+
+function HandoverStatus({
+  ctx, year, prior, closing, officers, busy, run, tick,
+}: {
+  ctx: OrgContextValue; year: FiscalYear; prior: FiscalYear; closing: FiscalYearClosing; officers: Officer[]; busy: boolean; run: Run; tick: number;
+}) {
+  const { data, error, retry } = usePart(() => listHandoverAcknowledgements(closing.id), tick);
+  const [note, setNote] = useState("");
+  const [done, setDone] = useState(false); // confirmed just now: no form while the list is read again, nor if that read fails
+  if (error) return <PartError message={error} retry={retry} />;
+  if (!data) return <p className="text-sm text-slate-500">인계 확인 현황을 불러오는 중…</p>;
+  const { rows, confirmed, total } = handoverProgress(officers, data.acks);
+  const length = handoverNoteLength(note);
+  return (
+    <div className="space-y-3 border-t border-slate-200 pt-3">
+      <p className="text-sm font-medium text-slate-900">{year.year}년도 임원 {confirmed}/{total}명 확인 완료</p>
+      <ul className="space-y-1.5 text-sm">
+        {rows.map((r) => (
+          <li key={r.userId}>
+            {r.fullName ?? name(data.names, r.userId)}
+            {r.roles.length > 0 && <span className="text-slate-500"> ({r.roles.join(" · ")})</span>}
+            {!r.active && <span className="text-slate-500"> · 물러난 임원</span>}
+            {" · "}
+            {r.ack ? <span className="text-green-800">확인 {kstText(r.ack.acknowledged_at)}</span> : <span className="text-amber-700">미확인</span>}
+            {r.ack?.note && <p className="whitespace-pre-wrap break-words text-slate-600">{r.ack.note}</p>}
+          </li>
+        ))}
+      </ul>
+      {!done && canAcknowledgeHandover(year.status, officers, data.acks, ctx.userId) && (
+        <form
+          className="space-y-2 border-t border-slate-200 pt-3"
+          onSubmit={async (e) => {
+            e.preventDefault();
+            const ask = `${prior.year}년도 인계를 확인할까요? 이월 잔액은 ${formatWon(closing.closing_balance_krw)}입니다. 한 번만 할 수 있고 되돌릴 수 없습니다.`;
+            if (length > HANDOVER_NOTE_MAX || !window.confirm(ask)) return;
+            const id = await run(() => acknowledgeHandover(closing.id, note.trim()), () => `${prior.year}년도 인계를 확인했습니다.`);
+            if (id !== undefined) setDone(true);
+          }}
+        >
+          <label className="block text-sm">
+            <span className="text-slate-700">인계 메모 · 선택</span>
+            <textarea
+              value={note}
+              onChange={(e) => setNote(e.target.value)}
+              rows={2}
+              className="mt-1 block w-full rounded border border-slate-300 px-2 py-1.5"
+              aria-label="인계 메모"
+            />
+            <span className={`text-xs ${length > HANDOVER_NOTE_MAX ? "text-red-700" : "text-slate-500"}`}>{length}/{HANDOVER_NOTE_MAX}자</span>
+          </label>
+          <p className="text-sm text-amber-800">
+            인계 메모는 지워지지 않고 이후 연도 임원도 읽습니다. 인계 확인은 한 번만 할 수 있으며 되돌릴 수 없습니다.
+          </p>
+          <button type="submit" className={primary} disabled={busy || length > HANDOVER_NOTE_MAX}>인계 확인</button>
+        </form>
+      )}
+    </div>
+  );
+}
+
+/** Seen from the closed year: who confirmed. Its officers cannot read the next year's seats, so no roles and no total. */
+function ConfirmedBy({ closingId, tick }: { closingId: number; tick: number }) {
+  const { data, error, retry } = usePart(() => listHandoverAcknowledgements(closingId), tick);
+  return (
+    <section className={card} aria-label="차기 임원 인수 확인">
+      <h3 className="font-medium text-slate-900">차기 임원 인수 확인{data && ` · 총 ${data.acks.length}명 확인`}</h3>
+      {error && <PartError message={error} retry={retry} />}
+      {!data && !error && <p className="text-sm text-slate-500">인계 확인 현황을 불러오는 중…</p>}
+      {data?.acks.length === 0 && <p className="text-sm text-slate-600">아직 인계를 확인한 차기 임원이 없습니다. 확인이 없어도 다음 연도를 열 수 있습니다.</p>}
+      {data && data.acks.length > 0 && (
+        <ul className="space-y-1.5 text-sm">
+          {data.acks.map((a) => (
+            <li key={a.id}>
+              {name(data.names, a.user_id)} · {kstText(a.acknowledged_at)}
+              {a.note && <p className="whitespace-pre-wrap break-words text-slate-600">{a.note}</p>}
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
   );
 }
 
@@ -345,9 +492,9 @@ function RequestedPanel({
 
 /** A closed year: the confirmation, then the next year (prepare, then open with the carryover). */
 function ClosedPanel({
-  ctx, year, closing, data, busy, run,
+  ctx, year, closing, data, busy, run, tick,
 }: {
-  ctx: OrgContextValue; year: FiscalYear; closing: FiscalYearClosing | null; data: Loaded; busy: boolean; run: Run;
+  ctx: OrgContextValue; year: FiscalYear; closing: FiscalYearClosing | null; data: Loaded; busy: boolean; run: Run; tick: number;
 }) {
   const [phrase, setPhrase] = useState("");
   const [preparedId, setPreparedId] = useState<number | null>(null);
@@ -396,6 +543,7 @@ function ClosedPanel({
         <Facts closing={closing} names={names} />
         <HandoverPdf closing={closing} />
       </section>
+      <ConfirmedBy key={closing.id} closingId={closing.id} tick={tick} />
       <section className={card} aria-label="다음 연도">
         <h3 className="font-medium text-slate-900">3단계 · 다음 연도</h3>
         {carryoverTx != null ? (

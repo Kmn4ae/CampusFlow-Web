@@ -9,9 +9,14 @@ import {
   phraseOk,
   requestProblems,
   seatHolders,
+  canAcknowledgeHandover,
+  HANDOVER_NOTE_MAX,
+  handoverNoteLength,
+  handoverProgress,
+  priorClosedYearOf,
 } from "../closing";
 import { officer, role, year } from "../../test/orgFixtures";
-import type { ClosingReadiness, FiscalYearClosing } from "../../types/closing";
+import type { ClosingReadiness, FiscalYearClosing, HandoverAck } from "../../types/closing";
 
 const treasurer = role(1, "총무", { can_confirm: true });
 const president = role(2, "학회장", { can_approve: true });
@@ -134,5 +139,71 @@ describe("parseReported · requestProblems · phraseOk", () => {
     expect(phraseOk(`  ${CONFIRM_PHRASE} `)).toBe(true);
     expect(phraseOk("확인했습니다.")).toBe(false);
     expect(phraseOk("")).toBe(false);
+  });
+});
+
+const ack = (id: number, userId: string, note = ""): HandoverAck => ({ id, user_id: userId, note, acknowledged_at: "2027-03-02T00:00:00Z" });
+
+describe("priorClosedYearOf", () => {
+  const y2027 = year(3, 2027, { status: "pending" });
+  it("같은 조직의 바로 앞 연도가 마감된 경우만", () => {
+    const closed = year(2, 2026, { status: "closed" });
+    expect(priorClosedYearOf([y2027, closed], y2027)).toBe(closed);
+    expect(priorClosedYearOf([y2027, year(2, 2026)], y2027)).toBeNull(); // still open
+    expect(priorClosedYearOf([y2027, year(1, 2025, { status: "closed" })], y2027)).toBeNull(); // a gap year between
+    expect(priorClosedYearOf([y2027, year(9, 2026, { status: "closed", org_id: 7 })], y2027)).toBeNull();
+    expect(priorClosedYearOf([year(4, 2028, { status: "closed" })], y2027)).toBeNull(); // the one after
+  });
+});
+
+describe("handoverProgress", () => {
+  it("겸직은 한 사람으로 세고 역할을 함께 보인다", () => {
+    const both = [officer(1, treasurer, "가"), officer(2, president, "가", { user_id: "u1" }), officer(3, vice, "다")];
+    const p = handoverProgress(both, [ack(1, "u1", "메모")]);
+    expect(p.rows.map((r) => [r.userId, r.fullName, r.roles, r.active, r.ack?.note])).toEqual([
+      ["u1", "가", ["총무", "학회장"], true, "메모"],
+      ["u3", "다", ["부학회장"], true, undefined],
+    ]);
+    expect([p.confirmed, p.total]).toEqual([1, 2]);
+  });
+  it("확인하고 물러난 사람은 남기되 N/M에는 세지 않고, 확인 없이 물러난 사람은 없다", () => {
+    const list = [
+      officer(1, treasurer, "가"),
+      officer(2, president, "나", { status: "revoked" }),
+      officer(3, vice, "다", { status: "revoked" }),
+    ];
+    const p = handoverProgress(list, [ack(1, "u2"), ack(2, "u9")]);
+    expect(p.rows.map((r) => [r.userId, r.roles, r.active, !!r.ack])).toEqual([
+      ["u1", ["총무"], true, false],
+      ["u2", ["학회장"], false, true],
+      ["u9", [], false, true], // no seat we can read: the record still shows
+    ]);
+    expect([p.confirmed, p.total]).toEqual([0, 1]);
+  });
+  it("한 자리만 내려놓은 사람은 남은 자리로 한 번만 나온다", () => {
+    const list = [officer(1, treasurer, "가"), officer(2, president, "가", { user_id: "u1", status: "revoked" })];
+    const p = handoverProgress(list, [ack(1, "u1")]);
+    expect(p.rows.map((r) => [r.roles, r.active])).toEqual([[["총무"], true]]);
+    expect([p.confirmed, p.total]).toEqual([1, 1]);
+  });
+});
+
+describe("canAcknowledgeHandover", () => {
+  const list = [officer(1, treasurer, "가"), officer(2, president, "나", { status: "revoked" })];
+  it("준비 중·열린 연도의 현직 임원이 아직 확인하지 않았을 때만", () => {
+    expect(canAcknowledgeHandover("pending", list, [], "u1")).toBe(true);
+    expect(canAcknowledgeHandover("open", list, [ack(1, "u2")], "u1")).toBe(true); // someone else's does not count
+    expect(canAcknowledgeHandover("closed", list, [], "u1")).toBe(false);
+    expect(canAcknowledgeHandover("open", list, [ack(1, "u1")], "u1")).toBe(false);
+    expect(canAcknowledgeHandover("open", list, [], "u2")).toBe(false); // left
+    expect(canAcknowledgeHandover("open", list, [], "u9")).toBe(false);
+  });
+});
+
+describe("handoverNoteLength", () => {
+  it("DB처럼 글자 단위로 세고(이모지 1자) 앞뒤 공백은 뺀다", () => {
+    expect(handoverNoteLength("  ")).toBe(0);
+    expect(handoverNoteLength(` ${"😀".repeat(HANDOVER_NOTE_MAX)}\n`)).toBe(300);
+    expect(handoverNoteLength("😀".repeat(301))).toBe(301);
   });
 });

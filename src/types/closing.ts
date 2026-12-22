@@ -40,3 +40,19 @@ export interface ClosingReadiness {
   blocked: boolean;
   note_required: boolean;
 }
+
+/** public.handover_acknowledgements (20261230): an officer of the next year confirmed, once, that they took over a closed
+ * year. Never changed or deleted. */
+export interface HandoverAcknowledgement {
+  id: number;
+  org_id: number;
+  closing_id: number;
+  closing_fiscal_year_id: number;
+  next_fiscal_year_id: number;
+  user_id: string;
+  note: string;
+  acknowledged_at: string;
+}
+
+/** The columns the screens read. */
+export type HandoverAck = Pick<HandoverAcknowledgement, "id" | "user_id" | "note" | "acknowledged_at">;
