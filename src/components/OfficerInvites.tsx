@@ -105,7 +105,8 @@ export default function OfficerInvites({
           title={`다음 연도(${year.year + 1}년도) 임원 초대`}
           invites={nextInvites}
           // shortcut: whoever was removed from the next year still counts here (its removals cannot be read from this year). The
-          // database refuses them and lets the 부학회장 invite, who gets no form. Upgrade: an RPC that names a year's manager.
+          // database refuses them and lets this year's 부학회장 invite, who gets no form and whose good links read 무효.
+          // Upgrade: an RPC that names a year's manager.
           manager={seatHolders(officers).approve?.membership.user_id ?? null}
           error={listError}
           blocked={null}

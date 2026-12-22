@@ -63,10 +63,10 @@ function YearOfficers({ ctx, year }: { ctx: OrgContextValue; year: FiscalYear })
     let stale = false;
     void Promise.allSettled([listYearOfficers(year.id, roles), listMembershipRemovals(year.id)]).then(([o, r]) => {
       if (stale) return;
-      setRemovals(r.status === "fulfilled" ? r.value : { error: "해임 요청을 불러오지 못했습니다." });
       setError(o.status === "rejected");
       if (o.status === "rejected") return;
       setOfficers(o.value);
+      setRemovals(r.status === "fulfilled" ? r.value : { error: "해임 요청을 불러오지 못했습니다." });
       loadWarningCounts(o.value.filter((x) => x.membership.status === "active").map((x) => x.membership.id)).then(
         (counts) => {
           if (stale) return;

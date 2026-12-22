@@ -395,4 +395,20 @@ describe("사직과 해임", () => {
     expect(screen.getByText("이학회")).toBeInTheDocument();
     expect(screen.getByLabelText("사유")).toHaveValue("휴학");
   });
+
+  it("임원 목록만 다시 읽지 못하면 해임 요청도 옛 것을 둔다: 옛 임원과 새 요청을 섞지 않는다", async () => {
+    setRemovals(removal());
+    await mount(ctxAs("u3"));
+    await screen.findByRole("button", { name: "해임 승인" });
+    vi.mocked(listYearOfficers).mockRejectedValue(new Error("x"));
+    setRemovals(removal({ status: "approved", approved_by: "u3", approved_at: "2026-12-23T04:00:00Z" }));
+    await userEvent.click(button("해임 승인")!);
+    const alert = await screen.findByText(/임원 목록을 불러오지 못했습니다/);
+    expect(screen.queryByRole("region", { name: "해임 요청 이력" })).toBeNull();
+    expect(screen.getByText("해임 요청 진행 중")).toBeInTheDocument();
+    setOfficers(people[0], people[1], people[3], gone(people[2]));
+    await userEvent.click(within(alert).getByRole("button", { name: "다시 시도" }));
+    expect(await screen.findByRole("region", { name: "해임 요청 이력" })).toBeInTheDocument();
+    expect(screen.queryByText("해임 요청 진행 중")).toBeNull();
+  });
 });
