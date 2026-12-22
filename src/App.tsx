@@ -68,8 +68,6 @@ function SignedIn({ userId, email, onSignOut }: { userId: string; email: string;
         <Route path="bank" element={<Navigate to="/ledger/bank" replace />} />
         <Route path="officers" element={<Navigate to="/settings#officers" replace />} />
         <Route path="settings" element={<SettingsPage ctx={ctx} />} />
-        {/* Layout keeps the receipts screen mounted so its upload queue survives navigation */}
-        <Route path="receipts" element={null} />
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
@@ -95,7 +93,7 @@ function AuthedApp() {
         path="*"
         element={
           session ? (
-            // Keyed by user: another account signing in must not inherit org/year selection or the upload queue
+            // Keyed by user: another account signing in must not inherit the org/year selection
             <SignedIn
               key={session.user.id}
               userId={session.user.id}
