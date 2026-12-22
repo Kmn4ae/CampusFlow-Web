@@ -343,6 +343,14 @@ describe("다음 연도 초대", () => {
     expect(screen.queryByRole("region", { name: NEXT })).toBeNull();
   });
 
+  it("사이 연도가 비어 있는 옛 연도에서는 다음 연도 구역이 없다(그 초대는 더 뒤 연도의 것이다)", async () => {
+    setInvites(invite(1, { fiscal_year_id: 7 }));
+    const old = year(1, 2024, { status: "closed" });
+    mount(ctxAs("u2", { year: old, years: [year(2, 2026), old] }));
+    await act(async () => {});
+    expect(screen.queryByRole("region")).toBeNull();
+  });
+
   it("읽을 수 있는 인계 대기 연도가 있으면 그 번호를 쓴다", async () => {
     mount(ctxAs("u2", { years: [year(9, 2027, { status: "pending" }), year(2, 2026)] }));
     await make(NEXT, "총무");

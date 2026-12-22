@@ -35,8 +35,8 @@ export function invitableRoles(roles: OrgRole[], heldRoleIds: Set<number>, invit
   return roles.filter((r) => !heldRoleIds.has(r.id) && !out.has(r.id));
 }
 
-/** The id of the year after the selected one, or null when nothing on the screen knows it. The current officers cannot
- * read that year, only its invites: the one unreadable year among the organization's invites is that year. */
+/** The id of the year after the selected one (the caller's latest), or null when nothing on the screen knows it. The current
+ * officers cannot read that year, only its invites: the one unreadable year among the organization's invites is that year. */
 export function nextInviteYearId(invites: OfficerInvite[], years: FiscalYear[], year: FiscalYear): number | null {
   const unreadable = invites.find((i) => !years.some((y) => y.id === i.fiscal_year_id));
   return nextYearOf(years, year)?.id ?? unreadable?.fiscal_year_id ?? null;

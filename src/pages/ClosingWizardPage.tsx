@@ -438,6 +438,7 @@ function ClosedPanel({
             {uninvitedId === nextId && (
               <p className="rounded bg-amber-50 p-2 text-sm text-amber-800">
                 아직 다음 연도 임원을 초대하지 않았습니다. 초대를 한 건도 만들지 않고 열면 그 뒤에는 화면에서 초대할 수 없어 운영자가 임원을 직접 등록해야 합니다.
+                운영자가 차기 임원을 이미 등록했다면 그대로 열어도 됩니다.
               </p>
             )}
             <p className="text-sm text-slate-700">

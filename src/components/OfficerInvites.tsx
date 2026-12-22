@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { useFrozenYear } from "../hooks/useFrozenYear";
 import { kstText } from "../lib/bank";
-import { nextYearOf, seatHolders } from "../lib/closing";
+import { seatHolders } from "../lib/closing";
 import { clearDbCache } from "../lib/db/cache";
 import { prepareNextFiscalYear } from "../lib/db/closing";
 import { cancelOfficerInvite, createOfficerInvite, listOfficerInvites, type InviteList } from "../lib/db/officers";
@@ -70,8 +70,9 @@ export default function OfficerInvites({ ctx, officers }: { ctx: OrgContextValue
 
   const data = list && "data" in list ? list.data : null;
   const invites = data?.invites ?? [];
-  const next = nextYearOf(ctx.years, year);
-  const showNext = (year.status === "open" || year.status === "closed") && ctx.myRoles.length > 0 && (!next || next.status === "pending");
+  // Only from the latest year: prepare_next_fiscal_year and the invites of an unreadable year both mean the year after that one
+  const isLatest = !ctx.years.some((y) => y.year > year.year && y.status !== "pending");
+  const showNext = (year.status === "open" || year.status === "closed") && ctx.myRoles.length > 0 && isLatest;
   const nextId = nextInviteYearId(invites, ctx.years, year);
   const nextInvites = invites.filter((i) => i.fiscal_year_id === nextId);
   // undefined = not known yet: never call a link void or a manager a stranger before the year before is read

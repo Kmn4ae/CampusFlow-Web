@@ -86,6 +86,7 @@ describe("InviteAcceptPage", () => {
     await userEvent.click(await acceptButton());
     expect(await screen.findByRole("alert")).toHaveTextContent("마감 요청 중에는 수락할 수 없습니다");
     expect(screen.queryByRole("status")).toBeNull();
+    expect(screen.getByRole("link", { name: "처음 화면으로" })).toHaveAttribute("href", "/"); // a refusal is not a dead end
     await userEvent.click(await acceptButton());
     expect(screen.queryByRole("alert")).toBeNull();
     expect(acceptOfficerInvite).toHaveBeenCalledTimes(2);

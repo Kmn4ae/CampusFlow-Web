@@ -70,6 +70,11 @@ function Invite({ token, email, onSignOut }: Props & { token: string }) {
       다른 계정으로 로그인
     </button>
   );
+  const home = (
+    <Link to="/" className="block text-center text-sm text-slate-600 underline">
+      처음 화면으로
+    </Link>
+  );
 
   return (
     <main className="flex min-h-screen items-center justify-center bg-slate-50 p-4">
@@ -91,9 +96,7 @@ function Invite({ token, email, onSignOut }: Props & { token: string }) {
             <p role="alert" className="text-sm text-slate-700">{UNUSABLE}</p>
             {account}
             {otherAccount}
-            <Link to="/" className="block text-center text-sm text-slate-600 underline">
-              처음 화면으로
-            </Link>
+            {home}
           </>
         ) : done ? (
           <>
@@ -144,6 +147,7 @@ function Invite({ token, email, onSignOut }: Props & { token: string }) {
               {busy ? "처리 중…" : "초대 수락"}
             </button>
             {otherAccount}
+            {home}
           </form>
         )}
       </div>
