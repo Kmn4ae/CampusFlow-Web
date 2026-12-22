@@ -339,5 +339,10 @@ describe("인수인계 확인 안내", () => {
     await screen.findByRole("link", { name: "2027년도 인수인계 확인 필요 (2026년도 마감)" });
     await act(async () => late(acks())); // 2028's answer: neither shown nor in the way of 2027's
     expect(link()).toHaveTextContent("2027년도 인수인계 확인 필요");
+    show(next);
+    vi.mocked(listHandoverAcknowledgements).mockResolvedValue(acks("u1")); // confirmed meanwhile
+    show(ctx);
+    await act(async () => {});
+    expect(link()).toBeNull(); // the line of the earlier visit does not come back
   });
 });
