@@ -101,7 +101,7 @@ describe("checkRows", () => {
     const rows = checkRows(ready({
       chk01_open_transactions: 2, chk02_open_requests: 1, chk06_balance_ok: false, closing_balance_krw: 150000000,
       chk03_missing_evidence: 3, chk04_duplicate_suspects: 1, chk04_unlinked_bank_rows: 4,
-      bank_row_count: 9, bank_ending_balance_krw: 900, balance_diff_krw: 100,
+      bank_row_count: 9, bank_ending_balance_krw: 900, balance_diff_krw: -149999100, // bank minus ledger
     }));
     expect(rows.filter((r) => !r.ok).map((r) => r.detail)).toEqual([
       expect.stringContaining("2건"),
@@ -110,8 +110,11 @@ describe("checkRows", () => {
       "3건",
       "1건",
       "4건",
-      expect.stringContaining("차액 100원"),
+      "은행 900원, 차액 -149,999,100원 (은행 − 장부)",
     ]);
+  });
+  it("은행이 더 많으면 +로 보인다(은행 대조표와 같은 부호)", () => {
+    expect(checkRows(ready({ bank_row_count: 3, closing_balance_krw: 1000, bank_ending_balance_krw: 1300, balance_diff_krw: 300 }))[6].detail).toBe("은행 1,300원, 차액 +300원 (은행 − 장부)");
   });
   it("은행 잔액이 장부와 같으면 일치", () => {
     expect(checkRows(ready({ bank_row_count: 3, bank_ending_balance_krw: 1000, balance_diff_krw: 0 }))[6]).toMatchObject({ ok: true, detail: "일치 (1,000원)" });

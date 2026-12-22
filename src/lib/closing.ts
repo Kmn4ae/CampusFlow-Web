@@ -97,6 +97,9 @@ export interface CheckRow {
 }
 
 const won = (n: number) => `${n.toLocaleString("ko-KR")}원`;
+/** "1,230,000원, 차액 -4,000원 (은행 − 장부)": the same sign as on the bank reconciliation sheet. */
+export const bankBalanceText = (bank: number, diff: number) =>
+  `${won(bank)}, ${diff === 0 ? "장부와 일치" : `차액 ${diff > 0 ? "+" : ""}${won(diff)} (은행 − 장부)`}`;
 
 /** The readiness as screen rows: the hard blocks first, then the warnings that need a note. */
 export function checkRows(r: ClosingReadiness): CheckRow[] {
@@ -142,7 +145,7 @@ export function checkRows(r: ClosingReadiness): CheckRow[] {
       detail:
         r.balance_diff_krw === 0
           ? `일치 (${won(r.bank_ending_balance_krw)})`
-          : `은행 ${won(r.bank_ending_balance_krw)}, 장부와 차액 ${r.balance_diff_krw.toLocaleString("ko-KR")}원`,
+          : `은행 ${bankBalanceText(r.bank_ending_balance_krw, r.balance_diff_krw)}`,
     });
   }
   return rows;
