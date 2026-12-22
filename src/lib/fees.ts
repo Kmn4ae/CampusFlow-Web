@@ -40,7 +40,7 @@ export interface RefundAmount {
 }
 
 /** excludeTx: the approved original that a correction in progress replaces; its refund stops counting once the correction is approved. */
-export function countedRefunds(refunds: StudentRefund[], entries: Transaction[], excludeTx: number | null = null): RefundAmount[] {
+export function countedRefunds(refunds: StudentRefund[], entries: Pick<Transaction, "id" | "amount">[], excludeTx: number | null = null): RefundAmount[] {
   const amount = new Map(entries.map((e) => [e.id, e.amount]));
   return refunds.flatMap((r) => (r.transaction_id !== excludeTx && amount.has(r.transaction_id) ? [{ student_id: r.student_id, amount: amount.get(r.transaction_id)! }] : []));
 }
@@ -122,7 +122,7 @@ export interface FeeSummary {
 export function feeSummary(
   students: Student[],
   fees: Map<number, StudentFee>,
-  entries: Transaction[],
+  entries: Pick<Transaction, "id" | "amount">[],
   payments: StudentPayment[],
 ): FeeSummary {
   const sum: FeeSummary = { due: 0, received: 0, outstanding: 0, unknownCount: 0, unknownOutstanding: 0, noFeeCount: 0, refund: 0, unlinked: 0 };

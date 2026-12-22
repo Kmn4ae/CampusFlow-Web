@@ -208,9 +208,9 @@ export interface FeeData {
   students: Student[];
   fees: CohortFee[];
   payments: StudentPayment[];
-  entries: Transaction[];
+  entries: Pick<Transaction, "id" | "amount">[];
   refunds: StudentRefund[]; // every refund row the caller can read
-  refundEntries: Transaction[]; // approved 환불 expenses of all years: only their refunds count as paid back
+  refundEntries: Pick<Transaction, "id" | "amount">[]; // approved 환불 expenses of all years: only their refunds count as paid back
 }
 
 export interface PaymentLink {

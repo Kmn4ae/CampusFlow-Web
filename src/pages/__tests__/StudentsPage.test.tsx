@@ -127,7 +127,7 @@ describe("StudentsPage", () => {
         { id: 8, org_id: 1, student_id: 4, source: "legacy", transaction_id: null, amount: 300000, basis: "excel", request_id: 1, created_at: "" },
       ],
       refunds: [{ id: 1, org_id: 1, fiscal_year_id: 2, student_id: 4, transaction_id: 70, policy_id: null, reason: "transferred_out", consumed_semesters: 0, deducted_items: [], applied_rate: 1, calculated_amount: 300000, applied_rule_snapshot: {}, created_at: "" }],
-      refundEntries: [{ id: 70, org_id: 1, fiscal_year_id: 2, kind: "expense", category_id: 8, occurred_on: "2026-05-01", amount: 300000, summary: "학생회비 환불", counterparty: "", memo: "", prior_year_correction: false, replaces_id: null, action: "record", status: "approved", author_id: "u1", rejected_reason: "", stage_entered_at: null, submitted_at: null, decided_at: null, created_at: "", updated_at: "", event_id: null, evidence_path: "", evidence_hash: "", evidence_fingerprint: "", evidence_total: null, duplicate_suspect: false }],
+      refundEntries: [{ id: 70, amount: 300000 }],
     });
     renderPage();
     const row = (await screen.findByText("최전출")).closest("tr")!;

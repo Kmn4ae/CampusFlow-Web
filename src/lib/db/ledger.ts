@@ -382,11 +382,11 @@ export async function listPaymentLinks(transactionId: number): Promise<StudentPa
  * Approved 학생회비 deposits of every year (a student pays once, at entry: a 2025 payment still counts in 2026).
  * Only their links count as paid.
  */
-export function listFeeEntries(orgId: number, feeCategoryId: number): Promise<Transaction[]> {
-  return fetchAll<Transaction>((from, to) =>
+export function listFeeEntries(orgId: number, feeCategoryId: number): Promise<Pick<Transaction, "id" | "amount">[]> {
+  return fetchAll<Pick<Transaction, "id" | "amount">>((from, to) =>
     supabase
       .from("ledger_entries")
-      .select("*", { count: "exact" })
+      .select("id, amount", { count: "exact" })
       .eq("org_id", orgId)
       .eq("kind", "income")
       .eq("category_id", feeCategoryId)
@@ -403,11 +403,11 @@ export function listStudentRefunds(orgId: number): Promise<StudentRefund[]> {
 }
 
 /** Approved 환불 expenses of every year: only their refunds count as paid back (the student paid in some earlier year). */
-export function listRefundEntries(orgId: number, refundCategoryId: number): Promise<Transaction[]> {
-  return fetchAll<Transaction>((from, to) =>
+export function listRefundEntries(orgId: number, refundCategoryId: number): Promise<Pick<Transaction, "id" | "amount">[]> {
+  return fetchAll<Pick<Transaction, "id" | "amount">>((from, to) =>
     supabase
       .from("ledger_entries")
-      .select("*", { count: "exact" })
+      .select("id, amount", { count: "exact" })
       .eq("org_id", orgId)
       .eq("kind", "expense")
       .eq("category_id", refundCategoryId)
