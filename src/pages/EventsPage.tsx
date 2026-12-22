@@ -352,7 +352,7 @@ function Participants(props: {
                 <Th numeric>받을 금액</Th>
                 <Th numeric>낸 금액</Th>
                 <Th>상태</Th>
-                {props.canEdit && <Th><span className="sr-only">작업</span></Th>}
+                {props.canEdit && <Th aria-label="작업" />}
               </tr>
             </thead>
             <tbody>

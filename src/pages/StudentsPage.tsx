@@ -220,7 +220,7 @@ function RosterTab(props: {
             <Th>학적</Th>
             <Th numeric>낸 금액 / 회비</Th>
             <Th>납부</Th>
-            {props.writable && <Th><span className="sr-only">작업</span></Th>}
+            {props.writable && <Th aria-label="작업" />}
           </tr>
         </thead>
         <tbody>

@@ -88,7 +88,7 @@ export default function DepositPanel({ ctx, matches, onChanged }: { ctx: OrgCont
           <Table>
             <thead>
               <tr>
-                <Th><span className="sr-only">선택</span></Th>
+                <Th aria-label="선택" />
                 <Th numeric>일시</Th>
                 <Th>보낸분/받는분</Th>
                 <Th numeric>입금</Th>
@@ -155,7 +155,10 @@ export default function DepositPanel({ ctx, matches, onChanged }: { ctx: OrgCont
                       ) : m.kind === "sure" ? (
                         <Badge tone="success">확실</Badge>
                       ) : (
-                        <span className="text-xs text-warning">확인 필요 · {m.reason}</span>
+                        <>
+                          <Badge tone="warning">확인 필요</Badge>
+                          <span className="mt-1 block text-xs text-ink-muted">{m.reason}</span>
+                        </>
                       )}
                     </Td>
                   </tr>

@@ -118,18 +118,18 @@ export default function PolicyTab(props: {
               <Button size="sm" onClick={() => setDraft(toDraft(DEFAULT_POLICY))}>기본 세칙 불러오기</Button>
               {current && <Button size="sm" onClick={() => setDraft(toDraft(current.policy))}>현재 세칙 불러오기</Button>}
             </div>
-            <FormField label="일반 입학 환불율(%, 등록한 학기 수 0, 1, 2 … 순서, 쉼표로 구분)">
-              <Input aria-label="일반 요율표" value={draft.regular} onChange={(e) => set({ regular: e.target.value })} />
+            <FormField label="일반 입학 환불율(%, 등록한 학기 수 0, 1, 2 … 순서, 쉼표로 구분)" required>
+              <Input required={false} aria-required="true" aria-label="일반 요율표" value={draft.regular} onChange={(e) => set({ regular: e.target.value })} />
             </FormField>
-            <FormField label="편입 환불율(%)">
-              <Input aria-label="편입 요율표" value={draft.transfer} onChange={(e) => set({ transfer: e.target.value })} />
+            <FormField label="편입 환불율(%)" required>
+              <Input required={false} aria-required="true" aria-label="편입 요율표" value={draft.transfer} onChange={(e) => set({ transfer: e.target.value })} />
             </FormField>
             <div className="flex flex-wrap gap-3">
-              <FormField label="신청 기한(일)" className="w-32">
-                <Input aria-label="신청 기한" inputMode="numeric" value={draft.early} onChange={(e) => set({ early: e.target.value.trim() })} />
+              <FormField label="신청 기한(일)" required className="w-32">
+                <Input required={false} aria-required="true" aria-label="신청 기한" inputMode="numeric" value={draft.early} onChange={(e) => set({ early: e.target.value.trim() })} />
               </FormField>
-              <FormField label="내림 단위(원)" className="w-36">
-                <Input aria-label="내림 단위" inputMode="numeric" value={draft.unit} onChange={(e) => set({ unit: e.target.value.trim() })} />
+              <FormField label="내림 단위(원)" required className="w-36">
+                <Input required={false} aria-required="true" aria-label="내림 단위" inputMode="numeric" value={draft.unit} onChange={(e) => set({ unit: e.target.value.trim() })} />
               </FormField>
             </div>
             <fieldset className="space-y-2">

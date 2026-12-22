@@ -60,7 +60,7 @@ export function FeesTab(props: { students: Student[]; fees: CohortFee[]; writabl
           <tr>
             <Th>입학년도</Th>
             <Th numeric>회비</Th>
-            {props.writable && <Th><span className="sr-only">작업</span></Th>}
+            {props.writable && <Th aria-label="작업" />}
           </tr>
         </thead>
         <tbody>
@@ -134,13 +134,14 @@ export function FeesTab(props: { students: Student[]; fees: CohortFee[]; writabl
           >
             <FormField
               label="입학년도"
+              required
               className="w-36"
               help={cohortValue != null && /^\d{2}$/.test(cohort) ? `→ ${cohortLabel(cohortValue)}로 저장` : undefined}
             >
-              <Input inputMode="numeric" value={cohort} onChange={(e) => setCohort(e.target.value.trim())} />
+              <Input required={false} aria-required="true" inputMode="numeric" value={cohort} onChange={(e) => setCohort(e.target.value.trim())} />
             </FormField>
-            <FormField label="회비" className="w-40" error={amount !== "" && amountResult.error}>
-              <Input inputMode="numeric" value={amount} onChange={(e) => setAmount(e.target.value)} />
+            <FormField label="회비" required className="w-40" error={amount !== "" && amountResult.error}>
+              <Input required={false} aria-required="true" inputMode="numeric" value={amount} onChange={(e) => setAmount(e.target.value)} />
             </FormField>
             {/* mt-[26px]: level with the inputs, below the field labels */}
             <Button type="submit" variant="primary" className="sm:mt-[26px]" disabled={props.busy || cohortValue == null || amountResult.value == null}>
