@@ -153,10 +153,11 @@ async function json<T>(path: string, init: RequestInit = {}): Promise<T> {
   return (await (await send(path, init)).json()) as T;
 }
 
-export function ocrReceipt(file: File): Promise<ReceiptOut> {
+/** orgId: whose catalog the server reads on top of the global one; omitted = global only. */
+export function ocrReceipt(file: File, orgId?: number): Promise<ReceiptOut> {
   const form = new FormData();
   form.append("file", file);
-  return json<ReceiptOut>(`${API}/ocr`, { method: "POST", body: form });
+  return json<ReceiptOut>(`${API}/ocr${orgId != null ? `?org_id=${orgId}` : ""}`, { method: "POST", body: form });
 }
 
 /** The photo as an upright JPEG (long side <= 2400 px), made by the server; the original is not kept anywhere. */
@@ -167,10 +168,11 @@ export async function heicToJpeg(file: File): Promise<File> {
   return new File([bytes], file.name.replace(/\.(heic|heif)$/i, ".jpg"), { type: "image/jpeg" });
 }
 
-export function batchReceipts(files: File[], autoSave: boolean): Promise<BatchFileOutcome[]> {
+export function batchReceipts(files: File[], autoSave: boolean, orgId?: number): Promise<BatchFileOutcome[]> {
   const form = new FormData();
   files.forEach((f) => form.append("files", f));
-  return json<BatchFileOutcome[]>(`${API}/batch?auto_save=${autoSave}`, { method: "POST", body: form });
+  const query = `auto_save=${autoSave}${orgId != null ? `&org_id=${orgId}` : ""}`;
+  return json<BatchFileOutcome[]>(`${API}/batch?${query}`, { method: "POST", body: form });
 }
 
 export async function confirmReceipt(req: ConfirmReceiptRequest, file?: File | null): Promise<SaveResultOut | null> {

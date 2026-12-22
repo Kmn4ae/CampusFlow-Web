@@ -9,6 +9,7 @@ import type { LineItemIn, ReceiptIn, ReceiptOut, SaveResultOut } from "../types/
 interface Props {
   receipt: ReceiptOut;
   file: File | null;
+  orgId?: number; // the org it was read for, not the one selected now
   onSaved(result: SaveResultOut | null): void;
 }
 
@@ -76,7 +77,7 @@ function Chip({ text, onClick }: { text: string; onClick(): void }) {
   );
 }
 
-export default function ReceiptEditor({ receipt, file, onSaved }: Props) {
+export default function ReceiptEditor({ receipt, file, orgId, onSaved }: Props) {
   // head.items is the untouched OCR list; the edited rows replace it on save
   const [head, setHead] = useState<ReceiptIn>(() => toReceiptIn(receipt));
   const [nextKey, setNextKey] = useState(receipt.items.length);
@@ -128,6 +129,7 @@ export default function ReceiptEditor({ receipt, file, onSaved }: Props) {
           receipt: { ...head, items },
           update_if_duplicate: updateIfDuplicate,
           learn_catalog_only: false,
+          org_id: orgId,
           source_filename: file?.name ?? "",
           ocr_token: receipt.ocr_token, // what the server read; edits above do not change it
         },

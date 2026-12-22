@@ -52,7 +52,7 @@ describe("UploadWorkbench: 아이폰 사진(HEIC)", () => {
     expect(heicToJpeg).toHaveBeenCalledWith(original);
     expect(URL.createObjectURL).toHaveBeenCalledWith(jpeg); // the frame shows the JPEG
     await userEvent.click(screen.getByRole("button", { name: /인식 시작/ }));
-    await waitFor(() => expect(ocrReceipt).toHaveBeenCalledWith(original)); // the server reads the HEIC itself
+    await waitFor(() => expect(ocrReceipt).toHaveBeenCalledWith(original, undefined)); // the server reads the HEIC itself
   });
 
   it("미리보기를 못 만들어도 인식은 막지 않는다", async () => {
@@ -207,5 +207,102 @@ describe("UploadWorkbench", () => {
     await userEvent.click(screen.getByRole("button", { name: "a.png 제거" }));
     expect(URL.revokeObjectURL).toHaveBeenCalledWith("blob:mock");
     expect(within(document.body).queryByText("a.png")).not.toBeInTheDocument();
+  });
+});
+
+describe("UploadWorkbench: 조직(org_id)", () => {
+  const A = 1;
+  const B = 2;
+  const start = () => userEvent.click(screen.getByRole("button", { name: "인식 시작" }));
+  const show = (name: string) => userEvent.click(screen.getByRole("button", { name }));
+  const save = async () => {
+    await userEvent.click(screen.getAllByRole("button", { name: "확정 저장" }).find((el) => !el.closest("[hidden]"))!);
+    return vi.mocked(confirmReceipt).mock.calls.at(-1)![0];
+  };
+
+  beforeEach(() => {
+    vi.mocked(ocrReceipt).mockReset().mockResolvedValue(receipt("한가게"));
+    vi.mocked(batchReceipts).mockReset();
+    vi.mocked(confirmReceipt).mockReset().mockResolvedValue(null);
+  });
+
+  it("인식한 조직의 org_id를 보내고, 인식 뒤 조직을 바꿔도 저장은 그 조직으로 간다", async () => {
+    const { rerender } = render(<UploadWorkbench orgId={A} />);
+    pick(png("a.png"));
+    await start();
+    await screen.findByLabelText("상호");
+    expect(vi.mocked(ocrReceipt).mock.calls[0][1]).toBe(A);
+    rerender(<UploadWorkbench orgId={B} />);
+    expect((await save()).org_id).toBe(A);
+  });
+
+  it("올린 뒤 조직을 바꾸고 인식하면 인식을 시작한 조직이다", async () => {
+    const { rerender } = render(<UploadWorkbench orgId={A} />);
+    pick(png("a.png"));
+    rerender(<UploadWorkbench orgId={B} />);
+    await start();
+    await screen.findByLabelText("상호");
+    expect(vi.mocked(ocrReceipt).mock.calls[0][1]).toBe(B);
+    expect((await save()).org_id).toBe(B);
+  });
+
+  it("인식 중에 조직을 바꿔도 그 영수증은 시작한 조직이다", async () => {
+    let finish!: (r: ReceiptOut) => void;
+    vi.mocked(ocrReceipt).mockReturnValue(new Promise<ReceiptOut>((resolve) => (finish = resolve)));
+    const { rerender } = render(<UploadWorkbench orgId={A} />);
+    pick(png("a.png"));
+    await start();
+    rerender(<UploadWorkbench orgId={B} />);
+    finish(receipt("늦은가게"));
+    await screen.findByLabelText("상호");
+    expect((await save()).org_id).toBe(A);
+  });
+
+  it("실패한 파일을 다른 조직에서 다시 인식하면 새 조직이다", async () => {
+    vi.mocked(ocrReceipt).mockRejectedValueOnce(new Error("서버 오류"));
+    const { rerender } = render(<UploadWorkbench orgId={A} />);
+    pick(png("a.png"));
+    await start();
+    await screen.findByText("오류");
+    rerender(<UploadWorkbench orgId={B} />);
+    await start();
+    await screen.findByLabelText("상호");
+    expect((await save()).org_id).toBe(B);
+  });
+
+  it("대기열에 두 조직의 영수증이 있으면 각자 자기 조직으로 저장한다", async () => {
+    const { rerender } = render(<UploadWorkbench orgId={A} />);
+    pick(png("a.png"));
+    await start();
+    await screen.findByLabelText("상호");
+    rerender(<UploadWorkbench orgId={B} />);
+    pick(png("b.png"));
+    await start();
+    await waitFor(() => expect(screen.getAllByLabelText("상호")).toHaveLength(2));
+    await show("b.png");
+    expect((await save()).org_id).toBe(B);
+    await show("a.png");
+    expect((await save()).org_id).toBe(A);
+  });
+
+  it("일괄 인식(자동 저장 포함)도 그 조직의 org_id를 보내고, 건너뛴 건의 저장도 같다", async () => {
+    vi.mocked(batchReceipts).mockResolvedValue([outcome({ status: "skipped", receipt: receipt("A가게") }), outcome({ receipt_id: 3 })]);
+    const { rerender } = render(<UploadWorkbench orgId={A} />);
+    pick(png("a.png"), png("b.png"));
+    await userEvent.click(screen.getByLabelText("자동 저장"));
+    await start();
+    await screen.findByText("건너뜀");
+    expect(vi.mocked(batchReceipts).mock.calls[0].slice(1)).toEqual([true, A]);
+    rerender(<UploadWorkbench orgId={B} />);
+    expect((await save()).org_id).toBe(A);
+  });
+
+  it("조직이 없으면 org_id를 보내지 않는다", async () => {
+    render(<UploadWorkbench />);
+    pick(png("a.png"));
+    await start();
+    await screen.findByLabelText("상호");
+    expect(vi.mocked(ocrReceipt).mock.calls[0][1]).toBeUndefined();
+    expect((await save()).org_id).toBeUndefined();
   });
 });

@@ -56,6 +56,15 @@ describe("requests", () => {
     expect(new Headers(init.headers).get("Authorization")).toBe("Bearer tok1");
   });
 
+  it("ocr and batch carry org_id in the query when an org is given", async () => {
+    fetchMock.mockImplementation(async () => jsonRes([]));
+    await ocrReceipt(pdf, 7);
+    expect(lastCall()[0]).toBe("/api/v1/receipts/ocr?org_id=7");
+    await batchReceipts([pdf], false, 7);
+    expect(lastCall()[0]).toBe("/api/v1/receipts/batch?auto_save=false&org_id=7");
+    expect((lastCall()[1].body as FormData).has("org_id")).toBe(false); // the server reads it from the query only
+  });
+
   it("batch repeats `files` and sets auto_save", async () => {
     fetchMock.mockResolvedValue(jsonRes([]));
     const b = new File(["y"], "b.png");
@@ -85,6 +94,13 @@ describe("requests", () => {
 
     await confirmReceipt(req);
     expect((lastCall()[1].body as FormData).has("file")).toBe(false);
+
+    const sent = async (orgId: number | undefined) => {
+      await confirmReceipt({ ...req, org_id: orgId });
+      return JSON.parse((lastCall()[1].body as FormData).get("payload") as string);
+    };
+    expect((await sent(7)).org_id).toBe(7);
+    expect(await sent(undefined)).not.toHaveProperty("org_id");
   });
 
   it("list uses query params; delete accepts 204", async () => {
