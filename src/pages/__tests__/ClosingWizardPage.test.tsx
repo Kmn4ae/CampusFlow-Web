@@ -590,6 +590,27 @@ describe("인수인계 확인: 넘겨받는 연도", () => {
     expect(screen.getByText("2027년도 임원 0/1명 확인 완료")).toBeInTheDocument();
   });
 
+  it("겸직은 한 줄에 역할을 함께 보이고 한 명으로 센다", async () => {
+    vi.mocked(listYearOfficers).mockResolvedValue([officers[0], officer(2, president, "김총무", { user_id: "u1" })]);
+    setAcks(ack(1, "u1"));
+    renderPage(nextCtx("open"));
+    expect(await screen.findByText("2027년도 임원 1/1명 확인 완료")).toBeInTheDocument();
+    expect(screen.getByText("(총무 · 학회장)")).toBeInTheDocument();
+  });
+
+  it("먼저 부른 현황이 나중에 와도 새로 읽은 현황을 덮지 않는다", async () => {
+    let late!: (v: { acks: HandoverAck[]; names: Map<string, string> }) => void;
+    vi.mocked(listHandoverAcknowledgements).mockReturnValueOnce(new Promise((r) => (late = r)));
+    renderPage(nextCtx("open"));
+    await waitFor(() => expect(listHandoverAcknowledgements).toHaveBeenCalledOnce());
+    vi.mocked(listHandoverAcknowledgements).mockResolvedValue({ acks: [ack(1, "u1")], names });
+    await userEvent.click(screen.getByRole("button", { name: "다시 점검" }));
+    expect(await screen.findByText("2027년도 임원 1/3명 확인 완료")).toBeInTheDocument();
+    await act(async () => late({ acks: [], names }));
+    expect(screen.getByText("2027년도 임원 1/3명 확인 완료")).toBeInTheDocument();
+    expect(form()).toBeNull();
+  });
+
   it("넘겨받은 연도까지 마감되면 기록만 읽는다", async () => {
     byYear([closing({ id: 6, fiscal_year_id: 3, status: "closed", approved_by: "u2", approved_at: "2028-02-28T01:00:00Z" })]);
     vi.mocked(listHandoverAcknowledgements).mockImplementation(async (id) => ({ acks: id === 5 ? [ack(1, "u2")] : [], names }));

@@ -202,23 +202,22 @@ function Facts({ closing, names }: { closing: FiscalYearClosing; names: Map<stri
   );
 }
 
-/** One read that fails and retries on its own, apart from the rest of the page. `tick` reads it again in place. */
-function usePart<T>(key: string, load: () => Promise<T>, tick: number) {
-  const [state, setState] = useState<{ key: string; data: T | null; error: string | null } | null>(null);
+/** One read that fails and retries on its own, apart from the rest of the page. `tick` reads it again in place; what is
+ * read never changes while mounted (the components below are keyed by it). */
+function usePart<T>(load: () => Promise<T>, tick: number) {
+  const [state, setState] = useState<{ data: T | null; error: string | null }>({ data: null, error: null });
   const [again, setAgain] = useState(0);
   useEffect(() => {
     let stale = false;
     load().then(
-      (data) => !stale && setState({ key, data, error: null }),
-      (e) => !stale && setState({ key, data: null, error: e instanceof Error ? e.message : "불러오지 못했습니다." }),
+      (data) => !stale && setState({ data, error: null }),
+      (e) => !stale && setState({ data: null, error: e instanceof Error ? e.message : "불러오지 못했습니다." }),
     );
     return () => {
       stale = true;
     };
-    // `key` says what `load` reads
-  }, [key, tick, again]);
-  const now = state?.key === key ? state : null;
-  return { data: now?.data ?? null, error: now?.error ?? null, retry: () => setAgain((n) => n + 1) };
+  }, [tick, again]);
+  return { ...state, retry: () => setAgain((n) => n + 1) };
 }
 
 function PartError({ message, retry }: { message: string; retry(): void }) {
@@ -237,7 +236,7 @@ function PriorHandover({
 }: {
   ctx: OrgContextValue; year: FiscalYear; prior: FiscalYear; officers: Officer[]; busy: boolean; run: Run; tick: number;
 }) {
-  const { data, error, retry } = usePart(`closings:${prior.id}`, () => listClosings(prior.id), tick);
+  const { data, error, retry } = usePart(() => listClosings(prior.id), tick);
   const closing = data ? activeClosing(data.closings) : null;
   if (!error && closing?.status !== "closed") return null;
   return (
@@ -260,7 +259,7 @@ function HandoverStatus({
 }: {
   ctx: OrgContextValue; year: FiscalYear; prior: FiscalYear; closing: FiscalYearClosing; officers: Officer[]; busy: boolean; run: Run; tick: number;
 }) {
-  const { data, error, retry } = usePart(`acks:${closing.id}`, () => listHandoverAcknowledgements(closing.id), tick);
+  const { data, error, retry } = usePart(() => listHandoverAcknowledgements(closing.id), tick);
   const [note, setNote] = useState("");
   const [done, setDone] = useState(false); // confirmed just now: no form while the list is read again, nor if that read fails
   if (error) return <PartError message={error} retry={retry} />;
@@ -316,7 +315,7 @@ function HandoverStatus({
 
 /** Seen from the closed year: who confirmed. Its officers cannot read the next year's seats, so no roles and no total. */
 function ConfirmedBy({ closingId, tick }: { closingId: number; tick: number }) {
-  const { data, error, retry } = usePart(`acks:${closingId}`, () => listHandoverAcknowledgements(closingId), tick);
+  const { data, error, retry } = usePart(() => listHandoverAcknowledgements(closingId), tick);
   return (
     <section className={card} aria-label="차기 임원 인수 확인">
       <h3 className="font-medium text-slate-900">차기 임원 인수 확인{data && ` · 총 ${data.acks.length}명 확인`}</h3>
@@ -544,7 +543,7 @@ function ClosedPanel({
         <Facts closing={closing} names={names} />
         <HandoverPdf closing={closing} />
       </section>
-      <ConfirmedBy closingId={closing.id} tick={tick} />
+      <ConfirmedBy key={closing.id} closingId={closing.id} tick={tick} />
       <section className={card} aria-label="다음 연도">
         <h3 className="font-medium text-slate-900">3단계 · 다음 연도</h3>
         {carryoverTx != null ? (

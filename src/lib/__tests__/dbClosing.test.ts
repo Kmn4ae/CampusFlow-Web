@@ -50,8 +50,8 @@ describe("연도 마감 RPC 래퍼", () => {
   });
   it("인계 확인: 인자 이름이 DB 계약과 같고, 성공하면 확인 현황을 다시 읽는다", async () => {
     await listHandoverAcknowledgements(5);
-    await expect(acknowledgeHandover(5, "")).resolves.toBe(7);
-    expect(supabase.rpc).toHaveBeenLastCalledWith("acknowledge_handover", { p_closing_id: 5, p_note: "" });
+    await expect(acknowledgeHandover(5, "메모")).resolves.toBe(7);
+    expect(supabase.rpc).toHaveBeenLastCalledWith("acknowledge_handover", { p_closing_id: 5, p_note: "메모" });
     await listHandoverAcknowledgements(5);
     expect(reads.filter((t) => t === "handover_acknowledgements")).toHaveLength(2);
   });

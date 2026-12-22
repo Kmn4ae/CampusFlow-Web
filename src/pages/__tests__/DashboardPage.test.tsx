@@ -287,11 +287,14 @@ describe("인수인계 확인 안내", () => {
     await screen.findByRole("link", { name: /승인 요청 대기/ });
     expect(link()).toBeNull();
     view.unmount();
-    vi.mocked(listClosings).mockResolvedValue(record("cancelled"));
     vi.mocked(listHandoverAcknowledgements).mockClear();
-    renderDash(ctxFor("open"));
-    await screen.findByRole("link", { name: /승인 요청 대기/ });
-    expect(link()).toBeNull();
+    for (const status of ["cancelled", "requested"] as const) {
+      vi.mocked(listClosings).mockResolvedValue(record(status));
+      const v = renderDash(ctxFor("open"));
+      await screen.findByRole("link", { name: /승인 요청 대기/ });
+      expect(link()).toBeNull();
+      v.unmount();
+    }
     expect(listHandoverAcknowledgements).not.toHaveBeenCalled();
   });
 
@@ -331,12 +334,10 @@ describe("인수인계 확인 안내", () => {
     show(next);
     expect(link()).toBeNull(); // at once, before anything answers
     await waitFor(() => expect(listHandoverAcknowledgements).toHaveBeenCalledTimes(2));
-    vi.mocked(listHandoverAcknowledgements).mockResolvedValue(acks("u1")); // 2027: confirmed meanwhile
+    vi.mocked(listHandoverAcknowledgements).mockResolvedValue(acks());
     show(ctx);
-    await waitFor(() => expect(listHandoverAcknowledgements).toHaveBeenCalledTimes(3));
-    await act(async () => late(acks()));
-    expect(link()).toBeNull();
-    show(next);
-    expect(link()).toBeNull(); // and the late answer was not kept for its own year either
+    await screen.findByRole("link", { name: "2027년도 인수인계 확인 필요 (2026년도 마감)" });
+    await act(async () => late(acks())); // 2028's answer: neither shown nor in the way of 2027's
+    expect(link()).toHaveTextContent("2027년도 인수인계 확인 필요");
   });
 });
