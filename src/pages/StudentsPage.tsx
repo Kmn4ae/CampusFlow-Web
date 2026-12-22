@@ -1,6 +1,17 @@
+import { Check, ListFilter } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import { PREVIEW_MAX, Problems, PreviewList, REQUESTED, btn, input, primary, type Act } from "../components/FeeTabs";
+import { PREVIEW_MAX, Problems, PreviewList, REQUESTED, type Act } from "../components/FeeTabs";
 import TableInput, { type ColumnSpec } from "../components/TableInput";
+import Alert from "../components/ui/Alert";
+import Badge, { type BadgeTone } from "../components/ui/Badge";
+import Button from "../components/ui/Button";
+import Card from "../components/ui/Card";
+import EmptyState from "../components/ui/EmptyState";
+import FormField from "../components/ui/FormField";
+import Input from "../components/ui/Input";
+import PageHeader from "../components/ui/PageHeader";
+import Select from "../components/ui/Select";
+import { Table, Td, Th } from "../components/ui/Table";
 import { useRosterData } from "../hooks/useRosterData";
 import { importRoster, requestChange, updateStudent } from "../lib/db/ledger";
 import {
@@ -30,10 +41,9 @@ export default function StudentsPage({ ctx }: { ctx: OrgContextValue }) {
   const yearId = ctx.year?.id;
   const { data, fees, error, loading, busy, actionError, act, reload } = useRosterData(ctx);
   const [importing, setImporting] = useState(false);
-  const alerts = useMemo(() => (data ? rosterAlerts(data.students, fees) : null), [data, fees]);
 
-  if (!ctx.organization) return <p className="text-slate-500">선택된 학과가 없습니다.</p>;
-  if (!ctx.canReadRoster) return <p className="text-slate-500">학생 명단은 진행 중이거나 인계 대기 중인 연도의 임원만 볼 수 있습니다.</p>;
+  if (!ctx.organization) return <p className="text-sm text-ink-muted">선택된 학과가 없습니다.</p>;
+  if (!ctx.canReadRoster) return <p className="text-sm text-ink-muted">학생 명단은 진행 중이거나 인계 대기 중인 연도의 임원만 볼 수 있습니다.</p>;
 
   // Roster and requests are written in the open year only (the DB refuses the rest)
   const writable = !ctx.readOnlyReason && yearId != null;
@@ -41,36 +51,33 @@ export default function StudentsPage({ ctx }: { ctx: OrgContextValue }) {
   const locked = busy || loading || error != null;
 
   return (
-    <div className="space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-xl font-semibold text-slate-900">학생 명단</h2>
-        {writable && (
-          <button
-            type="button"
-            className={primary}
-            aria-expanded={importing}
-            disabled={locked && !importing}
-            onClick={() => setImporting((v) => !v)}
-          >
-            {importing ? "명단 올리기 닫기" : "+ 명단 올리기"}
-          </button>
-        )}
-      </div>
-      {alerts && (
-        <p className="text-sm text-slate-700">
-          전체 {alerts.total}명 · 미납 {alerts.unpaid}명 · 금액 불일치 {alerts.mismatch}명 · 상태 확인 필요 {alerts.unknown}명
-        </p>
-      )}
-      {actionError && <p role="alert" className="text-sm text-red-600">{actionError}</p>}
+    <div className="space-y-6 break-words break-keep">
+      <PageHeader
+        title="학생 명단"
+        actions={
+          writable && (
+            <Button
+              variant={importing ? "secondary" : "primary"}
+              aria-expanded={importing}
+              disabled={locked && !importing}
+              onClick={() => setImporting((v) => !v)}
+            >
+              {importing ? "명단 올리기 닫기" : "+ 명단 올리기"}
+            </Button>
+          )
+        }
+      />
+      {actionError && <Alert tone="danger" role="alert">{actionError}</Alert>}
       {error && (
-        <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-red-600">
-          <span>{error}</span>
-          <button type="button" className={btn} disabled={loading} onClick={reload}>
-            명단 다시 불러오기
-          </button>
-        </div>
+        <Alert
+          tone="danger"
+          role="alert"
+          action={<Button size="sm" disabled={loading} onClick={reload}>명단 다시 불러오기</Button>}
+        >
+          {error}
+        </Alert>
       )}
-      {!error && !data && <p className="text-slate-500">불러오는 중…</p>}
+      {!error && !data && <p className="text-sm text-ink-muted">불러오는 중…</p>}
       {data && writable && importing && (
         <ImportTab students={data.students} orgId={orgId!} busy={locked} act={act} onDone={() => setImporting(false)} />
       )}
@@ -93,6 +100,25 @@ function payStatusText(f: StudentFee | undefined, s: Student): string {
   return `${PAY_STATE_LABELS[f.state]}${refunded}`;
 }
 
+const PAY_TONE: Record<PayState, BadgeTone> = { no_fee: "neutral", unpaid: "warning", partial: "warning", paid: "success", over: "danger" };
+// Students who left: their rows are toned down ('상태 확인 필요' is not: it needs attention)
+const DEPARTED: StudentStatus[] = ["graduated", "withdrawn", "transferred_out"];
+// "unpaid_owing" is the 미납 of rosterAlerts (재학·휴학 only), so that card's number and its list agree
+type PayFilter = PayState | "mismatch" | "unpaid_owing" | "";
+interface Filters {
+  query: string;
+  cohort: string;
+  status: StudentStatus | "";
+  pay: PayFilter;
+}
+const NO_FILTERS: Filters = { query: "", cohort: "", status: "", pay: "" };
+const CARDS: { key: keyof ReturnType<typeof rosterAlerts>; label: string; preset: Partial<Filters> }[] = [
+  { key: "total", label: "전체", preset: {} },
+  { key: "unpaid", label: "미납", preset: { pay: "unpaid_owing" } },
+  { key: "mismatch", label: "금액 불일치", preset: { pay: "mismatch" } },
+  { key: "unknown", label: "상태 확인 필요", preset: { status: "unknown" } },
+];
+
 function RosterTab(props: {
   students: Student[];
   fees: Map<number, StudentFee>;
@@ -101,10 +127,10 @@ function RosterTab(props: {
   act: Act;
   yearId: number | undefined;
 }) {
-  const [query, setQuery] = useState("");
-  const [status, setStatus] = useState<StudentStatus | "">("");
-  const [cohortFilter, setCohortFilter] = useState("");
-  const [payFilter, setPayFilter] = useState<PayState | "mismatch" | "">("");
+  const [filters, setFilters] = useState(NO_FILTERS);
+  const { query, status, cohort: cohortFilter, pay: payFilter } = filters;
+  const set = (patch: Partial<Filters>) => setFilters((f) => ({ ...f, ...patch }));
+  const alerts = useMemo(() => rosterAlerts(props.students, props.fees), [props.students, props.fees]);
   const [editing, setEditing] = useState<number | null>(null);
   const [limit, setLimit] = useState(ROWS_PER_PAGE);
   const cohorts = useMemo(() => [...new Set(props.students.map((s) => s.cohort))].sort((a, b) => a - b), [props.students]);
@@ -116,7 +142,13 @@ function RosterTab(props: {
         if (cohortFilter !== "" && String(s.cohort) !== cohortFilter) return false;
         if (payFilter !== "") {
           const f = props.fees.get(s.id);
-          if (payFilter === "mismatch" ? !isMismatch(s, f) : f?.state !== payFilter) return false;
+          const match =
+            payFilter === "mismatch"
+              ? isMismatch(s, f)
+              : payFilter === "unpaid_owing"
+                ? f?.state === "unpaid" && (s.status === "enrolled" || s.status === "leave")
+                : f?.state === payFilter;
+          if (!match) return false;
         }
         return q === "" || s.student_no.startsWith(q) || s.name.includes(q);
       }),
@@ -126,82 +158,113 @@ function RosterTab(props: {
   useEffect(() => setLimit(ROWS_PER_PAGE), [q, status, cohortFilter, payFilter]);
   const page = shown.slice(0, limit);
   if (props.students.length === 0) {
-    return <p className="text-sm text-slate-500">아직 명단이 없습니다.{props.writable && " '+ 명단 올리기'로 올려 주세요."}</p>;
+    return <EmptyState title="아직 명단이 없습니다." description={props.writable ? "'+ 명단 올리기'로 올려 주세요." : undefined} />;
   }
   return (
-    <div className="space-y-2">
-      <div className="flex flex-wrap gap-2 text-sm">
-        <input aria-label="학번·이름 검색" placeholder="학번·이름 검색" className={input} value={query} onChange={(e) => setQuery(e.target.value)} />
-        <select aria-label="입학년도 필터" className={input} value={cohortFilter} onChange={(e) => setCohortFilter(e.target.value)}>
-          <option value="">모든 연도</option>
-          {cohorts.map((c) => <option key={c} value={c}>{cohortLabel(c)}</option>)}
-        </select>
-        <select aria-label="학적 상태" className={input} value={status} onChange={(e) => setStatus(e.target.value as StudentStatus | "")}>
-          <option value="">모든 상태</option>
-          {STATUSES.map((s) => <option key={s} value={s}>{STUDENT_STATUS_LABELS[s]}</option>)}
-        </select>
-        <select aria-label="납부 상태" className={input} value={payFilter} onChange={(e) => setPayFilter(e.target.value as PayState | "mismatch" | "")}>
-          <option value="">모든 납부 상태</option>
-          <option value="mismatch">금액 불일치(부분·초과)</option>
-          {PAY_STATES.map((p) => <option key={p} value={p}>{PAY_STATE_LABELS[p]}</option>)}
-        </select>
-        <span className="self-center text-slate-500">{shown.length}명</span>
+    <div className="space-y-3">
+      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4" role="group" aria-label="명단 요약">
+        {CARDS.map(({ key, label, preset }) => {
+          const target = { ...NO_FILTERS, ...preset };
+          // Pressed only while the list is exactly what the card counts
+          const on = (Object.keys(target) as (keyof Filters)[]).every((k) => filters[k] === target[k]);
+          return (
+            <button
+              key={key}
+              type="button"
+              aria-pressed={on}
+              onClick={() => setFilters(on ? NO_FILTERS : target)}
+              className={`focus-ring rounded-xl border p-3 text-left shadow-xs transition-colors ${
+                on ? "border-brand bg-brand-soft" : "border-slate-200/80 bg-card hover:bg-surface"
+              }`}
+            >
+              <span className="flex items-center justify-between gap-2 text-xs font-medium text-ink-muted">
+                {label}
+                {on ? <Check className="h-4 w-4 text-brand" aria-hidden /> : <ListFilter className="h-4 w-4 text-ink-subtle" aria-hidden />}
+              </span>{" "}
+              <span className={`mt-1 block text-lg font-semibold tabular-nums ${key === "unknown" && alerts.unknown > 0 ? "text-warning" : "text-ink"}`}>
+                {alerts[key]}명
+              </span>
+            </button>
+          );
+        })}
       </div>
-      <div className="overflow-x-auto">
-      <table className="w-full whitespace-nowrap border-collapse text-left text-sm">
-        <thead className="bg-slate-50 text-slate-500">
+      <div className="grid grid-cols-2 items-center gap-2 sm:flex sm:flex-wrap">
+        <div className="col-span-2 sm:w-52">
+          <Input aria-label="학번·이름 검색" placeholder="학번·이름 검색" value={query} onChange={(e) => set({ query: e.target.value })} />
+        </div>
+        <div className="sm:w-36">
+          <Select aria-label="입학년도 필터" value={cohortFilter} onChange={(e) => set({ cohort: e.target.value })}>
+            <option value="">모든 연도</option>
+            {cohorts.map((c) => <option key={c} value={c}>{cohortLabel(c)}</option>)}
+          </Select>
+        </div>
+        <div className="sm:w-36">
+          <Select aria-label="학적 상태" value={status} onChange={(e) => set({ status: e.target.value as StudentStatus | "" })}>
+            <option value="">모든 상태</option>
+            {STATUSES.map((s) => <option key={s} value={s}>{STUDENT_STATUS_LABELS[s]}</option>)}
+          </Select>
+        </div>
+        <div className="sm:w-52">
+          <Select aria-label="납부 상태" value={payFilter} onChange={(e) => set({ pay: e.target.value as PayFilter })}>
+            <option value="">모든 납부 상태</option>
+            <option value="unpaid_owing">미납(재학·휴학)</option>
+            <option value="mismatch">금액 불일치(부분·초과)</option>
+            {PAY_STATES.map((p) => <option key={p} value={p}>{PAY_STATE_LABELS[p]}</option>)}
+          </Select>
+        </div>
+        <span className="text-sm tabular-nums text-ink-muted">{shown.length}명</span>
+      </div>
+      <Table className="whitespace-nowrap">
+        <thead>
           <tr>
-            <th className="border border-slate-200 px-2 py-1">학번</th>
-            <th className="border border-slate-200 px-2 py-1">이름</th>
-            <th className="border border-slate-200 px-2 py-1">회비 기준</th>
-            <th className="border border-slate-200 px-2 py-1">입학 구분</th>
-            <th className="border border-slate-200 px-2 py-1">학적</th>
-            <th className="border border-slate-200 px-2 py-1">낸 금액 / 회비</th>
-            <th className="border border-slate-200 px-2 py-1">납부</th>
-            {props.writable && <th className="border border-slate-200 px-2 py-1" />}
+            <Th>학번</Th>
+            <Th>이름</Th>
+            {/* Both are in the 수정 row too: hidden on a phone so that 학적 and 납부 are in view */}
+            <Th className="max-sm:hidden">회비 기준</Th>
+            <Th className="max-sm:hidden">입학 구분</Th>
+            <Th>학적</Th>
+            <Th>납부</Th>
+            <Th numeric>낸 금액 / 회비</Th>
+            {props.writable && <Th aria-label="작업" />}
           </tr>
         </thead>
         <tbody>
           {page.map((s) => {
             const f = props.fees.get(s.id);
-            const payCls =
-              f?.state === "paid"
-                ? "text-emerald-700"
-                : f?.state === "partial"
-                  ? "text-amber-700"
-                  : f?.state === "over"
-                    ? "text-rose-700"
-                    : "";
+            const payText = payStatusText(f, s);
+            const leaverRefunded = f != null && f.refunded > 0 && s.status !== "enrolled" && s.status !== "leave";
             return props.writable && editing === s.id ? (
               <EditRow key={s.id} s={s} {...props} onClose={() => setEditing(null)} />
             ) : (
-              <tr key={s.id}>
-                <td className="border border-slate-200 px-2 py-1">{s.student_no}</td>
-                <td className="border border-slate-200 px-2 py-1">{s.name}</td>
-                <td className="border border-slate-200 px-2 py-1">{cohortLabel(s.cohort)}</td>
-                <td className="border border-slate-200 px-2 py-1">{ENTRY_TYPE_LABELS[s.entry_type]}</td>
-                <td className={`border border-slate-200 px-2 py-1 ${s.status === "unknown" ? "text-amber-700" : ""}`}>
-                  {STUDENT_STATUS_LABELS[s.status]}
-                </td>
-                <td className="border border-slate-200 px-2 py-1">
+              <tr key={s.id} className={DEPARTED.includes(s.status) ? "text-ink-muted" : ""}>
+                <Td className="tabular-nums">{s.student_no}</Td>
+                <Td>
+                  {s.name}
+                  <span className="block text-xs text-ink-muted sm:hidden">{cohortLabel(s.cohort)} · {ENTRY_TYPE_LABELS[s.entry_type]}</span>
+                </Td>
+                <Td className="max-sm:hidden">{cohortLabel(s.cohort)}</Td>
+                <Td className="max-sm:hidden">{ENTRY_TYPE_LABELS[s.entry_type]}</Td>
+                <Td>
+                  <Badge tone={s.status === "unknown" ? "warning" : "neutral"}>{STUDENT_STATUS_LABELS[s.status]}</Badge>
+                </Td>
+                <Td>{payText && <Badge tone={leaverRefunded ? "neutral" : PAY_TONE[f!.state]}>{payText}</Badge>}</Td>
+                <Td numeric>
                   {formatWon(f?.paid ?? 0)} / {f?.due == null ? "-" : formatWon(f.due)}
-                </td>
-                <td className={`border border-slate-200 px-2 py-1 ${payCls}`}>{payStatusText(f, s)}</td>
+                </Td>
                 {props.writable && (
-                  <td className="border border-slate-200 px-2 py-1">
-                    <button type="button" className={btn} disabled={props.busy} onClick={() => setEditing(s.id)}>수정</button>
-                  </td>
+                  <Td>
+                    <Button size="sm" disabled={props.busy} onClick={() => setEditing(s.id)}>수정</Button>
+                  </Td>
                 )}
               </tr>
             );
           })}
         </tbody>
-      </table>
-      </div>
+      </Table>
       {shown.length > page.length && (
-        <button type="button" className={btn} onClick={() => setLimit((n) => n + ROWS_PER_PAGE)}>
+        <Button size="sm" onClick={() => setLimit((n) => n + ROWS_PER_PAGE)}>
           {Math.min(ROWS_PER_PAGE, shown.length - page.length)}명 더 보기 ({page.length} / {shown.length}명 표시 중)
-        </button>
+        </Button>
       )}
     </div>
   );
@@ -218,64 +281,67 @@ function EditRow(props: { s: Student; busy: boolean; act: Act; yearId: number | 
   const [entryType, setEntryType] = useState<EntryType>(s.entry_type);
   return (
     <tr>
-      <td colSpan={8} className="border border-slate-200 bg-slate-50 px-2 py-2">
-        <div className="flex flex-wrap items-end gap-2 text-sm">
-          <span className="self-center font-medium">{s.student_no}</span>
-          <label>
-            이름
-            <input className={`${input} ml-1`} value={name} onChange={(e) => setName(e.target.value)} />
-          </label>
-          <label>
-            학적
-            <select className={`${input} ml-1`} value={status} onChange={(e) => setStatus(e.target.value as StudentStatus)}>
-              {STATUSES.map((v) => <option key={v} value={v}>{STUDENT_STATUS_LABELS[v]}</option>)}
-            </select>
-          </label>
-          <button
-            type="button"
-            className={btn}
-            disabled={busy || name.trim() === "" || (name.trim() === s.name && status === s.status)}
-            onClick={() => void act(async () => {
-              await updateStudent(s, name.trim(), status);
-              return "학생 정보를 고쳤습니다.";
-            }).then((ok) => ok && onClose())}
-          >
-            저장
-          </button>
-          <label>
-            회비 기준 연도
-            <input aria-label="회비 기준 연도" inputMode="numeric" className={`${input} ml-1 w-20`} value={cohort} onChange={(e) => setCohort(e.target.value.trim())} />
-          </label>
-          <button
-            type="button"
-            className={btn}
-            disabled={busy || yearId == null || cohortValue == null || cohortValue === s.cohort}
-            onClick={() => void act(async () => {
-              await requestChange(yearId!, "student_cohort", { student_id: s.id, cohort: cohortValue });
-              return REQUESTED;
-            }).then((ok) => ok && onClose())}
-          >
-            변경 요청
-          </button>
-          <label>
-            입학 구분
-            <select aria-label="입학 구분" className={`${input} ml-1`} value={entryType} onChange={(e) => setEntryType(e.target.value as EntryType)}>
-              {(Object.keys(ENTRY_TYPE_LABELS) as EntryType[]).map((t) => <option key={t} value={t}>{ENTRY_TYPE_LABELS[t]}</option>)}
-            </select>
-          </label>
-          <button
-            type="button"
-            className={btn}
-            aria-label="입학 구분 변경 요청"
-            disabled={busy || yearId == null || entryType === s.entry_type}
-            onClick={() => void act(async () => {
-              await requestChange(yearId!, "student_entry_type", { student_id: s.id, entry_type: entryType });
-              return REQUESTED;
-            }).then((ok) => ok && onClose())}
-          >
-            변경 요청
-          </button>
-          <button type="button" className="text-xs text-slate-600 underline" onClick={onClose}>닫기</button>
+      <td colSpan={8} className="bg-surface-muted px-3 py-3">
+        {/* Pinned to the left edge: on a phone the table is scrolled to the 수정 button when this opens */}
+        <div className="sticky left-3 flex max-w-[calc(100vw-3.5rem)] flex-wrap items-end gap-x-6 gap-y-3 whitespace-normal">
+          <div className="flex w-full items-center justify-between gap-3">
+            <p className="text-xs text-ink-muted">
+              <span className="mr-2 text-sm font-medium tabular-nums text-ink">{s.student_no}</span>
+              이름·학적은 바로 저장되고, 회비 기준 연도·입학 구분은 승인되면 반영됩니다. 한 가지를 처리하면 이 칸이 닫힙니다.
+            </p>
+            <Button variant="ghost" size="sm" onClick={onClose}>닫기</Button>
+          </div>
+          <div className="flex flex-wrap items-end gap-2">
+            <FormField label="이름" className="w-28 sm:w-32">
+              <Input value={name} onChange={(e) => setName(e.target.value)} />
+            </FormField>
+            <FormField label="학적" className="w-36 sm:w-40">
+              <Select value={status} onChange={(e) => setStatus(e.target.value as StudentStatus)}>
+                {STATUSES.map((v) => <option key={v} value={v}>{STUDENT_STATUS_LABELS[v]}</option>)}
+              </Select>
+            </FormField>
+            <Button
+              variant="primary"
+              disabled={busy || name.trim() === "" || (name.trim() === s.name && status === s.status)}
+              onClick={() => void act(async () => {
+                await updateStudent(s, name.trim(), status);
+                return "학생 정보를 고쳤습니다.";
+              }).then((ok) => ok && onClose())}
+            >
+              저장
+            </Button>
+          </div>
+          <div className="flex flex-wrap items-end gap-2">
+            <FormField label="회비 기준 연도" className="w-28">
+              <Input inputMode="numeric" value={cohort} onChange={(e) => setCohort(e.target.value.trim())} />
+            </FormField>
+            <Button
+              disabled={busy || yearId == null || cohortValue == null || cohortValue === s.cohort}
+              onClick={() => void act(async () => {
+                await requestChange(yearId!, "student_cohort", { student_id: s.id, cohort: cohortValue });
+                return REQUESTED;
+              }).then((ok) => ok && onClose())}
+            >
+              변경 요청
+            </Button>
+          </div>
+          <div className="flex flex-wrap items-end gap-2">
+            <FormField label="입학 구분" className="w-32">
+              <Select value={entryType} onChange={(e) => setEntryType(e.target.value as EntryType)}>
+                {(Object.keys(ENTRY_TYPE_LABELS) as EntryType[]).map((t) => <option key={t} value={t}>{ENTRY_TYPE_LABELS[t]}</option>)}
+              </Select>
+            </FormField>
+            <Button
+              aria-label="입학 구분 변경 요청"
+              disabled={busy || yearId == null || entryType === s.entry_type}
+              onClick={() => void act(async () => {
+                await requestChange(yearId!, "student_entry_type", { student_id: s.id, entry_type: entryType });
+                return REQUESTED;
+              }).then((ok) => ok && onClose())}
+            >
+              변경 요청
+            </Button>
+          </div>
         </div>
       </td>
     </tr>
@@ -289,6 +355,7 @@ const ROSTER_COLUMNS: ColumnSpec[] = [
   { key: "name", label: "이름", guess: /이름|성명/ },
   { key: "status", label: "학적 상태", optional: true, guess: /학적|상태/, guessValue: /재학|휴학|졸업|제적|자퇴|퇴학|전출|전과/ },
 ];
+const ROSTER_EXAMPLE = { header: ["학번", "이름", "학적 상태"], rows: [["20260001", "홍길동", "재학"], ["20260002", "김학생", "휴학"]] };
 
 function ImportTab({ students, orgId, busy, act, onDone }: { students: Student[]; orgId: number; busy: boolean; act: Act; onDone(): void }) {
   const [rows, setRows] = useState<Record<string, string>[]>([]);
@@ -335,43 +402,44 @@ function ImportTab({ students, orgId, busy, act, onDone }: { students: Student[]
   }
 
   return (
-    <div className="max-w-3xl space-y-3 text-sm">
-      <TableInput key={inputKey} columns={ROSTER_COLUMNS} disabled={busy} onRows={setRows} />
+    <section aria-label="명단 올리기" className="max-w-3xl space-y-3 text-sm">
+      <h3 className="text-base font-semibold text-ink">명단 올리기</h3>
+      <TableInput key={inputKey} columns={ROSTER_COLUMNS} example={ROSTER_EXAMPLE} disabled={busy} onRows={setRows} />
       {rows.length > 0 && (
         <div className="space-y-2">
           {hasStatus ? (
-            <fieldset className="space-y-1">
-              <legend className="mb-1">학적 상태 값 짝짓기</legend>
-              {values.map((v) => (
-                <label key={v} className="mr-3 inline-flex items-center gap-1">
-                  {v || "(빈 값)"} →
-                  <select className={input} value={statusOf(v)} onChange={(e) => setMapping((m) => ({ ...m, [v]: e.target.value as StudentStatus }))}>
-                    {STATUSES.map((s) => <option key={s} value={s}>{STUDENT_STATUS_LABELS[s]}</option>)}
-                  </select>
-                </label>
-              ))}
+            <fieldset className="space-y-2">
+              <legend className="mb-2 font-medium">학적 상태 값 짝짓기</legend>
+              <div className="flex flex-wrap gap-3">
+                {values.map((v) => (
+                  <FormField key={v} label={v || "(빈 값)"} className="w-44 max-w-full">
+                    <Select value={statusOf(v)} onChange={(e) => setMapping((m) => ({ ...m, [v]: e.target.value as StudentStatus }))}>
+                      {STATUSES.map((s) => <option key={s} value={s}>{STUDENT_STATUS_LABELS[s]}</option>)}
+                    </Select>
+                  </FormField>
+                ))}
+              </div>
             </fieldset>
           ) : (
-            <label className="block">
-              학적 상태 열이 없으면 모두
-              <select className={`${input} ml-1`} value={defaultStatus} onChange={(e) => setDefaultStatus(e.target.value as StudentStatus)}>
+            <FormField label="학적 상태 열이 없으면 모두" className="max-w-xs">
+              <Select value={defaultStatus} onChange={(e) => setDefaultStatus(e.target.value as StudentStatus)}>
                 {STATUSES.map((s) => <option key={s} value={s}>{STUDENT_STATUS_LABELS[s]}</option>)}
-              </select>
-            </label>
+              </Select>
+            </FormField>
           )}
         </div>
       )}
       {preview && (
-        <section aria-label="미리보기" className="space-y-2 rounded border border-slate-200 bg-white p-3">
-          <h3 className="font-medium text-slate-900">미리보기</h3>
-          <p>
+        <Card as="section" aria-label="미리보기" className="space-y-2">
+          <h4 className="font-medium text-ink">미리보기</h4>
+          <p className="tabular-nums">
             추가 {preview.added.length}명 · 변경 {preview.changed.length}명 ·{" "}
-            <span className={preview.unknown.length > 0 ? "font-semibold text-amber-700" : ""}>
+            <span className={preview.unknown.length > 0 ? "font-semibold text-warning" : ""}>
               상태 확인 필요로 바뀜 {preview.unknown.length}명
             </span>
           </p>
           {preview.unknown.length > 0 && (
-            <p className="text-amber-700">
+            <p className="text-warning">
               한 학년만 올리면 다른 학년의 재학·휴학 학생이 모두 '상태 확인 필요'가 됩니다. 학과 전체 명단인지 확인해 주세요.
             </p>
           )}
@@ -398,12 +466,12 @@ function ImportTab({ students, orgId, busy, act, onDone }: { students: Student[]
             )}
           />
           <PreviewList title="상태 확인 필요로 바뀜" total={preview.unknown.length} items={preview.unknown.slice(0, PREVIEW_MAX).map((s) => `${s.student_no} ${s.name}`)} />
-          <button type="button" className={primary} disabled={busy || preview.errors.length > 0} onClick={apply}>
+          <Button variant="primary" disabled={busy || preview.errors.length > 0} onClick={apply}>
             반영
-          </button>
-        </section>
+          </Button>
+        </Card>
       )}
-    </div>
+    </section>
   );
 }
 

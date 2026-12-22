@@ -1,15 +1,17 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Link } from "react-router";
 import { notify } from "./Toast";
+import Alert from "./ui/Alert";
+import Badge from "./ui/Badge";
+import Button from "./ui/Button";
+import Select from "./ui/Select";
+import { Table, Td, Th } from "./ui/Table";
 import type { DepositMatch } from "../lib/bankMatch";
 import { kstText } from "../lib/bank";
 import { createFromDeposit } from "../lib/db/deposits";
 import { listCategories } from "../lib/db/ledger";
 import { formatWon } from "../lib/ledgerFormat";
 import type { OrgContextValue } from "../types/org";
-
-const th = "border border-slate-200 bg-slate-50 px-2 py-1 text-left font-medium text-slate-600";
-const td = "border border-slate-200 px-2 py-1";
 
 /**
  * 입금 정리: student deposits turned into 학생회비 transactions in one go. The table is the preview: 확실 rows are
@@ -25,6 +27,7 @@ export default function DepositPanel({ ctx, matches, onChanged }: { ctx: OrgCont
   // make the same deposit again
   const [spent, setSpent] = useState<DepositMatch[] | null>(null);
   const mounted = useRef(true);
+  const uid = useId();
   useEffect(() => {
     mounted.current = true;
     return () => {
@@ -72,23 +75,27 @@ export default function DepositPanel({ ctx, matches, onChanged }: { ctx: OrgCont
   };
 
   return (
-    <section aria-label="입금 정리" className="space-y-2 rounded border border-slate-200 bg-white p-4">
-      <h3 className="text-sm font-semibold text-slate-900">
+    <section aria-label="입금 정리" className="space-y-2">
+      <h3 className="text-base font-semibold text-ink">
         입금 정리 · 확실 {sure}건 · 확인 필요 {rows.length - sure}건
       </h3>
-      <p className="text-xs text-slate-600">
+      <p className="text-xs text-ink-muted">
         이름과 학번 뒤 3자리(또는 전체 학번)가 맞는 학생회비 입금입니다. 체크한 입금마다 학생회비 거래를 만들어 제출하고 은행 입금과 연결하며, 승인은 건마다 총무·학회장이 합니다.
       </p>
-      {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
+      {error && <Alert tone="danger" role="alert">{error}</Alert>}
       {rows.length > 0 && (
         <>
-        <div className="overflow-x-auto">
-          <table className="w-full border-collapse text-sm">
+          <Table>
             <thead>
               <tr>
-                {["", "일시", "보낸분/받는분", "입금", "학생", "기준 회비", "상태"].map((h, i) => (
-                  <th key={i} className={th}>{h}</th>
-                ))}
+                <Th aria-label="선택" />
+                {/* The matched student and the reason come first: on a phone they must be in view next to the tick box */}
+                <Th>학생</Th>
+                <Th>상태</Th>
+                <Th numeric>일시</Th>
+                <Th>보낸분/받는분</Th>
+                <Th numeric>입금</Th>
+                <Th numeric>기준 회비</Th>
               </tr>
             </thead>
             <tbody>
@@ -97,29 +104,25 @@ export default function DepositPanel({ ctx, matches, onChanged }: { ctx: OrgCont
                 const existing = existingOf(m);
                 const blocked = existing.length > 0;
                 return (
-                  <tr key={m.row.id} className="align-top">
-                    <td className={td}>
+                  <tr key={m.row.id}>
+                    <Td>
                       <input
                         type="checkbox"
+                        id={`${uid}-${m.row.id}`}
+                        name={`${uid}-${m.row.id}`}
+                        className="h-4 w-4 accent-brand"
                         aria-label={`${m.row.counterparty} 입금 선택`}
                         checked={isOn(m)}
                         disabled={locked || blocked || picked == null}
                         onChange={(e) => setTicked(new Map(ticked).set(m.row.id, e.target.checked))}
                       />
-                    </td>
-                    <td className={`${td} whitespace-nowrap`}>{kstText(m.row.occurred_at)}</td>
-                    <td className={td}>
-                      {m.row.counterparty}
-                      {m.row.remit_memo && <span className="block text-xs text-slate-500">{m.row.remit_memo}</span>}
-                    </td>
-                    <td className={`${td} text-right tabular-nums`}>{formatWon(m.row.in_amount)}</td>
-                    <td className={td}>
+                    </Td>
+                    <Td className="min-w-36 sm:min-w-44">
                       {m.candidates.length === 1 ? (
                         `${m.candidates[0].student.name}(${m.candidates[0].student.student_no})`
                       ) : (
-                        <select
+                        <Select
                           aria-label={`${m.row.counterparty} 학생 선택`}
-                          className="rounded border border-slate-300 px-1 py-0.5 text-sm"
                           value={chosen.get(m.row.id) ?? ""}
                           disabled={locked}
                           onChange={(e) => setChosen(new Map(chosen).set(m.row.id, Number(e.target.value)))}
@@ -128,13 +131,12 @@ export default function DepositPanel({ ctx, matches, onChanged }: { ctx: OrgCont
                           {m.candidates.map((c) => (
                             <option key={c.student.id} value={c.student.id}>{c.student.name}({c.student.student_no})</option>
                           ))}
-                        </select>
+                        </Select>
                       )}
-                    </td>
-                    <td className={`${td} text-right tabular-nums`}>{picked?.due != null ? formatWon(picked.due) : "—"}</td>
-                    <td className={td}>
+                    </Td>
+                    <Td className="min-w-40 sm:min-w-48">
                       {blocked ? (
-                        <span className="text-xs text-amber-700">
+                        <span className="text-xs text-warning">
                           이 학생의 같은 금액 거래가 이미 제출되어 있습니다(
                           {existing.map((t, i) => (
                             <span key={t.id}>
@@ -145,20 +147,29 @@ export default function DepositPanel({ ctx, matches, onChanged }: { ctx: OrgCont
                           ). 아래 목록의 '거래 찾기'로 연결해 주세요.
                         </span>
                       ) : m.kind === "sure" ? (
-                        <span className="text-xs text-green-700">확실</span>
+                        <Badge tone="success">확실</Badge>
                       ) : (
-                        <span className="text-xs text-amber-700">확인 필요 · {m.reason}</span>
+                        <>
+                          <Badge tone="warning">확인 필요</Badge>
+                          <span className="mt-1 block text-xs text-ink-muted">{m.reason}</span>
+                        </>
                       )}
-                    </td>
+                    </Td>
+                    <Td numeric>{kstText(m.row.occurred_at)}</Td>
+                    <Td className="min-w-28">
+                      {m.row.counterparty}
+                      {m.row.remit_memo && <span className="block text-xs text-ink-muted">{m.row.remit_memo}</span>}
+                    </Td>
+                    <Td numeric className="text-income">{formatWon(m.row.in_amount)}</Td>
+                    <Td numeric>{picked?.due != null ? formatWon(picked.due) : "—"}</Td>
                   </tr>
                 );
               })}
             </tbody>
-          </table>
-        </div>
-        <button type="button" className="rounded bg-slate-900 px-3 py-1.5 text-sm text-white disabled:opacity-50" disabled={locked || todo.length === 0} onClick={() => void run()}>
-          {busy ? "만드는 중…" : `선택한 ${todo.length}건 만들기`}
-        </button>
+          </Table>
+          <Button variant="primary" disabled={locked || todo.length === 0} onClick={() => void run()}>
+            {busy ? "만드는 중…" : `선택한 ${todo.length}건 만들기`}
+          </Button>
         </>
       )}
     </section>

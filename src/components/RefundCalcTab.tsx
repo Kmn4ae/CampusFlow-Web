@@ -2,7 +2,8 @@ import { useMemo, useState } from "react";
 import { useNavigate } from "react-router";
 import RefundCalculator from "./RefundCalculator";
 import StudentPicker from "./StudentPicker";
-import { btn, primary } from "./FeeTabs";
+import Button from "./ui/Button";
+import Card from "./ui/Card";
 import type { StudentFee } from "../lib/fees";
 import { formatWon } from "../lib/ledgerFormat";
 import { INITIAL_CALC, calcToQuery, calculateRefund, toInput, type CalcState } from "../lib/refund";
@@ -31,38 +32,37 @@ export default function RefundCalcTab({
   );
   const result = input ? calculateRefund(input) : null;
   return (
-    <div className="max-w-xl space-y-3 text-sm">
+    <Card className="max-w-xl space-y-3 text-sm">
       <StudentPicker students={students} value={studentId} onChange={setStudentId} />
       {student && (
         <RefundCalculator student={student} fee={fee} policy={policy?.policy ?? null} state={state} result={result} onChange={setState} />
       )}
       {student && writable && (
         <div className="space-y-1">
-          <button
-            type="button"
-            className={primary}
+          <Button
+            variant="primary"
             disabled={result == null || result.calculatedAmount < 1}
             onClick={() => navigate(`/ledger/new?${calcToQuery(student.id, state)}`)}
           >
             환불 지출 작성
-          </button>
+          </Button>
           {result != null && result.calculatedAmount < 1 && (
-            <p className="text-xs text-slate-600">환불할 금액이 0원이면 지출을 만들 수 없습니다(지출은 1원 이상).</p>
+            <p className="text-xs text-ink-muted">환불할 금액이 0원이면 지출을 만들 수 없습니다(지출은 1원 이상).</p>
           )}
           {result == null && policy != null && state.reason !== "overpayment" && (
-            <p className="text-xs text-amber-700">환불 계산에 필요한 값을 확인하세요(등록한 학기 수 0~20, 물품 수량 0~100).</p>
+            <p className="text-xs text-warning">환불 계산에 필요한 값을 확인하세요(등록한 학기 수 0~20, 물품 수량 0~100).</p>
           )}
           {result == null && state.reason !== "overpayment" && !policy && (
-            <p className="text-xs text-slate-600">
+            <p className="text-xs text-ink-muted">
               세칙 없이 환불하려면 장부에서 '환불' 지출을 직접 작성해 금액과 사유를 적을 수 있습니다.{" "}
-              <button type="button" className={btn} onClick={() => navigate(`/ledger/new?${calcToQuery(student.id, state)}`)}>
+              <Button size="sm" onClick={() => navigate(`/ledger/new?${calcToQuery(student.id, state)}`)}>
                 직접 작성
-              </button>
+              </Button>
             </p>
           )}
         </div>
       )}
-      {student && fee && fee.paid > 0 && <p className="text-xs text-slate-500">순납부액 {formatWon(fee.paid)} 기준</p>}
-    </div>
+      {student && fee && fee.paid > 0 && <p className="text-xs text-ink-muted">순납부액 {formatWon(fee.paid)} 기준</p>}
+    </Card>
   );
 }

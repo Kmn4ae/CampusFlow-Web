@@ -1,5 +1,13 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import { decodeText, parseTable } from "../lib/tableText";
+import { notify } from "./Toast";
+import Alert from "./ui/Alert";
+import Button from "./ui/Button";
+import FileDropzone from "./ui/FileDropzone";
+import FormField from "./ui/FormField";
+import Select from "./ui/Select";
+import { Table, Td, Th } from "./ui/Table";
+import Textarea from "./ui/Textarea";
 
 export interface ColumnSpec {
   key: string;
@@ -45,15 +53,20 @@ function guessColumns(head: string[], columns: ColumnSpec[], header: boolean): n
  */
 export default function TableInput({
   columns,
+  example,
   disabled,
   onRows,
 }: {
   columns: ColumnSpec[];
+  example?: { header: string[]; rows: string[][] }; // made-up lines in the shape the columns are guessed from
   disabled?: boolean;
   onRows(rows: Record<string, string>[]): void;
 }) {
   const [text, setText] = useState("");
   const [fileNote, setFileNote] = useState<string | null>(null);
+  const [fileName, setFileName] = useState<string | null>(null);
+  const [copyFailed, setCopyFailed] = useState(false);
+  const checkboxId = useId();
   const [headerOverride, setHeaderOverride] = useState<boolean | null>(null);
   const reads = useRef(0); // a file read that finishes after newer input must not replace it
   const table = useMemo(() => parseTable(text), [text]);
@@ -72,14 +85,14 @@ export default function TableInput({
   }, [table, header, idxKey, columns]); // idx is read through idxKey
   useEffect(() => onRows(rows), [rows]); // onRows: the parent's setter
 
-  async function readFile(file: File | undefined) {
-    if (!file) return;
+  async function readFile(file: File) {
     const read = ++reads.current;
     setFileNote(null);
     try {
       const decoded = decodeText(await file.arrayBuffer());
       if (read !== reads.current) return;
       setText(decoded);
+      setFileName(file.name);
       setHeaderOverride(null);
       setPicks({});
     } catch {
@@ -87,52 +100,91 @@ export default function TableInput({
     }
   }
 
+  // A drop is not filtered by `accept`: an .xlsx would be read as text
+  function pickFile(file: File) {
+    reads.current++; // the newest pick wins: a file still being read must not arrive after this one is refused
+    if (!file.name.toLowerCase().endsWith(".csv")) return setFileNote("CSV 파일(.csv)만 올릴 수 있습니다. 엑셀에서 파일 형식을 'CSV'로 골라 저장해 주세요.");
+    void readFile(file);
+  }
+
+  // The header line only: a sample line left in the sheet would overwrite a real 학번
+  async function copyHeader() {
+    setCopyFailed(false);
+    try {
+      await navigator.clipboard.writeText(example!.header.join("\t"));
+      notify("머리글 줄을 복사했습니다. 엑셀에 붙여넣고 아랫줄부터 내용을 채워 주세요.");
+    } catch {
+      setCopyFailed(true);
+    }
+  }
+
   const colName = (i: number) => (header && head[i]?.trim() ? `${i + 1}열 · ${head[i].trim()}` : `${i + 1}열`);
   return (
-    <div className="space-y-2 text-sm">
-      <label className="block">
-        엑셀에서 표를 복사해 붙여넣기
-        <textarea
-          className="mt-1 h-28 w-full rounded border border-slate-300 px-2 py-1 font-mono text-xs"
+    <div className="space-y-3 text-sm">
+      {example && (
+        <div className="space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <p className="font-medium text-ink-muted">붙여넣기 예시(가상의 값)</p>
+            <Button size="sm" onClick={() => void copyHeader()}>양식 복사</Button>
+          </div>
+          <Table aria-label="붙여넣기 예시" className="whitespace-nowrap">
+            <thead>
+              <tr>{example.header.map((h) => <Th key={h}>{h}</Th>)}</tr>
+            </thead>
+            <tbody>
+              {example.rows.map((r) => (
+                <tr key={r.join()}>{r.map((v, i) => <Td key={i} className="text-ink-muted">{v}</Td>)}</tr>
+              ))}
+            </tbody>
+          </Table>
+          <p className="text-xs text-ink-muted">'양식 복사'는 머리글 줄만 복사합니다.</p>
+          {copyFailed && (
+            <Alert tone="warning" role="alert">복사하지 못했습니다. 예시의 머리글 줄을 직접 선택해 복사해 주세요.</Alert>
+          )}
+        </div>
+      )}
+      <FormField label="엑셀에서 표를 복사해 붙여넣기">
+        <Textarea
+          className="h-28 font-mono"
           value={text}
           disabled={disabled}
           onChange={(e) => {
             reads.current++;
             setText(e.target.value);
+            setFileName(null);
             setHeaderOverride(null);
             setPicks({});
           }}
         />
-      </label>
-      <label className="block">
-        또는 CSV 파일
-        <input type="file" accept=".csv,text/csv" className="ml-2 text-xs" disabled={disabled} onChange={(e) => void readFile(e.target.files?.[0])} />
-      </label>
-      {fileNote && <p role="alert" className="text-red-600">{fileNote}</p>}
+      </FormField>
+      <FileDropzone label="또는 CSV 파일" accept=".csv,text/csv" disabled={disabled} fileName={fileName} onPick={pickFile} />
+      {fileNote && <Alert tone="danger" role="alert">{fileNote}</Alert>}
       {table.length > 0 && (
-        <div className="space-y-2 rounded border border-slate-200 bg-slate-50 p-2">
+        <div className="space-y-3 rounded-lg bg-surface-muted p-3">
           <label className="flex items-center gap-2">
-            <input type="checkbox" checked={header} onChange={(e) => setHeaderOverride(e.target.checked)} />
+            <input
+              type="checkbox"
+              id={checkboxId}
+              name={checkboxId}
+              className="h-4 w-4 accent-brand"
+              checked={header}
+              onChange={(e) => setHeaderOverride(e.target.checked)}
+            />
             첫 줄은 열 이름
           </label>
           <div className="flex flex-wrap gap-3">
-            {columns.map((c) => (
-              <label key={c.key}>
-                {c.label}
-                <select
-                  className="ml-1 rounded border border-slate-300 px-1 py-0.5"
-                  value={idx[columns.indexOf(c)]}
-                  onChange={(e) => setPicks((p) => ({ ...p, [c.key]: Number(e.target.value) }))}
-                >
+            {columns.map((c, ci) => (
+              <FormField key={c.key} label={c.label} className="w-40 max-w-full">
+                <Select value={idx[ci]} onChange={(e) => setPicks((p) => ({ ...p, [c.key]: Number(e.target.value) }))}>
                   <option value={-1}>{c.optional ? "선택 안 함" : "열 고르기"}</option>
                   {Array.from({ length: width }, (_, i) => (
                     <option key={i} value={i}>{colName(i)}</option>
                   ))}
-                </select>
-              </label>
+                </Select>
+              </FormField>
             ))}
           </div>
-          <p className="text-xs text-slate-500">
+          <p className="text-xs text-ink-muted">
             {(header ? table.length - 1 : table.length)}줄
           </p>
         </div>

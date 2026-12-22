@@ -1,12 +1,23 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router";
-import { REQUESTED, btn, input, primary } from "../components/FeeTabs";
+import { REQUESTED } from "../components/FeeTabs";
+import Alert from "../components/ui/Alert";
+import Badge, { type BadgeTone } from "../components/ui/Badge";
+import Button from "../components/ui/Button";
+import Card from "../components/ui/Card";
+import EmptyState from "../components/ui/EmptyState";
+import FormField from "../components/ui/FormField";
+import Input from "../components/ui/Input";
+import PageHeader from "../components/ui/PageHeader";
+import Select from "../components/ui/Select";
+import { Table, Td, Th } from "../components/ui/Table";
 import { useEventData, type EventsLoaded } from "../hooks/useEventData";
 import { useRosterData } from "../hooks/useRosterData";
 import { addEventParticipants, removeEventParticipant } from "../lib/db/events";
 import { requestChange } from "../lib/db/ledger";
 import {
   EVENT_PAY_STATE_LABELS,
+  type EventPayState,
   MAX_PARTICIPANT_NAME,
   eventPaid,
   eventSummary,
@@ -25,6 +36,8 @@ const HINTS: Record<EventFeeKind, string> = {
   faculty: "",
   external: "",
 };
+
+const PAY_TONE: Record<EventPayState, BadgeTone> = { no_fee: "neutral", waived: "neutral", unpaid: "warning", partial: "warning", paid: "success", diff: "success" };
 
 /** One staged participant before 등록: a roster student or a name. */
 interface Staged {
@@ -48,7 +61,7 @@ export default function EventsPage({ ctx }: { ctx: OrgContextValue }) {
   const events = ev.data?.events ?? [];
   const selected = events.find((e) => e.id === eventId) ?? events.find((e) => !e.hidden) ?? events[0] ?? null;
 
-  if (!ctx.organization || !ctx.year) return <p className="text-slate-500">선택된 학과·회계연도가 없습니다.</p>;
+  if (!ctx.organization || !ctx.year) return <p className="text-sm text-ink-muted">선택된 학과·회계연도가 없습니다.</p>;
 
   // Writes keep the controls locked until what they changed has been read again
   const locked = rd.busy || rd.loading || ev.loading || ev.error != null || (roster && rd.error != null);
@@ -61,43 +74,39 @@ export default function EventsPage({ ctx }: { ctx: OrgContextValue }) {
     });
 
   return (
-    <div className="space-y-4">
-      <Link to="/ledger" className="inline-block text-sm text-slate-600 underline">← 장부</Link>
-      <h2 className="text-xl font-semibold text-slate-900">행사 참가비</h2>
-      {rd.actionError && <p role="alert" className="text-sm text-red-600">{rd.actionError}</p>}
+    <div className="space-y-6 break-words break-keep">
+      <PageHeader title="행사 참가비" back={{ to: "/ledger", label: "장부" }} />
+      {rd.actionError && <Alert tone="danger" role="alert">{rd.actionError}</Alert>}
       {ev.error && (
-        <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-red-600">
-          <span>{ev.error}</span>
-          <button type="button" className={btn} disabled={ev.loading} onClick={ev.reload}>다시 불러오기</button>
-        </div>
+        <Alert tone="danger" role="alert" action={<Button size="sm" disabled={ev.loading} onClick={ev.reload}>다시 불러오기</Button>}>
+          {ev.error}
+        </Alert>
       )}
       {roster && rd.error && (
-        <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-red-600">
-          <span>{rd.error}</span>
-          <button type="button" className={btn} disabled={rd.loading} onClick={rd.reload}>명단 다시 불러오기</button>
-        </div>
+        <Alert tone="danger" role="alert" action={<Button size="sm" disabled={rd.loading} onClick={rd.reload}>명단 다시 불러오기</Button>}>
+          {rd.error}
+        </Alert>
       )}
-      {!ev.data && !ev.error && <p className="text-slate-500">불러오는 중…</p>}
+      {!ev.data && !ev.error && <p className="text-sm text-ink-muted">불러오는 중…</p>}
       {ev.data && events.length === 0 && (
-        <p className="text-sm text-slate-500">
-          이 연도에 행사가 없습니다. <Link to="/settings" className="underline">설정</Link>의 항목·행사에서 행사를 추가해 주세요.
-        </p>
+        <EmptyState
+          title="이 연도에 행사가 없습니다."
+          description={
+            <>
+              <Link to="/settings" className="focus-ring rounded text-brand underline">설정</Link>의 항목·행사에서 행사를 추가해 주세요.
+            </>
+          }
+        />
       )}
       {ev.data && selected && (
         <>
-          <label className="block text-sm">
-            행사
-            <select
-              className={`${input} ml-2`}
-              value={selected.id}
-              disabled={locked}
-              onChange={(e) => setEventId(Number(e.target.value))}
-            >
+          <FormField label="행사" className="max-w-xs">
+            <Select value={selected.id} disabled={locked} onChange={(e) => setEventId(Number(e.target.value))}>
               {events.map((e) => (
                 <option key={e.id} value={e.id}>{e.name}{e.hidden ? " (숨김)" : ""}</option>
               ))}
-            </select>
-          </label>
+            </Select>
+          </FormField>
           <FeeStandards
             data={ev.data}
             eventId={selected.id}
@@ -119,7 +128,7 @@ export default function EventsPage({ ctx }: { ctx: OrgContextValue }) {
               />
             )
           ) : (
-            <p className="text-sm text-slate-500">참가자와 납부 현황은 진행 중이거나 인계 대기 중인 연도의 임원만 볼 수 있습니다.</p>
+            <p className="text-sm text-ink-muted">참가자와 납부 현황은 진행 중이거나 인계 대기 중인 연도의 임원만 볼 수 있습니다.</p>
           )}
         </>
       )}
@@ -143,13 +152,13 @@ function FeeStandards(props: {
 
   return (
     <section className="space-y-2">
-      <h3 className="font-medium text-slate-900">참가비 기준</h3>
-      <table className="w-full max-w-2xl text-left text-sm" aria-label="참가비 기준">
-        <thead className="text-slate-500">
+      <h3 className="text-base font-semibold text-ink">참가비 기준</h3>
+      <Table aria-label="참가비 기준">
+        <thead>
           <tr>
-            <th className="py-1">대상</th>
-            <th className="py-1">현재 기준</th>
-            {props.canRequest && <th className="py-1">변경 요청</th>}
+            <Th>대상</Th>
+            <Th numeric>현재 기준</Th>
+            {props.canRequest && <Th>변경 요청</Th>}
           </tr>
         </thead>
         <tbody>
@@ -159,44 +168,46 @@ function FeeStandards(props: {
             const parsed = parseFeeAmount(text);
             const label = EVENT_FEE_KIND_LABELS[kind];
             return (
-              <tr key={kind} className="border-t border-slate-100 align-top">
-                <td className="py-1">
+              <tr key={kind}>
+                <Td className="min-w-40">
                   {label}
-                  {HINTS[kind] && <span className="block text-xs text-slate-500">{HINTS[kind]}</span>}
-                </td>
-                <td className="py-1">{current == null ? "기준 없음" : current === 0 ? "면제(0원)" : formatWon(current)}</td>
+                  {HINTS[kind] && <span className="block text-xs text-ink-muted">{HINTS[kind]}</span>}
+                </Td>
+                <Td numeric>{current == null ? "기준 없음" : current === 0 ? "면제(0원)" : formatWon(current)}</Td>
                 {props.canRequest && (
-                  <td className="py-1">
-                    <input
-                      aria-label={`${label} 새 금액`}
-                      inputMode="numeric"
-                      className={`${input} mr-2 w-28`}
-                      value={text}
-                      disabled={busy}
-                      onChange={(e) => setDrafts({ ...drafts, [kind]: e.target.value })}
-                    />
-                    <button
-                      type="button"
-                      className={btn}
-                      disabled={busy || text.trim() === "" || parsed.value == null}
-                      onClick={async () => {
-                        if (await props.request(async () => {
-                          await requestChange(props.yearId, "event_fee", { event_id: eventId, kind, amount: parsed.value });
-                          return REQUESTED;
-                        })) setDrafts({ ...drafts, [kind]: "" });
-                      }}
-                    >
-                      변경 요청
-                    </button>
-                    {text.trim() !== "" && parsed.error && <span role="alert" className="ml-2 text-xs text-red-600">{parsed.error}</span>}
-                  </td>
+                  <Td>
+                    <div className="flex flex-col items-start gap-2 sm:flex-row sm:items-center">
+                      <div className="w-24 shrink-0 sm:w-28">
+                        <Input
+                          aria-label={`${label} 새 금액`}
+                          inputMode="numeric"
+                          value={text}
+                          disabled={busy}
+                          onChange={(e) => setDrafts({ ...drafts, [kind]: e.target.value })}
+                        />
+                      </div>
+                      <Button
+                        size="sm"
+                        disabled={busy || text.trim() === "" || parsed.value == null}
+                        onClick={async () => {
+                          if (await props.request(async () => {
+                            await requestChange(props.yearId, "event_fee", { event_id: eventId, kind, amount: parsed.value });
+                            return REQUESTED;
+                          })) setDrafts({ ...drafts, [kind]: "" });
+                        }}
+                      >
+                        변경 요청
+                      </Button>
+                    </div>
+                    {text.trim() !== "" && parsed.error && <span role="alert" className="mt-1 block text-xs text-danger">{parsed.error}</span>}
+                  </Td>
                 )}
               </tr>
             );
           })}
         </tbody>
-      </table>
-      <p className="text-xs text-slate-500">0원은 면제입니다. 변경은 승인 요청을 거쳐 반영됩니다.</p>
+      </Table>
+      <p className="text-xs text-ink-muted">0원은 면제입니다. 변경은 승인 요청을 거쳐 반영됩니다.</p>
     </section>
   );
 }
@@ -256,51 +267,48 @@ function Participants(props: {
 
   return (
     <section className="space-y-3">
-      <h3 className="font-medium text-slate-900">참가자 {summary.count}명</h3>
+      <h3 className="text-base font-semibold text-ink">참가자 {summary.count}명</h3>
       {props.canEdit && (
-        <div className="max-w-2xl space-y-2 rounded border border-slate-200 p-3 text-sm">
+        <Card className="max-w-2xl space-y-3 text-sm">
           <p className="font-medium">참가자 등록</p>
-          <label className="block">
-            학생 검색 (학번·이름)
-            <input className={`${input} w-full`} value={query} disabled={busy} onChange={(e) => setQuery(e.target.value)} />
-          </label>
+          <FormField label="학생 검색 (학번·이름)">
+            <Input value={query} disabled={busy} onChange={(e) => setQuery(e.target.value)} />
+          </FormField>
           {matches.length > 0 && (
-            <ul className="divide-y divide-slate-100 rounded border border-slate-200" aria-label="학생 검색 결과">
+            <ul className="divide-y divide-slate-200/80 rounded-lg border border-slate-200/80" aria-label="학생 검색 결과">
               {matches.map((s) => (
-                <li key={s.id} className="flex items-center gap-2 px-2 py-1">
-                  <span className="flex-1">
+                <li key={s.id} className="flex items-center gap-2 px-3 py-1.5">
+                  <span className="min-w-0 flex-1">
                     {s.student_no} {s.name}
-                    <span className="ml-1 text-xs text-slate-500">{cohortLabel(s.cohort)} · {STUDENT_STATUS_LABELS[s.status]}</span>
+                    <span className="ml-1 text-xs text-ink-muted">{cohortLabel(s.cohort)} · {STUDENT_STATUS_LABELS[s.status]}</span>
                   </span>
-                  <button
-                    type="button"
-                    className={btn}
+                  <Button
+                    size="sm"
+                    disabled={busy}
                     onClick={() => {
                       setStaged([...staged, { key: `s${s.id}`, label: `${s.student_no} ${s.name}`, input: { kind: "student", student_id: s.id } }]);
                       setQuery("");
                     }}
                   >
                     추가
-                  </button>
+                  </Button>
                 </li>
               ))}
             </ul>
           )}
-          <div className="flex flex-wrap items-end gap-2">
-            <label>
-              교수·외부
-              <select aria-label="구분" className={`${input} ml-2`} value={kind} onChange={(e) => setKind(e.target.value as typeof kind)}>
+          <div className="flex flex-wrap items-start gap-2">
+            <FormField label="교수·외부" className="w-28">
+              <Select aria-label="구분" value={kind} onChange={(e) => setKind(e.target.value as typeof kind)}>
                 <option value="faculty">{PARTICIPANT_KIND_LABELS.faculty}</option>
                 <option value="external">{PARTICIPANT_KIND_LABELS.external}</option>
-              </select>
-            </label>
-            <label>
-              이름
-              <input className={`${input} ml-2 w-40`} value={name} disabled={busy} onChange={(e) => setName(e.target.value)} />
-            </label>
-            <button
-              type="button"
-              className={btn}
+              </Select>
+            </FormField>
+            <FormField label="이름" className="w-44" error={nameError}>
+              <Input value={name} disabled={busy} onChange={(e) => setName(e.target.value)} />
+            </FormField>
+            {/* mt-[26px]: level with the inputs, below the field labels */}
+            <Button
+              className="sm:mt-[26px]"
               disabled={busy || trimmed === "" || nameError != null}
               onClick={() => {
                 setStaged([...staged, { key: `n${staged.length}${kind}${trimmed}`, label: `${trimmed} (${PARTICIPANT_KIND_LABELS[kind]})`, input: { kind, name: trimmed } }]);
@@ -308,71 +316,70 @@ function Participants(props: {
               }}
             >
               이름으로 추가
-            </button>
-            {nameError && <span role="alert" className="text-xs text-red-600">{nameError}</span>}
+            </Button>
           </div>
           {staged.length > 0 && (
-            <div className="space-y-1">
+            <div className="space-y-2">
               <ul aria-label="등록할 참가자" className="space-y-0.5">
                 {staged.map((s) => (
-                  <li key={s.key} className="flex gap-2">
-                    <span className="flex-1">{s.label}</span>
-                    <button type="button" className="text-xs text-slate-600 underline" onClick={() => setStaged(staged.filter((x) => x !== s))}>빼기</button>
+                  <li key={s.key} className="flex items-center gap-2">
+                    <span className="min-w-0 flex-1">{s.label}</span>
+                    <Button variant="ghost" size="sm" onClick={() => setStaged(staged.filter((x) => x !== s))}>빼기</Button>
                   </li>
                 ))}
               </ul>
-              <button type="button" className={primary} disabled={busy} onClick={() => void register()}>
+              <Button variant="primary" disabled={busy} onClick={() => void register()}>
                 {staged.length}명 등록
-              </button>
-              <p className="text-xs text-slate-500">같은 행사에 이미 등록된 학생, 같은 구분·이름의 교수·외부는 한 번만 등록되어 건너뜁니다.</p>
+              </Button>
+              <p className="text-xs text-ink-muted">같은 행사에 이미 등록된 학생, 같은 구분·이름의 교수·외부는 한 번만 등록되어 건너뜁니다.</p>
             </div>
           )}
-        </div>
+        </Card>
       )}
       {views.length === 0 ? (
-        <p className="text-sm text-slate-500">등록된 참가자가 없습니다.</p>
+        <EmptyState title="등록된 참가자가 없습니다." />
       ) : (
         <>
-          <p className="text-sm text-slate-700">
+          <p className="text-sm tabular-nums text-ink-muted">
             받을 금액 {formatWon(summary.due)} · 낸 금액 {formatWon(summary.paid)} · 미납액 {formatWon(summary.outstanding)} · 미납·부분 납부{" "}
             {summary.unpaidCount}명
           </p>
-          <table className="w-full text-left text-sm" aria-label="참가자 목록">
-            <thead className="text-slate-500">
+          <Table aria-label="참가자 목록">
+            <thead>
               <tr>
-                <th className="py-1">참가자</th>
-                <th className="py-1">적용 참가비</th>
-                <th className="py-1 text-right">받을 금액</th>
-                <th className="py-1 text-right">낸 금액</th>
-                <th className="py-1">상태</th>
-                {props.canEdit && <th className="py-1" />}
+                <Th>참가자</Th>
+                <Th>상태</Th>
+                <Th>적용 참가비</Th>
+                <Th numeric>받을 금액</Th>
+                <Th numeric>낸 금액</Th>
+                {props.canEdit && <Th aria-label="작업" />}
               </tr>
             </thead>
             <tbody>
               {views.map((v) => (
-                <tr key={v.participant.id} className="border-t border-slate-100">
-                  <td className="py-1">
+                <tr key={v.participant.id}>
+                  <Td className="min-w-40">
                     {v.label}
-                    <span className="ml-1 text-xs text-slate-500">{PARTICIPANT_KIND_LABELS[v.participant.kind]}</span>
-                  </td>
-                  <td className="py-1">
+                    <span className="ml-1 text-xs text-ink-muted">{PARTICIPANT_KIND_LABELS[v.participant.kind]}</span>
+                  </Td>
+                  <Td>
+                    <Badge tone={PAY_TONE[v.state]}>{EVENT_PAY_STATE_LABELS[v.state]}</Badge>
+                  </Td>
+                  <Td className="whitespace-nowrap">
                     {EVENT_FEE_KIND_LABELS[v.feeKind]}
-                    {v.noCohortFee && <span className="ml-1 rounded bg-amber-100 px-1.5 text-xs text-amber-800">회비 기준 없음</span>}
-                  </td>
-                  <td className="py-1 text-right">{v.due == null ? "-" : formatWon(v.due)}</td>
-                  <td className="py-1 text-right">{formatWon(v.paid)}</td>
-                  <td className="py-1">{EVENT_PAY_STATE_LABELS[v.state]}</td>
+                    {v.noCohortFee && <Badge tone="warning" className="ml-1">회비 기준 없음</Badge>}
+                  </Td>
+                  <Td numeric>{v.due == null ? "-" : formatWon(v.due)}</Td>
+                  <Td numeric>{formatWon(v.paid)}</Td>
                   {props.canEdit && (
-                    <td className="py-1">
-                      <button type="button" className={btn} disabled={busy} onClick={() => void remove(v.participant.id, v.label)}>
-                        빼기
-                      </button>
-                    </td>
+                    <Td>
+                      <Button size="sm" disabled={busy} onClick={() => void remove(v.participant.id, v.label)}>빼기</Button>
+                    </Td>
                   )}
                 </tr>
               ))}
             </tbody>
-          </table>
+          </Table>
         </>
       )}
     </section>

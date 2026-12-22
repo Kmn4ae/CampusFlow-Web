@@ -31,6 +31,7 @@ const openImport = () => fireEvent.click(screen.getByRole("button", { name: "+ �
 const paste = (text: string) => fireEvent.change(screen.getByLabelText("엑셀에서 표를 복사해 붙여넣기"), { target: { value: text } });
 
 beforeEach(() => {
+  vi.mocked(notify).mockClear();
   vi.mocked(loadFeeData).mockResolvedValue(data);
   vi.mocked(ledgerErrorMessage).mockImplementation((e) => e?.message ?? "");
   vi.mocked(importRoster).mockResolvedValue({ added: 1, updated: 1, unknown: 0 });
@@ -207,7 +208,10 @@ describe("StudentsPage", () => {
     renderPage();
     expect(screen.getByRole("heading", { name: "학생 명단" })).toBeInTheDocument();
     expect(await screen.findByText("김가나")).toBeInTheDocument();
-    expect(screen.getByText("전체 3명 · 미납 1명 · 금액 불일치 0명 · 상태 확인 필요 0명")).toBeInTheDocument();
+    // the summary sentence became four filter cards
+    for (const name of ["전체 3명", "미납 1명", "금액 불일치 0명", "상태 확인 필요 0명"]) {
+      expect(screen.getByRole("button", { name })).toBeInTheDocument();
+    }
     expect(screen.queryByRole("tab")).not.toBeInTheDocument();
     expect(screen.queryByText("받아야 할 금액")).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "기준 설정" })).not.toBeInTheDocument();
@@ -336,6 +340,113 @@ describe("StudentsPage", () => {
     expect(within(screen.getByText("김가나").closest("tr")!).getByRole("button", { name: "수정" })).toBeDisabled();
     await user.click(screen.getByRole("button", { name: "명단 다시 불러오기" }));
     await waitFor(() => expect(within(screen.getByText("김가나").closest("tr")!).getByRole("button", { name: "수정" })).toBeEnabled());
+  });
+
+  it("요약 카드: 누르면 다른 필터를 비우고, 카드 숫자와 목록 수가 같다(졸업생 미납은 미납에 세지 않는다)", async () => {
+    const user = userEvent.setup();
+    vi.mocked(loadFeeData).mockResolvedValue({
+      ...data,
+      students: [...data.students, stu(4, "2021000004", "졸업미납", "graduated"), stu(5, "2021000005", "확인필요", "unknown")],
+    });
+    renderPage();
+    await screen.findByText("김가나");
+    const card = (name: string) => screen.getByRole("button", { name });
+    const listed = () => screen.getAllByRole("row").length - 1;
+    expect(card("전체 5명")).toHaveAttribute("aria-pressed", "true");
+    await user.type(screen.getByLabelText("학번·이름 검색"), "김");
+    await user.selectOptions(screen.getByLabelText("입학년도 필터"), "2019");
+    expect(card("전체 5명")).toHaveAttribute("aria-pressed", "false");
+    await user.click(card("미납 1명"));
+    expect(card("미납 1명")).toHaveAttribute("aria-pressed", "true");
+    expect(listed()).toBe(1);
+    expect(screen.getByText("이다라")).toBeInTheDocument();
+    expect(screen.getByLabelText("학번·이름 검색")).toHaveValue("");
+    expect(screen.getByLabelText("납부 상태")).toHaveValue("unpaid_owing");
+    // the old 미납 value keeps its meaning: every 학적
+    await user.selectOptions(screen.getByLabelText("납부 상태"), "unpaid");
+    expect(listed()).toBe(3);
+    expect(card("미납 1명")).toHaveAttribute("aria-pressed", "false");
+    await user.click(card("상태 확인 필요 1명"));
+    expect(listed()).toBe(1);
+    await user.click(card("상태 확인 필요 1명")); // pressed again: cleared
+    expect(listed()).toBe(5);
+    expect(card("전체 5명")).toHaveAttribute("aria-pressed", "true");
+    // a filter added on top of a card: the list no longer is what the card counts
+    await user.click(card("미납 1명"));
+    await user.selectOptions(screen.getByLabelText("입학년도 필터"), "2021");
+    expect(card("미납 1명")).toHaveAttribute("aria-pressed", "false");
+    await user.click(card("전체 5명"));
+    expect(listed()).toBe(5);
+  });
+
+  it("떠난 학생의 행은 톤다운하고, 상태 확인 필요 행은 하지 않는다", async () => {
+    vi.mocked(loadFeeData).mockResolvedValue({ ...data, students: [...data.students, stu(5, "2021000005", "확인필요", "unknown")] });
+    renderPage();
+    const row = (name: string) => screen.getByText(name).closest("tr")!;
+    await screen.findByText("김가나");
+    expect(row("박마바")).toHaveClass("text-ink-muted");
+    expect(row("김가나")).not.toHaveClass("text-ink-muted");
+    expect(row("확인필요")).not.toHaveClass("text-ink-muted");
+    expect(within(row("확인필요")).getByText("상태 확인 필요")).toHaveClass("text-warning");
+  });
+
+  it("명단 올리기 예시는 그대로 붙여넣으면 오류 없이 읽히고, 양식 복사는 머리글 줄만 복사한다", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByText("김가나");
+    openImport();
+    const example = within(screen.getByRole("table", { name: "붙여넣기 예시" }));
+    const [head, ...lines] = example.getAllByRole("row").map((r) => [...r.children].map((c) => c.textContent).join("\t"));
+    expect(lines.length).toBeGreaterThanOrEqual(2);
+    await user.click(screen.getByRole("button", { name: "양식 복사" })); // userEvent provides the clipboard
+    expect(await navigator.clipboard.readText()).toBe(head);
+    expect(notify).toHaveBeenCalledWith(expect.stringContaining("머리글 줄을 복사했습니다"));
+    paste([head, ...lines].join("\n"));
+    const preview = screen.getByRole("region", { name: "미리보기" });
+    expect(preview).toHaveTextContent(`추가 ${lines.length}명`);
+    expect(within(preview).queryByRole("alert")).toBeNull();
+    expect(within(preview).getByRole("button", { name: "반영" })).toBeEnabled();
+  });
+
+  it("양식 복사가 안 되면 직접 복사하라고 안내한다", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByText("김가나");
+    openImport();
+    vi.spyOn(navigator.clipboard, "writeText").mockRejectedValue(new Error("denied"));
+    await user.click(screen.getByRole("button", { name: "양식 복사" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("직접 선택해 복사해 주세요");
+    expect(notify).not.toHaveBeenCalled();
+  });
+
+  it("CSV가 아닌 파일은 끌어다 놓아도 읽지 않고, CSV는 읽는다", async () => {
+    renderPage();
+    await screen.findByText("김가나");
+    openImport();
+    const zone = screen.getByText("또는 CSV 파일").closest("label")!;
+    fireEvent.drop(zone, { dataTransfer: { files: [new File(["학번,이름"], "명단.xlsx")] } });
+    expect(screen.getByRole("alert")).toHaveTextContent("CSV 파일(.csv)만");
+    expect(screen.getByLabelText("엑셀에서 표를 복사해 붙여넣기")).toHaveValue("");
+    fireEvent.drop(zone, { dataTransfer: { files: [new File(["학번,이름\n2026000001,홍길동"], "명단.CSV")] } });
+    await waitFor(() => expect(screen.getByLabelText("엑셀에서 표를 복사해 붙여넣기")).toHaveValue("학번,이름\n2026000001,홍길동"));
+    expect(screen.queryByRole("alert")).toBeNull();
+    expect(screen.getByText("명단.CSV")).toBeInTheDocument();
+  });
+
+  it("읽는 중에 다른 형식의 파일을 놓으면 먼저 읽던 파일도 들어오지 않는다", async () => {
+    renderPage();
+    await screen.findByText("김가나");
+    openImport();
+    const box = screen.getByLabelText("엑셀에서 표를 복사해 붙여넣기");
+    const zone = screen.getByText("또는 CSV 파일").closest("label")!;
+    let finish!: (b: ArrayBuffer) => void;
+    const slow = new File(["x"], "명단.csv");
+    slow.arrayBuffer = () => new Promise((r) => (finish = r));
+    fireEvent.drop(zone, { dataTransfer: { files: [slow] } });
+    fireEvent.drop(zone, { dataTransfer: { files: [new File(["x"], "명단.xlsx")] } });
+    await act(async () => finish(new TextEncoder().encode("학번,이름").buffer as ArrayBuffer));
+    expect(box).toHaveValue("");
+    expect(screen.getByRole("alert")).toHaveTextContent("CSV 파일(.csv)만");
   });
 
   it("빈 명단 안내는 올릴 수 있는 연도에서만 '+ 명단 올리기'를 권한다", async () => {
