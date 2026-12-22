@@ -216,6 +216,14 @@ describe("TransactionFormPage", () => {
     expect(saveDraft).toHaveBeenCalledWith(expect.objectContaining({ replaces_id: 7, event_id: 6 }));
   });
 
+  it("반려된 거래를 고칠 때 반려 사유를 보여 준다", async () => {
+    vi.mocked(loadTransactionDetail).mockResolvedValue({
+      tx: { ...approved, status: "rejected", rejected_reason: "금액 오류" }, actions: ["edit"], signoffs: [], history: [], revisions: [], names: new Map(), isAuthor: true,
+    });
+    renderPage(makeCtx(), "/ledger/7/edit");
+    expect(await screen.findByText("반려 사유: 금액 오류")).toBeInTheDocument();
+  });
+
   it("저장된 숨긴 행사·항목은 다른 값을 골랐다가도 다시 고를 수 있다", async () => {
     const user = userEvent.setup();
     vi.mocked(listCategories).mockResolvedValue([...cats, { ...cats[0], id: 3, name: "옛 항목", hidden: true }]);

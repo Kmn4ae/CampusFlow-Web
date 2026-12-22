@@ -57,7 +57,7 @@ function BalanceLine({ rows }: { rows: MonthRow[] }) {
   const last = rows[rows.length - 1];
   return (
     <figure className="space-y-1">
-      <figcaption className="text-sm font-semibold text-ink">월별 누적 잔액</figcaption>
+      <figcaption className="pb-3 text-sm font-semibold text-ink">월별 누적 잔액</figcaption>
       <div className="relative h-48 pl-24">
         {ticks.map((t) => (
           <div key={t} className="absolute left-0 right-0" style={{ top: `${top(t)}%` }}>
