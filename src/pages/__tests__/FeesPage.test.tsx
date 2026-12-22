@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -155,6 +155,28 @@ describe("FeesPage", () => {
     await user.type(screen.getByLabelText("입학년도"), "2027");
     await user.type(screen.getByLabelText("회비"), "310000");
     expect(screen.getByRole("button", { name: "변경 요청" })).toBeDisabled();
+  });
+
+  it("과거 납부 예시는 그 학번이 명단에 있으면 오류 없이 읽힌다", async () => {
+    const student = (id: number, student_no: string) => ({ ...data.students[0], id, student_no });
+    vi.mocked(loadFeeData).mockResolvedValue({ ...data, students: [student(11, "20260001"), student(12, "20260002")] });
+    renderPage();
+    await screen.findByLabelText("학생회비 요약");
+    openTab("과거 납부");
+    const example = screen.getByRole("table", { name: "붙여넣기 예시" });
+    paste([...example.querySelectorAll("tr")].map((r) => [...r.children].map((c) => c.textContent).join("\t")).join("\n"));
+    const preview = screen.getByRole("region", { name: "미리보기" });
+    expect(preview).toHaveTextContent("2명 · 합계 450,000원");
+    expect(within(preview).queryByRole("alert")).toBeNull();
+    expect(within(preview).getByRole("button", { name: "변경 요청" })).toBeEnabled();
+  });
+
+  it("미수금 카드와 상태 확인 필요 미납을 따로 보이고, 미수금에 포함되지 않는다고 적는다", async () => {
+    vi.mocked(loadFeeData).mockResolvedValue({ ...data, students: [...data.students, { ...data.students[0], id: 9, student_no: "2021000009", status: "unknown" }] });
+    renderPage();
+    const summary = await screen.findByLabelText("학생회비 요약");
+    expect(summary).not.toHaveTextContent("상태 확인 필요");
+    expect(screen.getByText(/상태 확인 필요 1명 · 미납 300,000원 \(미수금에 포함되지 않습니다\)/)).toBeInTheDocument();
   });
 
   describe("환불 세칙·계산기 (5-2)", () => {

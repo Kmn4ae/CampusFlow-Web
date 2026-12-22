@@ -3,11 +3,16 @@ import TableInput, { type ColumnSpec } from "./TableInput";
 import { requestChange } from "../lib/db/ledger";
 import { BASIS_LABELS, cohortLabel, parseCohortInput, previewLegacy } from "../lib/fees";
 import { formatWon, parseAmount } from "../lib/ledgerFormat";
+import Alert from "./ui/Alert";
+import Badge from "./ui/Badge";
+import Button from "./ui/Button";
+import Card from "./ui/Card";
+import FormField from "./ui/FormField";
+import Input from "./ui/Input";
+import Select from "./ui/Select";
+import { Table, Td, Th } from "./ui/Table";
 import type { CohortFee, LegacyBasis, Student } from "../types/ledger";
 
-export const btn = "rounded border border-slate-300 px-2 py-1 text-xs disabled:opacity-50";
-export const primary = "rounded bg-slate-900 px-3 py-1.5 text-sm text-white disabled:opacity-50";
-export const input = "rounded border border-slate-300 px-2 py-1 text-sm";
 export const REQUESTED = "변경 요청을 등록했습니다. 승인되면 반영됩니다(승인 요청).";
 
 /** Runs one write; resolves to the toast text. Returns whether it succeeded. */
@@ -17,7 +22,7 @@ export type Act = (fn: () => Promise<string>, reload?: boolean) => Promise<boole
 export function Problems({ errors }: { errors: string[] }) {
   if (errors.length === 0) return null;
   return (
-    <ul role="alert" className="list-inside list-disc text-sm text-red-600">
+    <ul role="alert" className="list-inside list-disc text-sm text-danger">
       {errors.slice(0, 20).map((e) => <li key={e}>{e}</li>)}
       {errors.length > 20 && <li>외 {errors.length - 20}건</li>}
     </ul>
@@ -49,95 +54,100 @@ export function FeesTab(props: { students: Student[]; fees: CohortFee[]; writabl
   const set = new Set(props.fees.map((f) => f.cohort));
   const missing = [...new Set(props.students.map((s) => s.cohort))].filter((c) => !set.has(c)).sort();
   return (
-    <div className="max-w-lg space-y-3 text-sm">
-      <table className="w-full border-collapse text-left">
-        <thead className="bg-slate-50 text-slate-500">
+    <div className="max-w-lg space-y-4 text-sm">
+      <Table aria-label="회비 기준">
+        <thead>
           <tr>
-            <th className="border border-slate-200 px-2 py-1">입학년도</th>
-            <th className="border border-slate-200 px-2 py-1">회비</th>
-            {props.writable && <th className="border border-slate-200 px-2 py-1" />}
+            <Th>입학년도</Th>
+            <Th numeric>회비</Th>
+            {props.writable && <Th><span className="sr-only">작업</span></Th>}
           </tr>
         </thead>
         <tbody>
           {props.fees.map((f) => (
             <tr key={f.id}>
-              <td className="border border-slate-200 px-2 py-1">{cohortLabel(f.cohort)}</td>
-              <td className="border border-slate-200 px-2 py-1">{formatWon(f.amount)}</td>
+              <Td>{cohortLabel(f.cohort)}</Td>
+              <Td numeric>{formatWon(f.amount)}</Td>
               {props.writable && (
-                <td className="border border-slate-200 px-2 py-1">
-                  <button
-                    type="button"
-                    className={btn}
+                <Td className="text-right">
+                  <Button
+                    size="sm"
                     onClick={() => {
                       setCohort(String(f.cohort));
                       setAmount(String(f.amount));
                     }}
                   >
                     수정
-                  </button>
-                </td>
-              )}
-            </tr>
-          ))}
-          {missing.map((c) => (
-            <tr key={`m${c}`}>
-              <td className="border border-slate-200 px-2 py-1">{cohortLabel(c)}</td>
-              <td className="border border-slate-200 px-2 py-1 text-amber-700">기준 없음</td>
-              {props.writable && (
-                <td className="border border-slate-200 px-2 py-1">
-                  <button
-                    type="button"
-                    className={btn}
-                    onClick={() => {
-                      setCohort(String(c));
-                      setAmount("");
-                    }}
-                  >
-                    기준 설정
-                  </button>
-                </td>
+                  </Button>
+                </Td>
               )}
             </tr>
           ))}
         </tbody>
-      </table>
+        {missing.length > 0 && (
+          <tbody className="border-t-2 border-slate-300">
+            <tr>
+              <th scope="colgroup" colSpan={props.writable ? 3 : 2} className="bg-surface-muted px-3 py-2 text-xs font-medium text-ink-muted">
+                회비 기준이 없는 학번
+              </th>
+            </tr>
+            {missing.map((c) => (
+              <tr key={`m${c}`}>
+                <Td>{cohortLabel(c)}</Td>
+                <Td numeric>
+                  <Badge tone="warning">기준 없음</Badge>
+                </Td>
+                {props.writable && (
+                  <Td className="text-right">
+                    <Button
+                      size="sm"
+                      onClick={() => {
+                        setCohort(String(c));
+                        setAmount("");
+                      }}
+                    >
+                      기준 설정
+                    </Button>
+                  </Td>
+                )}
+              </tr>
+            ))}
+          </tbody>
+        )}
+      </Table>
       {props.writable && (
-        <form
-          aria-label="회비 기준 변경 요청"
-          className="flex flex-wrap items-end gap-2"
-          onSubmit={(e) => {
-            e.preventDefault();
-            void props.act(async () => {
-              await requestChange(props.yearId!, "cohort_fee", { cohort: cohortValue, amount: amountResult.value });
-              return REQUESTED;
-            }).then((ok) => {
-              if (!ok) return;
-              setCohort("");
-              setAmount("");
-            });
-          }}
-        >
-          <label>
-            입학년도
-            <input
-              inputMode="numeric"
-              className={`${input} ml-1 w-28`}
-              value={cohort}
-              onChange={(e) => setCohort(e.target.value.trim())}
-            />
-          </label>
-          <label>
-            회비
-            <input inputMode="numeric" className={`${input} ml-1 w-32`} value={amount} onChange={(e) => setAmount(e.target.value)} />
-          </label>
-          <button type="submit" className={btn} disabled={props.busy || cohortValue == null || amountResult.value == null}>
-            변경 요청
-          </button>
-          {cohortValue != null && /^\d{2}$/.test(cohort) && (
-            <span className="self-center text-xs text-slate-500">→ {cohortLabel(cohortValue)}로 저장</span>
-          )}
-          {amount !== "" && amountResult.error && <p role="alert" className="w-full text-red-600">{amountResult.error}</p>}
-        </form>
+        <Card>
+          <form
+            aria-label="회비 기준 변경 요청"
+            className="flex flex-wrap items-start gap-3"
+            onSubmit={(e) => {
+              e.preventDefault();
+              void props.act(async () => {
+                await requestChange(props.yearId!, "cohort_fee", { cohort: cohortValue, amount: amountResult.value });
+                return REQUESTED;
+              }).then((ok) => {
+                if (!ok) return;
+                setCohort("");
+                setAmount("");
+              });
+            }}
+          >
+            <FormField
+              label="입학년도"
+              className="w-36"
+              help={cohortValue != null && /^\d{2}$/.test(cohort) ? `→ ${cohortLabel(cohortValue)}로 저장` : undefined}
+            >
+              <Input inputMode="numeric" value={cohort} onChange={(e) => setCohort(e.target.value.trim())} />
+            </FormField>
+            <FormField label="회비" className="w-40" error={amount !== "" && amountResult.error}>
+              <Input inputMode="numeric" value={amount} onChange={(e) => setAmount(e.target.value)} />
+            </FormField>
+            {/* mt-[26px]: level with the inputs, below the field labels */}
+            <Button type="submit" variant="primary" className="mt-[26px]" disabled={props.busy || cohortValue == null || amountResult.value == null}>
+              변경 요청
+            </Button>
+          </form>
+        </Card>
       )}
     </div>
   );
@@ -149,6 +159,7 @@ const LEGACY_COLUMNS: ColumnSpec[] = [
   { key: "student_no", label: "학번", guess: /학번/, guessValue: /^\d{4,15}$/ },
   { key: "amount", label: "금액", optional: true, guess: /금액|납부/, guessValue: /^-?[\d,\s원]+$/ },
 ];
+const LEGACY_EXAMPLE = { header: ["학번", "금액"], rows: [["20260001", "300000"], ["20260002", "150000"]] };
 const BASES = Object.keys(BASIS_LABELS) as LegacyBasis[];
 
 export function LegacyTab({ students, fees, busy, act, yearId }: { students: Student[]; fees: CohortFee[]; busy: boolean; act: Act; yearId: number }) {
@@ -179,25 +190,25 @@ export function LegacyTab({ students, fees, busy, act, yearId }: { students: Stu
 
   return (
     <div className="max-w-3xl space-y-3 text-sm">
-      <TableInput key={inputKey} columns={LEGACY_COLUMNS} disabled={busy} onRows={setRows} />
-      <label className="block">
-        근거
-        <select className={`${input} ml-1`} value={basis} onChange={(e) => setBasis(e.target.value as LegacyBasis)}>
+      <TableInput key={inputKey} columns={LEGACY_COLUMNS} example={LEGACY_EXAMPLE} disabled={busy} onRows={setRows} />
+      <FormField label="근거" className="max-w-xs">
+        <Select value={basis} onChange={(e) => setBasis(e.target.value as LegacyBasis)}>
           {BASES.map((b) => <option key={b} value={b}>{BASIS_LABELS[b]}</option>)}
-        </select>
-      </label>
-      <label className="block">
-        메모(선택, 200자까지)
-        <input className={`${input} ml-1 w-80`} maxLength={200} value={note} onChange={(e) => setNote(e.target.value)} />
-        <span className="mt-1 block text-xs text-amber-700">학생 이름·학번은 적지 마세요. 요청 기록에 남습니다.</span>
-      </label>
+        </Select>
+      </FormField>
+      <FormField
+        label="메모(선택, 200자까지)"
+        help={<span className="text-warning">학생 이름·학번은 적지 마세요. 요청 기록에 남습니다.</span>}
+      >
+        <Input maxLength={200} value={note} onChange={(e) => setNote(e.target.value)} />
+      </FormField>
       {preview && (
-        <section aria-label="미리보기" className="space-y-2 rounded border border-slate-200 bg-white p-3">
-          <p>
+        <Card as="section" aria-label="미리보기" className="space-y-3">
+          <p className="font-medium tabular-nums">
             {preview.rows.length}명 · 합계 {formatWon(sum)}
           </p>
           {preview.mismatches.length > 0 && (
-            <div role="status" className="rounded border border-amber-200 bg-amber-50 p-2 text-xs text-amber-800">
+            <Alert tone="warning" role="status">
               <p className="font-medium">
                 학번 기준 회비와 다른 금액이 {preview.mismatches.length}건 있습니다. 부분 납부·초과 납부·조정이라면 그대로 요청할 수 있습니다.
               </p>
@@ -210,13 +221,13 @@ export function LegacyTab({ students, fees, busy, act, yearId }: { students: Stu
                     : `${s.student_no} ${s.name} (${cohortLabel(s.cohort)}) · 입력 ${formatWon(amt)} / 기준 ${formatWon(due)} (${diff! > 0 ? "+" : "−"}${formatWon(Math.abs(diff!))})`,
                 )}
               />
-            </div>
+            </Alert>
           )}
           <Problems errors={preview.errors} />
-          <button type="button" className={primary} disabled={busy || preview.errors.length > 0} onClick={submit}>
+          <Button variant="primary" disabled={busy || preview.errors.length > 0} onClick={submit}>
             변경 요청
-          </button>
-        </section>
+          </Button>
+        </Card>
       )}
     </div>
   );

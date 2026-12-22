@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -183,10 +183,11 @@ describe("가져오기", () => {
     const field = screen.getByLabelText<HTMLInputElement>("거래내역 PDF");
     await upload();
     expect(screen.getByLabelText("거래내역 PDF")).toBe(field);
-    expect(field.files?.[0]).toBe(pdf);
+    expect(screen.getByText("거래내역.pdf")).toBeInTheDocument(); // FileDropzone clears the input and shows the name
     await userEvent.click(screen.getByRole("button", { name: "PDF 읽기" }));
     await userEvent.click(await screen.findByRole("button", { name: "취소" }));
-    expect(screen.getByLabelText<HTMLInputElement>("거래내역 PDF").files).toHaveLength(0);
+    expect(screen.queryByText("거래내역.pdf")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "PDF 읽기" })).toBeDisabled();
     expect(screen.queryByRole("region", { name: "가져오기 미리보기" })).not.toBeInTheDocument();
   });
 
@@ -255,6 +256,13 @@ describe("가져오기", () => {
     expect(screen.getByRole("button", { name: "PDF 읽기" })).toBeDisabled();
   });
 
+  it("끌어다 놓은 PDF가 아닌 파일도 읽지 않는다", async () => {
+    await openImport();
+    fireEvent.drop(screen.getByText("거래내역 PDF").closest("label")!, { dataTransfer: { files: [new File(["x"], "a.xlsx")] } });
+    expect(screen.getByRole("alert")).toHaveTextContent("PDF 파일만");
+    expect(screen.getByRole("button", { name: "PDF 읽기" })).toBeDisabled();
+  });
+
   it("읽기 전용 연도에서는 가져오기 화면이 없다", async () => {
     renderPage(makeCtx({ readOnlyReason: "closed" }));
     expect(await screen.findByText("증빙 필요 0건")).toBeInTheDocument();
@@ -291,7 +299,7 @@ describe("가져오기", () => {
     expect(notify).toHaveBeenCalledWith("1건을 가져왔습니다.");
     await waitFor(() => expect(listBankRows).toHaveBeenCalledTimes(2)); // the list is refreshed ...
     expect(screen.getByRole("region", { name: "KB PDF 가져오기" })).toBeInTheDocument(); // ... the new panel stays
-    expect(screen.getByLabelText<HTMLInputElement>("거래내역 PDF").files?.[0]?.name).toBe("다른.pdf");
+    expect(screen.getByText("다른.pdf")).toBeInTheDocument();
   });
   it("첫 저장이 이어지지 않음으로 거절되는 사이 패널이 사라졌으면 확인 창도 두 번째 저장도 없다", async () => {
     vi.mocked(parseKbPdf).mockResolvedValue([parsed("2026-06-16 10:00:00", 0, 300000, 1300000)]);
