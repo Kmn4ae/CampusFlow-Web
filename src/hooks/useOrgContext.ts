@@ -45,7 +45,7 @@ export function useOrgContext(userId: string): OrgContextValue {
   const [orgId, setOrgId] = useState<number | null>(saved.orgId);
   const [yearId, setYearId] = useState<number | null>(saved.yearId);
   const [tick, setTick] = useState(0);
-  // The spinner (App unmounts Layout and the receipts upload queue) only until this user's first load;
+  // The spinner (App unmounts Layout and every screen in it) only until this user's first load;
   // reload() for the same user swaps the data under the screen that is already showing.
   const loadedFor = useRef<string | null>(null);
 

@@ -1,5 +1,5 @@
-import { Suspense, lazy, useEffect, useRef, useState } from "react";
-import { Link, NavLink, Outlet, useLocation, useMatch } from "react-router";
+import { useEffect, useRef, useState } from "react";
+import { Link, NavLink, Outlet, useLocation } from "react-router";
 import { Bell, Menu, LogOut, User } from "lucide-react";
 import { useDepositReview } from "../hooks/useDeposits";
 import { useEvidenceNeeded } from "../hooks/useEvidenceNeeded";
@@ -8,8 +8,6 @@ import { LEDGER_CHANGED, myInbox, myRequestInbox } from "../lib/db/ledger";
 import { permissionLabel } from "../lib/ledgerFormat";
 import Toast from "./Toast";
 import { READ_ONLY_LABELS, type OrgContextValue } from "../types/org";
-
-const ReceiptsPage = lazy(() => import("../pages/ReceiptsPage")); // a legacy screen no menu links to: loaded on the first visit
 
 const NAV = [
   { to: "/", label: "대시보드", end: true },
@@ -29,11 +27,6 @@ export default function Layout({
   onSignOut(): void;
 }) {
   const [menuOpen, setMenuOpen] = useState(false);
-  const onReceipts = useMatch("/receipts") !== null; // router matching also accepts "/receipts/"
-  const [receiptsSeen, setReceiptsSeen] = useState(false);
-  useEffect(() => {
-    if (onReceipts) setReceiptsSeen(true);
-  }, [onReceipts]);
   const { organizations, organization, years, year, myRoles, readOnlyReason } = ctx;
   const yearId = year?.id;
   const { pathname } = useLocation();
@@ -273,14 +266,6 @@ export default function Layout({
             </p>
           )}
           <Outlet />
-          {/* Mounted at the first visit and kept, so the upload queue and open editors survive visits to other menus */}
-          {(onReceipts || receiptsSeen) && (
-            <Suspense fallback={null}>
-              <div hidden={!onReceipts}>
-                <ReceiptsPage visible={onReceipts} orgId={ctx.organization?.id} />
-              </div>
-            </Suspense>
-          )}
         </main>
       </div>
       <aside

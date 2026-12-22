@@ -71,6 +71,7 @@ describe("App 라우트", () => {
   it.each([
     ["/bank", "화면:은행 대조"],
     ["/officers", "화면:설정#officers"],
+    ["/receipts", "화면:대시보드"], // the screen is gone
   ])("옛 주소 %s 는 %s 로 간다", (path, text) => {
     at(path);
     expect(screen.getByText(text)).toBeInTheDocument();

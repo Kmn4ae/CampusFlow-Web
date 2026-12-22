@@ -1,8 +1,8 @@
 # CampusFlow-Web
 
-Web front end for the CampusFlow receipt API (`Kmn4ae/CampusFlow-Engine`, `api/`):
-sign in with Supabase, upload receipts for OCR, review and confirm them, browse saved
-receipts and export them to Excel.
+Web front end of CampusFlow, the ledger of a student council: approvals, student fees, bank
+statements, events, settlement and year close. The ledger lives in Supabase; receipt OCR, bank
+PDF parsing and the settlement files come from the API (`Kmn4ae/CampusFlow-Engine`, `api/`).
 
 ## Setup
 

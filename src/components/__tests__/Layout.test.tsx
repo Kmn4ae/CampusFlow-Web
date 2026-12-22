@@ -1,7 +1,6 @@
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { useState } from "react";
-import { Link, MemoryRouter, Route, Routes } from "react-router";
+import { MemoryRouter, Route, Routes } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { countEvidenceNeeded, listBankRows } from "../../lib/db/bank";
 import { listClosings } from "../../lib/db/closing";
@@ -13,14 +12,6 @@ import type { ChangeRequest, Transaction } from "../../types/ledger";
 import type { OrgContextValue } from "../../types/org";
 import Layout from "../Layout";
 
-// Stateful stub: survives only if the same instance stays mounted
-vi.mock("../UploadWorkbench", () => ({
-  default: ({ orgId }: { orgId?: number }) => {
-    const [v, setV] = useState("");
-    return <input aria-label="큐" data-org={orgId} value={v} onChange={(e) => setV(e.target.value)} />;
-  },
-}));
-vi.mock("../ReceiptsListView", () => ({ default: () => <p>목록</p> }));
 vi.mock("../../lib/db/ledger");
 vi.mock("../../lib/db/bank");
 vi.mock("../../lib/db/closing");
@@ -48,12 +39,10 @@ function renderLayout(ctx: OrgContextValue, path = "/") {
         <Route element={<Layout ctx={ctx} email="me@x.kr" onSignOut={onSignOut} />}>
           <Route index element={<p>대시보드 본문</p>} />
           <Route path="ledger/:id" element={<p>장부 본문</p>} />
-          {/* The menu no longer links the receipts screen; its route and mount stay, reached here by a plain link */}
-          <Route path="settings" element={<><p>설정 본문</p><Link to="/receipts">영수증으로</Link></>} />
+          <Route path="settings" element={<p>설정 본문</p>} />
           <Route path="inbox" element={<p>승인 요청 본문</p>} />
           <Route path="ledger/bank" element={<p>은행 대조 본문</p>} />
           <Route path="ledger/closing" element={<p>마감 본문</p>} />
-          <Route path="receipts" element={null} />
         </Route>
       </Routes>
     </MemoryRouter>,
@@ -62,11 +51,6 @@ function renderLayout(ctx: OrgContextValue, path = "/") {
 }
 
 describe("Layout", () => {
-  it("영수증 화면에 선택한 조직의 id를 넘긴다", async () => {
-    renderLayout(makeCtx({ organization: { ...org, id: 9 } }), "/receipts");
-    expect(await screen.findByLabelText("큐")).toHaveAttribute("data-org", "9");
-  });
-
   it("메뉴로 라우트를 이동하고, 이메일·로그아웃은 프로필을 열어야 보인다", async () => {
     const onSignOut = renderLayout(makeCtx());
     expect(screen.getByText("대시보드 본문")).toBeInTheDocument();
@@ -215,37 +199,6 @@ describe("Layout", () => {
     expect(toggle).toHaveAttribute("aria-expanded", "false");
     await userEvent.click(toggle);
     expect(toggle).toHaveAttribute("aria-expanded", "true");
-  });
-
-  it("영수증 화면은 다른 경로를 다녀와도 같은 인스턴스를 유지한다", async () => {
-    renderLayout(makeCtx());
-    const input = () => screen.getByLabelText("큐", { selector: "input" });
-    expect(screen.queryByLabelText("큐", { selector: "input" })).toBeNull(); // not loaded before the first visit
-    await userEvent.click(screen.getByRole("link", { name: "설정" }));
-    await userEvent.click(screen.getByRole("link", { name: "영수증으로" }));
-    await screen.findByLabelText("큐", { selector: "input" });
-    expect(input().closest("[hidden]")).toBeNull();
-    await userEvent.type(input(), "abc");
-    await userEvent.click(screen.getByRole("link", { name: "설정" }));
-    expect(input().closest("[hidden]")).not.toBeNull();
-    await userEvent.click(screen.getByRole("link", { name: "영수증으로" }));
-    expect(input()).toHaveValue("abc");
-  });
-
-  it("저장된 영수증 목록은 영수증 화면이 보일 때만 마운트한다", async () => {
-    renderLayout(makeCtx(), "/receipts");
-    await userEvent.click(await screen.findByRole("tab", { name: /저장된 영수증/ }));
-    expect(screen.getByText("목록")).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("link", { name: "설정" }));
-    // Unmounted, not just hidden: no stale modal key handler while away
-    expect(screen.queryByText("목록")).not.toBeInTheDocument();
-    await userEvent.click(screen.getByRole("link", { name: "영수증으로" }));
-    expect(screen.getByText("목록")).toBeInTheDocument();
-  });
-
-  it("끝에 /가 붙은 영수증 주소에서도 영수증 화면을 보여준다", async () => {
-    renderLayout(makeCtx(), "/receipts/");
-    expect((await screen.findByLabelText("큐", { selector: "input" })).closest("[hidden]")).toBeNull();
   });
 
   it("톱 바에 로고 하나와 '나의 역할'(겸직이면 모두)을 보여준다", () => {
