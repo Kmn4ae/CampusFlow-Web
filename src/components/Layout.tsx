@@ -277,7 +277,7 @@ export default function Layout({
           {(onReceipts || receiptsSeen) && (
             <Suspense fallback={null}>
               <div hidden={!onReceipts}>
-                <ReceiptsPage visible={onReceipts} />
+                <ReceiptsPage visible={onReceipts} orgId={ctx.organization?.id} />
               </div>
             </Suspense>
           )}

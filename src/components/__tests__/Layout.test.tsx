@@ -15,9 +15,9 @@ import Layout from "../Layout";
 
 // Stateful stub: survives only if the same instance stays mounted
 vi.mock("../UploadWorkbench", () => ({
-  default: () => {
+  default: ({ orgId }: { orgId?: number }) => {
     const [v, setV] = useState("");
-    return <input aria-label="큐" value={v} onChange={(e) => setV(e.target.value)} />;
+    return <input aria-label="큐" data-org={orgId} value={v} onChange={(e) => setV(e.target.value)} />;
   },
 }));
 vi.mock("../ReceiptsListView", () => ({ default: () => <p>목록</p> }));
@@ -62,6 +62,11 @@ function renderLayout(ctx: OrgContextValue, path = "/") {
 }
 
 describe("Layout", () => {
+  it("영수증 화면에 선택한 조직의 id를 넘긴다", async () => {
+    renderLayout(makeCtx({ organization: { ...org, id: 9 } }), "/receipts");
+    expect(await screen.findByLabelText("큐")).toHaveAttribute("data-org", "9");
+  });
+
   it("메뉴로 라우트를 이동하고, 이메일·로그아웃은 프로필을 열어야 보인다", async () => {
     const onSignOut = renderLayout(makeCtx());
     expect(screen.getByText("대시보드 본문")).toBeInTheDocument();

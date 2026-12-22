@@ -323,6 +323,16 @@ describe("TransactionFormPage", () => {
     expect(await screen.findByText("합계를 읽지 못했습니다. 금액을 직접 입력해 주세요.")).toBeInTheDocument();
   });
 
+  it("증빙 OCR은 선택한 조직의 org_id로 읽는다", async () => {
+    const user = userEvent.setup();
+    const ctx = makeCtx();
+    renderPage({ ...ctx, organization: { ...ctx.organization!, id: 9 } });
+    await screen.findByLabelText("금액");
+    await user.upload(screen.getByLabelText(/증빙/), photo());
+    await waitFor(() => expect(ocrReceipt).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(ocrReceipt).mock.calls[0][1]).toBe(9);
+  });
+
   it("아이폰 사진(HEIC)은 JPEG로 바꿔서 읽고 올린다: 원본은 OCR에도 저장소에도 가지 않는다", async () => {
     const user = userEvent.setup();
     renderPage();

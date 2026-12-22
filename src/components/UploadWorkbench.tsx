@@ -12,6 +12,7 @@ interface QueueItem {
   status: Status;
   receipt: ReceiptOut | null;
   error: string | null;
+  orgId?: number; // the org selected when this file's reading started; its confirm goes to the same one
 }
 
 const LABEL: Record<Status, string> = {
@@ -74,7 +75,7 @@ function Preview({ file }: { file: File }) {
   );
 }
 
-export default function UploadWorkbench() {
+export default function UploadWorkbench({ orgId }: { orgId?: number }) {
   const [queue, setQueue] = useState<QueueItem[]>([]);
   const [selectedId, setSelectedId] = useState<number | null>(null);
   const [autoSave, setAutoSave] = useState(false);
@@ -116,15 +117,17 @@ export default function UploadWorkbench() {
     if (todo.length === 0 || running) return;
     const ids = todo.map((q) => q.id);
     setRunning(true);
-    patch(ids, () => ({ status: "running", error: null }));
+    // an item being (re)run holds no receipt: the batch API sends none with an error, so orgId never relabels an old one
+    patch(ids, () => ({ status: "running", error: null, orgId }));
     try {
       if (todo.length === 1 && !autoSave) {
-        const receipt = await ocrReceipt(todo[0].file);
+        const receipt = await ocrReceipt(todo[0].file, orgId);
         patch(ids, () => ({ status: receipt.duplicate_of_id !== null ? "duplicate" : "ok", receipt }));
       } else {
         const outcomes = await batchReceipts(
           todo.map((q) => q.file),
           autoSave,
+          orgId,
         );
         const byId = new Map(ids.map((id, i) => [id, outcomes[i]]));
         patch(ids, (q) => fromOutcome(byId.get(q.id)));
@@ -230,6 +233,7 @@ export default function UploadWorkbench() {
                     <ReceiptEditor
                       receipt={q.receipt}
                       file={q.file}
+                      orgId={q.orgId}
                       onSaved={(res) => res && patch([q.id], () => ({ status: "saved" }))}
                     />
                   </div>

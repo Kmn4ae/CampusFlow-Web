@@ -373,7 +373,7 @@ function TransactionForm({ ctx, year, data, editing }: { ctx: OrgContextValue; y
     setReading(true);
     try {
       // Read-only OCR: nothing is saved to the personal receipts; the photo is attached either way
-      const r = await ocrReceipt(file);
+      const r = await ocrReceipt(file, ctx.organization?.id);
       if (picked.current !== file) return;
       setEvidence({ kind: "new", file, fingerprint: r.receipt_fingerprint, total: r.total_amount });
       if (r.total_amount == null) {

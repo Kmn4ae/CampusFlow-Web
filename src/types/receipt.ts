@@ -68,6 +68,7 @@ export interface ConfirmReceiptRequest {
   receipt: ReceiptIn;
   update_if_duplicate: boolean;
   learn_catalog_only: boolean;
+  org_id?: number; // the org whose catalog learns this receipt; without it the server saves and learns nothing
   source_filename: string;
   ocr_token?: string;
   edit_reason?: string; // accepted by the server, not stored yet; no input for it
