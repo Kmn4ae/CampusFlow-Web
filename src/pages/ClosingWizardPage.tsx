@@ -28,6 +28,7 @@ import {
   type ClosingList,
 } from "../lib/db/closing";
 import { exportSettlementPdf } from "../lib/api";
+import { listOfficerInvites } from "../lib/db/officers";
 import { listYearOfficers } from "../lib/db/org";
 import { formatWon } from "../lib/ledgerFormat";
 import type { ClosingReadiness, FiscalYearClosing } from "../types/closing";
@@ -355,6 +356,25 @@ function ClosedPanel({
   const nextId = next?.status === "pending" ? next.id : preparedId;
   const isApproveSeat = seatHolders(data.officers).approve?.membership.user_id === ctx.userId;
   const names = data.list.names;
+  const orgId = ctx.organization!.id;
+  // The year id once it is known to have no invite at all; unknown (loading, failed read) warns about nothing
+  const [uninvitedId, setUninvitedId] = useState<number | null>(null);
+  useEffect(() => {
+    if (nextId == null || !isApproveSeat) return;
+    let stale = false;
+    listOfficerInvites(orgId).then(
+      ({ invites }) => !stale && setUninvitedId(invites.some((i) => i.fiscal_year_id === nextId) ? null : nextId),
+      () => !stale && setUninvitedId(null),
+    );
+    return () => {
+      stale = true;
+    };
+  }, [orgId, nextId, isApproveSeat]);
+  const inviteGuide = (
+    <p className="text-sm text-slate-700">
+      차기 임원은 <Link to="/settings#officers" className="underline">설정 › 임원·역할</Link>에서 초대합니다.
+    </p>
+  );
   if (!closing || closing.status !== "closed") {
     return (
       <section className={card}>
@@ -380,8 +400,8 @@ function ClosedPanel({
         <h3 className="font-medium text-slate-900">3단계 · 다음 연도</h3>
         {carryoverTx != null ? (
           <p className="text-sm text-green-800">
-            다음 연도를 열었습니다. 이월 거래(#{carryoverTx}) {formatWon(closing.closing_balance_krw)}이 자동으로 기록되었습니다. 차기 임원의 연도 멤버십은 운영자가
-            등록해야 새 연도에서 작업할 수 있습니다.
+            다음 연도를 열었습니다. 이월 거래(#{carryoverTx}) {formatWon(closing.closing_balance_krw)}이 자동으로 기록되었습니다. 초대를 수락했거나 운영자가 등록한
+            차기 임원이 새 연도에서 작업할 수 있습니다.
           </p>
         ) : next && next.status !== "pending" ? (
           // prepare_next_fiscal_year builds on the LATEST year: from an older closed year it would open the wrong one
@@ -392,6 +412,7 @@ function ClosedPanel({
           <p className="text-sm text-slate-600">다음 연도는 학회장(없으면 부학회장)이 준비하고 엽니다.</p>
         ) : nextId == null ? (
           <div className="space-y-2">
+            {inviteGuide}
             <p className="text-sm text-slate-700">다음 연도를 ‘인계 대기’ 상태로 준비합니다. 이미 준비되어 있으면 그대로 사용합니다.</p>
             <button
               type="button"
@@ -413,6 +434,12 @@ function ClosedPanel({
           </div>
         ) : (
           <div className="space-y-2">
+            {inviteGuide}
+            {uninvitedId === nextId && (
+              <p className="rounded bg-amber-50 p-2 text-sm text-amber-800">
+                아직 다음 연도 임원을 초대하지 않았습니다. 초대를 한 건도 만들지 않고 열면 그 뒤에는 화면에서 초대할 수 없어 운영자가 임원을 직접 등록해야 합니다.
+              </p>
+            )}
             <p className="text-sm text-slate-700">
               다음 연도를 열면 마감 잔액 <strong>{formatWon(closing.closing_balance_krw)}</strong>이 첫 거래(이월)로 자동 기록됩니다. 계속하려면 “{CONFIRM_PHRASE}”를 입력하세요.
             </p>

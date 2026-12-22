@@ -36,6 +36,19 @@ describe("signInWithGoogle", () => {
     });
   });
 
+  it.each([
+    [`/invite/${"a1".repeat(32)}`, `/invite/${"a1".repeat(32)}`],
+    ["/ledger", ""],
+    [`/invite/${"a1".repeat(32)}/x`, ""],
+  ])("comes back to an invite address only (%s)", async (path, back) => {
+    window.history.replaceState(null, "", path);
+    auth.signInWithOAuth.mockResolvedValue({ error: null } as never);
+    const { result } = renderHook(() => useAuth());
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    await result.current.signInWithGoogle();
+    expect(auth.signInWithOAuth).toHaveBeenLastCalledWith({ provider: "google", options: { redirectTo: window.location.origin + back } });
+  });
+
   it("returns a Korean message on error", async () => {
     auth.signInWithOAuth.mockResolvedValue({ error: { message: "x" } } as never);
     const { result } = renderHook(() => useAuth());

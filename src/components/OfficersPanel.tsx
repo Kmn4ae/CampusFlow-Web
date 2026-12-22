@@ -3,6 +3,7 @@ import { kstDate } from "../lib/bank";
 import { loadWarningCounts } from "../lib/db/ledger";
 import { listYearOfficers } from "../lib/db/org";
 import type { OrgContextValue, Officer } from "../types/org";
+import OfficerInvites from "./OfficerInvites";
 
 export default function OfficersPanel({ ctx }: { ctx: OrgContextValue }) {
   const { year, roles } = ctx;
@@ -62,13 +63,14 @@ export default function OfficersPanel({ ctx }: { ctx: OrgContextValue }) {
               <tr key={o.membership.id} className="border-t border-slate-100">
                 <td className="py-1">{o.role.name}</td>
                 <td className="py-1">{name(o)}</td>
-                <td className="py-1">{o.membership.appointed_via === "operator" ? "운영자" : "동의"}</td>
+                <td className="py-1">{o.membership.appointed_via === "operator" ? "운영자" : "초대 수락"}</td>
                 <td className="py-1">{warnings ? (warnings.get(o.membership.id) ?? 0) : "-"}</td>
               </tr>
             ))}
           </tbody>
         </table>
       </section>
+      <OfficerInvites key={year.id} ctx={ctx} officers={officers} />
       <section>
         <h3 className="mb-2 font-medium text-slate-900">회수 이력</h3>
         <table className="w-full text-left text-sm" aria-label="회수 이력">

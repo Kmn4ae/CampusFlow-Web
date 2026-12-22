@@ -3,7 +3,9 @@ import userEvent from "@testing-library/user-event";
 import { Link, MemoryRouter, Route, Routes } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ledgerErrorMessage, listCategories, listEvents, loadWarningCounts, reorderCategories, requestChange } from "../../lib/db/ledger";
+import { listOfficerInvites } from "../../lib/db/officers";
 import { listYearOfficers } from "../../lib/db/org";
+import { listClosings } from "../../lib/db/closing";
 import { notify } from "../../components/Toast";
 import { makeCtx, officer, role, year } from "../../test/orgFixtures";
 import type { Category } from "../../types/ledger";
@@ -11,6 +13,8 @@ import SettingsPage from "../SettingsPage";
 
 vi.mock("../../lib/db/ledger");
 vi.mock("../../lib/db/org");
+vi.mock("../../lib/db/closing");
+vi.mock("../../lib/db/officers");
 vi.mock("../../components/Toast");
 
 const REQUESTED = "변경 요청을 등록했습니다. 승인되면 반영됩니다(승인 요청).";
@@ -39,6 +43,8 @@ beforeEach(() => {
   vi.mocked(reorderCategories).mockResolvedValue();
   vi.mocked(listYearOfficers).mockResolvedValue([officer(1, role(1, "총무"), "김총무")]);
   vi.mocked(loadWarningCounts).mockResolvedValue(new Map());
+  vi.mocked(listClosings).mockResolvedValue({ closings: [], names: new Map() });
+  vi.mocked(listOfficerInvites).mockResolvedValue({ invites: [], names: new Map() });
 });
 
 // Drag one list row onto another (jsdom has no DataTransfer; the page does not need one)
