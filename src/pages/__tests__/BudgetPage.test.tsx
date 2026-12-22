@@ -308,7 +308,7 @@ describe("추경 초안 복사", () => {
     expect(screen.getByText(/2번 줄\(식비\): 숨긴 행사입니다/)).toBeInTheDocument();
     expect(screen.getByLabelText("금액 1")).toHaveValue("700"); // the amount stays visible
     expect(screen.getByRole("button", { name: "초안 만들기" })).toBeDisabled();
-    const delButtons = screen.getAllByRole("button", { name: "줄 삭제" });
+    const delButtons = screen.getAllByRole("button", { name: /줄 삭제/ });
     await userEvent.click(delButtons[0]);
     await userEvent.selectOptions(screen.getByLabelText("행사 1"), "10");
     expect(screen.getByRole("button", { name: "초안 만들기" })).toBeEnabled();

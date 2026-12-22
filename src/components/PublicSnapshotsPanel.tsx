@@ -200,7 +200,7 @@ export default function PublicSnapshotsPanel({ ctx, period, periodProblem }: { c
                           <Button size="sm" onClick={() => void copy(url)}>링크 복사</Button>
                           <a className={buttonClass("secondary", "sm")} href={url} target="_blank" rel="noopener noreferrer">새 탭에서 열기</a>
                           {canRevoke && (
-                            <Button variant="danger" size="sm" disabled={busy} onClick={() => revoke(s)}>
+                            <Button variant="danger" size="sm" className="ml-auto" disabled={busy} onClick={() => revoke(s)}>
                               폐기
                             </Button>
                           )}

@@ -185,7 +185,7 @@ export default function SettlementPage({ ctx }: { ctx: OrgContextValue }) {
 
   return (
     <div className="space-y-6">
-      <div className="space-y-6 print:hidden">
+      <div className="space-y-6 break-words break-keep print:hidden">
         <PageHeader title="결산" back={{ to: "/ledger", label: "장부" }} />
         <Card className="flex flex-wrap items-end gap-3">
           <FormField label="시작일" className="w-40">
@@ -225,11 +225,16 @@ export default function SettlementPage({ ctx }: { ctx: OrgContextValue }) {
               <Button variant="primary" disabled={!printable} onClick={() => window.print()}>
                 인쇄
               </Button>
+              {/* Set apart from 인쇄: the choice is for the PDF, the sheet below is always the public one */}
               {tab === "report" && (
-                <fieldset className="inline-flex items-center gap-3">
-                  <legend className="sr-only">PDF 종류</legend>
-                  {radio("pdf-mode", "public", "공개용")}
-                  {radio("pdf-mode", "internal", "내부용", !roster)}
+                <fieldset className="border-slate-200 sm:ml-2 sm:border-l sm:pl-5">
+                  <legend className="contents">
+                    <span className="mr-3 font-medium text-ink-muted">PDF 종류</span>
+                  </legend>
+                  <span className="inline-flex gap-3">
+                    {radio("pdf-mode", "public", "공개용")}
+                    {radio("pdf-mode", "internal", "내부용", !roster)}
+                  </span>
                 </fieldset>
               )}
               <PdfDownloadButton

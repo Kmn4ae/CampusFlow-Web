@@ -102,7 +102,7 @@ export default function BudgetPage({ ctx }: { ctx: OrgContextValue }) {
   ];
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 break-words break-keep">
       <PageHeader title="예산" back={{ to: "/ledger", label: "장부" }} />
       <Tabs label="예산" tabs={tabs} value={tab} onChange={setTab} idPrefix="budget-tab-" panelId="budget-panel" />
       {error && (
@@ -116,7 +116,11 @@ export default function BudgetPage({ ctx }: { ctx: OrgContextValue }) {
           <>
             {/* all three stay mounted: a half-written budget must survive a look at another tab */}
             <div hidden={tab !== "exec"}>
-              <ExecutionSection exec={data.exec} hasDraft={data.list.budgets.some((b) => b.status === "draft")} />
+              <ExecutionSection
+                exec={data.exec}
+                hasDraft={data.list.budgets.some((b) => b.status === "draft")}
+                onEdit={mayEdit && !ctx.readOnlyReason ? () => setTab("edit") : undefined}
+              />
             </div>
             {mayEdit && (
               <div hidden={tab !== "edit"}>
@@ -135,12 +139,15 @@ export default function BudgetPage({ ctx }: { ctx: OrgContextValue }) {
 
 // ---- 집행률 ----
 
-function ExecutionSection({ exec, hasDraft }: { exec: BudgetExecution | null; hasDraft: boolean }) {
+function ExecutionSection({ exec, hasDraft, onEdit }: { exec: BudgetExecution | null; hasDraft: boolean; onEdit?: () => void }) {
   if (!exec) {
     return (
       <section aria-label="집행률 현황">
         <h3 className="text-base font-semibold text-ink">집행률 현황</h3>
-        <EmptyState title={`승인된 예산이 없습니다.${hasDraft ? " 임시 예산이 승인되면 집행률이 계산됩니다." : ""}`} />
+        <EmptyState
+          title={`승인된 예산이 없습니다.${hasDraft ? " 임시 예산이 승인되면 집행률이 계산됩니다." : ""}`}
+          action={onEdit && !hasDraft && <Button onClick={onEdit}>예산 편성하기</Button>}
+        />
       </section>
     );
   }
@@ -177,16 +184,17 @@ function ExecutionSection({ exec, hasDraft }: { exec: BudgetExecution | null; ha
         <tbody>
           {exec.lines.map((l) => (
             <tr key={l.id}>
-              <Td className="min-w-32" title={l.rationale || undefined}>{lineLabel(l)}</Td>
+              <Td className="min-w-32" title={l.rationale || undefined}>
+                {/* The warnings stand by the name: at the far end of the row a phone does not show them */}
+                {lineLabel(l)}
+                <LevelBadge planned={l.planned_krw} confirmed={l.confirmed_krw} />
+                {overWithPending(l) && <span className="block text-xs text-danger">결재 진행 포함 시 초과</span>}
+              </Td>
               <Td numeric>{formatWon(l.planned_krw)}</Td>
               <Td numeric>{formatWon(l.confirmed_krw)}</Td>
               <Td numeric>{formatWon(l.pending_krw)}</Td>
               <Td numeric>{formatWon(l.remaining_krw)}</Td>
-              <Td numeric>
-                {percentText(l.execution_rate_pct)}
-                <LevelBadge planned={l.planned_krw} confirmed={l.confirmed_krw} />
-                {overWithPending(l) && <span className="ml-2 text-xs text-danger">결재 진행 포함 시 초과</span>}
-              </Td>
+              <Td numeric>{percentText(l.execution_rate_pct)}</Td>
             </tr>
           ))}
         </tbody>
@@ -324,8 +332,14 @@ function Editor(props: {
       </FormField>
       <div className="space-y-3">
         {lines.map((l, i) => (
-          <div key={l.key} className="space-y-3 border-t border-slate-200 pt-3">
-            <div className="grid gap-3 sm:grid-cols-[1fr_1fr_9rem]">
+          <div key={l.key} className="space-y-1 border-t border-slate-200 pt-2">
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-xs font-medium text-ink-muted">{i + 1}번 줄</span>
+              <Button variant="ghost" size="sm" aria-label={`${i + 1}번 줄 삭제`} onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))}>
+                줄 삭제
+              </Button>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-[1fr_1fr_9rem] lg:grid-cols-[1fr_1fr_9rem_1.5fr]">
               <FormField label="항목" required>
                 <Select required={false} aria-required="true" aria-label={`항목 ${i + 1}`} value={l.category_id} onChange={(e) => patch(l.key, { category_id: e.target.value })}>
                   <option value="">선택</option>
@@ -345,22 +359,21 @@ function Editor(props: {
               <FormField label="예산 금액" required>
                 <Input required={false} aria-required="true" aria-label={`금액 ${i + 1}`} inputMode="numeric" className="text-right tabular-nums" value={l.amount} onChange={(e) => patch(l.key, { amount: e.target.value })} />
               </FormField>
+              <FormField label="산출 근거" className="sm:col-span-3 lg:col-span-1">
+                <Input aria-label={`근거 ${i + 1}`} value={l.rationale} onChange={(e) => patch(l.key, { rationale: e.target.value })} />
+              </FormField>
             </div>
-            <FormField label="산출 근거">
-              <Input aria-label={`근거 ${i + 1}`} value={l.rationale} onChange={(e) => patch(l.key, { rationale: e.target.value })} />
-            </FormField>
-            <div className="flex items-center justify-between gap-2">
-              {errors.lines[i] ? <p role="alert" className="text-sm text-danger">{i + 1}번 줄{catName(l.category_id) && `(${catName(l.category_id)})`}: {errors.lines[i]}</p> : <span />}
-              <Button variant="ghost" size="sm" onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))}>
-                줄 삭제
-              </Button>
-            </div>
+            {errors.lines[i] && <p role="alert" className="text-sm text-danger">{i + 1}번 줄{catName(l.category_id) && `(${catName(l.category_id)})`}: {errors.lines[i]}</p>}
           </div>
         ))}
         {errors.general && <p role="alert" className="text-sm text-danger">{errors.general}</p>}
         <Button disabled={lines.length >= LINES_MAX} onClick={() => setLines((ls) => [...ls, blankLine()])}>
           + 줄 추가
         </Button>
+        {/* The amounts are typed without commas: the sum shows a zero too many */}
+        <p className="border-t border-slate-200 pt-3 text-sm tabular-nums text-ink-muted">
+          예산 합계 <span className="font-semibold text-ink">{formatWon(toInputs(lines).reduce((sum, l) => sum + (Number.isFinite(l.planned_amount_krw) ? l.planned_amount_krw : 0), 0))}</span>
+        </p>
       </div>
       {error && (
         <Alert
@@ -386,6 +399,7 @@ function Editor(props: {
             승인
           </Button>
         )}
+        {!dirty && draft && <span className="text-sm text-ink-muted">저장할 변경이 없습니다.</span>}
         {dirty && draft && <span className="text-sm text-warning">저장하지 않은 변경이 있습니다.</span>}
       </div>
       {maySign && approveBlock && <p className="text-sm text-ink-muted">{approveBlock}</p>}
@@ -468,9 +482,9 @@ function VersionsSection({ data }: { data: Loaded }) {
               <thead>
                 <tr>
                   <Th>항목·행사</Th>
+                  <Th numeric>증감</Th>
                   <Th numeric>기준</Th>
                   <Th numeric>비교</Th>
-                  <Th numeric>증감</Th>
                   <Th>구분</Th>
                 </tr>
               </thead>
@@ -478,9 +492,9 @@ function VersionsSection({ data }: { data: Loaded }) {
                 {changed.map((r) => (
                   <tr key={`${r.category_id}:${r.event_id ?? ""}`}>
                     <Td className="min-w-32">{lineLabel({ category_name: catName(r.category_id), event_name: evName(r.event_id) })}</Td>
+                    <Td numeric className="font-medium">{signed(r.delta)}</Td>
                     <Td numeric>{r.before == null ? "-" : formatWon(r.before)}</Td>
                     <Td numeric>{r.after == null ? "-" : formatWon(r.after)}</Td>
-                    <Td numeric className="font-medium">{signed(r.delta)}</Td>
                     <Td className="whitespace-nowrap">{{ added: "추가", removed: "삭제", changed: "변경", same: "" }[r.change]}</Td>
                   </tr>
                 ))}
@@ -491,9 +505,9 @@ function VersionsSection({ data }: { data: Loaded }) {
               <tfoot className="border-t border-slate-300 font-semibold">
                 <tr>
                   <Th scope="row">합계</Th>
+                  <Td numeric>{signed((rows ?? []).reduce((s, r) => s + r.delta, 0))}</Td>
                   <Td numeric>{formatWon((rows ?? []).reduce((s, r) => s + (r.before ?? 0), 0))}</Td>
                   <Td numeric>{formatWon((rows ?? []).reduce((s, r) => s + (r.after ?? 0), 0))}</Td>
-                  <Td numeric>{signed((rows ?? []).reduce((s, r) => s + r.delta, 0))}</Td>
                   <Td className="whitespace-nowrap">같은 항목 {(rows?.length ?? 0) - changed.length}줄</Td>
                 </tr>
               </tfoot>

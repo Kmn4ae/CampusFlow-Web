@@ -246,7 +246,7 @@ export default function SettingsPage({ ctx }: { ctx: OrgContextValue }) {
   );
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 break-words break-keep">
       <PageHeader title="설정" />
       <Tabs label="설정" tabs={TABS.map(([id, label]) => ({ id, label }))} value={tab} onChange={setTab} idPrefix="tab-" panelId="settings-panel" />
       {actionError && <Alert tone="danger" role="alert">{actionError}</Alert>}

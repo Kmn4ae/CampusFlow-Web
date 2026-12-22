@@ -82,7 +82,7 @@ function Invite({ token, email, onSignOut }: Props & { token: string }) {
 
   return (
     <main className="flex min-h-screen items-center justify-center bg-surface p-4">
-      <Card className="w-full max-w-sm space-y-4">
+      <Card className="w-full max-w-sm space-y-4 break-words break-keep">
         <div className="flex items-center gap-2">
           <BrandMark />
           <h1 className="text-xl font-semibold text-ink">임원 초대</h1>

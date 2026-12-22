@@ -143,8 +143,12 @@ export default function ClosingWizardPage({ ctx }: { ctx: OrgContextValue }) {
   );
 
   return (
-    <div className="space-y-6">
-      <PageHeader title={`연도 마감 · ${year.year}년도`} back={{ to: "/ledger", label: "장부" }} />
+    <div className="space-y-6 break-words break-keep">
+      <PageHeader
+        title={`연도 마감 · ${year.year}년도`}
+        back={{ to: "/ledger", label: "장부" }}
+        subtitle="1단계 사전 점검 → 2단계 마감 요청(총무)·확정(학회장) → 3단계 다음 연도 열기"
+      />
       {loadError && <Alert tone="danger" role="alert">{loadError}</Alert>}
       {actionError && <Alert tone="danger" role="alert">{actionError}</Alert>}
       {!data && !loadError && <p className="text-sm text-ink-muted">불러오는 중…</p>}
@@ -153,13 +157,15 @@ export default function ClosingWizardPage({ ctx }: { ctx: OrgContextValue }) {
           {year.status === "pending" && (
             <Alert>이 연도는 아직 열리지 않았습니다(인계 대기). 앞 연도의 마감과 개시가 끝나면 사용할 수 있습니다.</Alert>
           )}
-          {year.status !== "closed" && takeover}
+          {/* While this year's close is waiting for a decision, last year's amounts come after it: both have a balance to carry over */}
+          {year.status !== "closed" && !closing && takeover}
           {year.status === "open" && !closing && (
             <OpenPanel ctx={ctx} data={data} canRequest={actors.canRequest} asOfficer={asOfficer} busy={busy} run={run} refresh={() => setTick((t) => t + 1)} />
           )}
           {year.status === "open" && closing?.status === "requested" && (
             <RequestedPanel closing={closing} names={data.list.names} actors={actors} busy={busy} run={run} />
           )}
+          {year.status !== "closed" && closing && takeover}
           {year.status === "closed" && (
             <ClosedPanel ctx={ctx} year={year} closing={closing} data={data} busy={busy} run={run} tick={tick} />
           )}
@@ -339,6 +345,10 @@ function ConfirmedBy({ closingId, tick }: { closingId: number; tick: number }) {
   );
 }
 
+/** Where a check that did not pass is dealt with. */
+const placeOf = (r: ReturnType<typeof checkRows>[number]) =>
+  r.code === "CHK-02" ? ["/inbox", "승인 요청"] : r.label.includes("은행") ? ["/ledger/bank", "은행 대조"] : ["/ledger", "장부"];
+
 /** Steps 1 and 2: the checks of an open year and the request. */
 function OpenPanel({
   ctx, data, canRequest, asOfficer, busy, run, refresh,
@@ -370,8 +380,15 @@ function OpenPanel({
                 <TriangleAlert className={`mt-0.5 h-4 w-4 shrink-0 ${r.kind === "hard" ? "text-danger" : "text-warning"}`} aria-label={r.kind === "hard" ? "막힘" : "경고"} />
               )}
               <span>
-                <span className="text-ink-muted">{r.code} · {r.kind === "hard" ? "필수" : "경고"} · </span>
+                <span className="text-ink-muted">{r.kind === "hard" ? "필수" : "경고"} · </span>
                 {r.label}: <span className={r.ok ? "" : r.kind === "hard" ? "text-danger" : "text-warning"}>{r.detail}</span>
+                {!r.ok && (
+                  <>
+                    {" "}
+                    <Link to={placeOf(r)[0]} className="focus-ring whitespace-nowrap rounded text-brand underline">{placeOf(r)[1]}에서 처리</Link>
+                  </>
+                )}
+                <span className="text-xs text-ink-muted"> · {r.code}</span>
               </span>
             </li>
           ))}

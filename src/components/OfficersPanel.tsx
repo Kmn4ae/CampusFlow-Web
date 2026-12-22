@@ -164,7 +164,7 @@ function YearOfficers({ ctx, year }: { ctx: OrgContextValue; year: FiscalYear })
             <tr>
               <Th>역할</Th>
               <Th>이름</Th>
-              <Th>임명 경로</Th>
+              <Th className="max-sm:hidden">임명 경로</Th>
               <Th numeric>지연 경고</Th>
               {mine && <Th>사직·해임</Th>}
             </tr>
@@ -174,7 +174,7 @@ function YearOfficers({ ctx, year }: { ctx: OrgContextValue; year: FiscalYear })
               <tr key={o.membership.id}>
                 <Td className="whitespace-nowrap">{o.role.name}</Td>
                 <Td className="whitespace-nowrap">{nameOf(o)}</Td>
-                <Td className="whitespace-nowrap">{o.membership.appointed_via === "operator" ? "운영자" : "초대 수락"}</Td>
+                <Td className="whitespace-nowrap max-sm:hidden">{o.membership.appointed_via === "operator" ? "운영자" : "초대 수락"}</Td>
                 <Td numeric>{warnings ? (warnings.get(o.membership.id) ?? 0) : "-"}</Td>
                 {mine && (
                   <Td>

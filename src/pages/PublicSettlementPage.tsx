@@ -26,6 +26,9 @@ const CELL = "print:border-b print:border-r print:border-slate-400 print:px-2 pr
 const HEAD = `${CELL} print:bg-slate-100 print:text-center print:font-semibold print:text-ink`;
 const TD = `${CELL} print:align-middle`;
 const SHORT = `${TD} whitespace-nowrap`;
+// A phone shows the date, the item (with the rest of the row under it) and one signed amount; paper always has every column
+const WIDE = "max-sm:hidden print:table-cell";
+const PHONE = "sm:hidden print:hidden";
 
 type Loaded = { slug: string; result: { data: PublicSettlement | null } | { error: string } };
 
@@ -88,6 +91,7 @@ export default function PublicSettlementPage() {
     return (
       <Notice>
         <Alert tone="warning" role="alert">{NOT_FOUND}</Alert>
+        <p className="text-sm text-ink-muted">학생회에 새 링크를 요청해 주세요.</p>
       </Notice>
     );
   }
@@ -104,7 +108,7 @@ export default function PublicSettlementPage() {
   return (
     // The body keeps the app's gray: on paper it would show under a short report
     <main className="min-h-screen bg-surface p-4 text-ink print:min-h-0 print:bg-white print:p-0 print:[body:has(&)]:bg-white">
-      <article className="mx-auto w-full max-w-5xl space-y-5 print:max-w-none">
+      <article className="mx-auto w-full max-w-5xl space-y-5 break-words break-keep print:max-w-none print:break-normal">
         <header className="space-y-1">
           <div className="flex items-center gap-2 pb-2 print:hidden">
             <BrandMark />
@@ -144,20 +148,20 @@ export default function PublicSettlementPage() {
               <thead>
                 <tr>
                   <Th className={HEAD}>행사</Th>
-                  <Th numeric className={HEAD}>건수</Th>
+                  <Th numeric className={`${HEAD} ${WIDE}`}>건수</Th>
                   <Th numeric className={HEAD}>수입</Th>
                   <Th numeric className={HEAD}>지출</Th>
-                  <Th numeric className={HEAD}>차액</Th>
+                  <Th numeric className={`${HEAD} ${WIDE}`}>차액</Th>
                 </tr>
               </thead>
               <tbody>
                 {s.events.map((e) => (
                   <tr key={e.name}>
                     <Td className={SHORT}>{e.name}</Td>
-                    <Td numeric className={TD}>{e.count}</Td>
+                    <Td numeric className={`${TD} ${WIDE}`}>{e.count}</Td>
                     <Td numeric className={`${TD} text-income print:text-ink`}>{formatWon(e.income)}</Td>
                     <Td numeric className={`${TD} text-expense print:text-ink`}>{formatWon(e.expense)}</Td>
-                    <Td numeric className={TD}>{formatWon(e.net)}</Td>
+                    <Td numeric className={`${TD} ${WIDE}`}>{formatWon(e.net)}</Td>
                   </tr>
                 ))}
               </tbody>
@@ -198,34 +202,43 @@ export default function PublicSettlementPage() {
           <Table wrapperClassName={BOX} className={PAPER}>
             <thead className="print:table-header-group">
               <tr>
-                <Th numeric className={HEAD}>번호</Th>
+                <Th numeric className={`${HEAD} ${WIDE}`}>번호</Th>
                 <Th numeric className={HEAD}>날짜</Th>
-                <Th className={HEAD}>구분</Th>
+                <Th className={`${HEAD} ${WIDE}`}>구분</Th>
                 <Th className={HEAD}>항목</Th>
-                <Th className={HEAD}>행사</Th>
-                <Th className={HEAD}>거래처</Th>
-                <Th className={HEAD}>적요</Th>
-                <Th numeric className={HEAD}>수입</Th>
-                <Th numeric className={HEAD}>지출</Th>
-                <Th numeric className={HEAD}>잔액</Th>
+                <Th className={`${HEAD} ${WIDE} print:w-[11%]`}>행사</Th>
+                <Th className={`${HEAD} ${WIDE} print:w-[14%]`}>거래처</Th>
+                <Th className={`${HEAD} ${WIDE} print:w-[22%]`}>적요</Th>
+                <Th numeric className={`${HEAD} ${PHONE}`}>금액</Th>
+                <Th numeric className={`${HEAD} ${WIDE}`}>수입</Th>
+                <Th numeric className={`${HEAD} ${WIDE}`}>지출</Th>
+                <Th numeric className={`${HEAD} ${WIDE}`}>잔액</Th>
               </tr>
             </thead>
             <tbody>
               {rows.map((r) => (
                 <tr key={r.no} className="break-inside-avoid">
-                  <Td numeric className={TD}>{r.no}</Td>
+                  <Td numeric className={`${TD} ${WIDE}`}>{r.no}</Td>
                   <Td numeric className={TD}>{r.date}</Td>
-                  <Td className={SHORT}>
+                  <Td className={`${SHORT} ${WIDE}`}>
                     {r.kind === "income" ? "수입" : "지출"}
                     {r.prior_year_correction && <Badge tone="warning" className="ml-1 print:px-1 print:text-[10px]">전년도 정정</Badge>}
                   </Td>
-                  <Td className={SHORT}>{r.category}</Td>
-                  <Td className={SHORT}>{r.event}</Td>
-                  <Td className={`${TD} min-w-24 print:min-w-0`}>{r.counterparty}</Td>
-                  <Td className={`${TD} min-w-32 print:min-w-0`}>{r.summary}</Td>
-                  <Td numeric className={`${TD} text-income print:text-ink`}>{r.income ? formatWon(r.income) : ""}</Td>
-                  <Td numeric className={`${TD} text-expense print:text-ink`}>{r.expense ? formatWon(r.expense) : ""}</Td>
-                  <Td numeric className={TD}>{formatWon(r.balance)}</Td>
+                  <Td className={SHORT}>
+                    {r.category}
+                    <span className={`block whitespace-normal text-xs text-ink-muted ${PHONE}`}>
+                      {[r.prior_year_correction && "전년도 정정", r.event, r.counterparty, r.summary !== r.category && r.summary].filter(Boolean).join(" · ")}
+                    </span>
+                  </Td>
+                  <Td className={`${SHORT} ${WIDE} print:whitespace-normal`}>{r.event}</Td>
+                  <Td className={`${TD} ${WIDE} min-w-24 print:min-w-0`}>{r.counterparty}</Td>
+                  <Td className={`${TD} ${WIDE} min-w-32 print:min-w-0`}>{r.summary}</Td>
+                  <Td numeric className={`${TD} ${PHONE} ${r.income ? "text-income" : "text-expense"}`}>
+                    {r.income ? `+${formatWon(r.income)}` : `−${formatWon(r.expense ?? 0)}`}
+                  </Td>
+                  <Td numeric className={`${TD} ${WIDE} text-income print:text-ink`}>{r.income ? formatWon(r.income) : ""}</Td>
+                  <Td numeric className={`${TD} ${WIDE} text-expense print:text-ink`}>{r.expense ? formatWon(r.expense) : ""}</Td>
+                  <Td numeric className={`${TD} ${WIDE}`}>{formatWon(r.balance)}</Td>
                 </tr>
               ))}
             </tbody>
@@ -243,7 +256,7 @@ export default function PublicSettlementPage() {
 function Notice({ children }: { children: ReactNode }) {
   return (
     <main className="flex min-h-screen items-center justify-center bg-surface p-4">
-      <Card className="flex w-full max-w-sm flex-col items-center gap-3 text-center">
+      <Card className="flex w-full max-w-sm flex-col gap-3 break-words break-keep">
         <BrandMark />
         {children}
       </Card>

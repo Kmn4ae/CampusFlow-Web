@@ -21,7 +21,7 @@ const BADGES: Record<InviteState, [string, BadgeTone]> = {
   void: ["무효", "warning"],
   expired: ["만료", "neutral"],
   accepted: ["수락", "success"],
-  cancelled: ["취소", "danger"],
+  cancelled: ["취소", "neutral"],
 };
 
 const message = (e: unknown, fallback: string) => (e instanceof Error ? e.message : fallback);
@@ -290,8 +290,8 @@ function InviteSection({
                       </p>
                       {state === "void" && <p className="text-warning">초대를 보낸 사람의 권한이 바뀌어 쓸 수 없습니다. 취소한 뒤 다시 보내 주세요.</p>}
                       {live && (isManager || i.created_by === userId) && (
-                        <Button variant="danger" size="sm" disabled={busy} onClick={() => cancel(i)}>
-                          취소
+                        <Button size="sm" disabled={busy} onClick={() => cancel(i)}>
+                          초대 취소
                         </Button>
                       )}
                     </Card>
