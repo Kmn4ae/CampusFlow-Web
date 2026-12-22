@@ -1,27 +1,16 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router";
 import RequestsPanel from "../components/RequestsPanel";
+import { STATUS_TONES } from "../components/statusTones";
 import Alert from "../components/ui/Alert";
-import Badge, { type BadgeTone } from "../components/ui/Badge";
+import Badge from "../components/ui/Badge";
 import Card from "../components/ui/Card";
 import EmptyState from "../components/ui/EmptyState";
 import PageHeader from "../components/ui/PageHeader";
 import { myInbox } from "../lib/db/ledger";
 import { KIND_LABELS, STATUS_LABELS, formatWon } from "../lib/ledgerFormat";
-import type { Transaction, TransactionStatus } from "../types/ledger";
+import type { Transaction } from "../types/ledger";
 import type { OrgContextValue } from "../types/org";
-
-/** The status pill's color, the same on the ledger list, the detail page and here. */
-export const STATUS_TONES: Record<TransactionStatus, BadgeTone> = {
-  draft: "neutral",
-  confirming: "warning",
-  approving: "warning",
-  approved: "success",
-  rejected: "danger",
-  cancelled: "neutral",
-  replaced: "neutral",
-  voided: "neutral",
-};
 
 /** 승인 요청: the transactions waiting for me, and the year's change requests (sign-off and history). */
 export default function InboxPage({ ctx }: { ctx: OrgContextValue }) {
@@ -46,7 +35,7 @@ export default function InboxPage({ ctx }: { ctx: OrgContextValue }) {
   if (!ctx.year) return <p className="text-sm text-ink-muted">선택된 회계연도가 없습니다.</p>;
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 break-words break-keep">
       <PageHeader title="승인 요청" />
       <Card as="section" aria-label="거래 승인 요청" className="space-y-2">
         <h3 className="text-base font-semibold text-ink">거래</h3>
@@ -63,7 +52,7 @@ export default function InboxPage({ ctx }: { ctx: OrgContextValue }) {
                 <Link to={`/ledger/${t.id}`} className="focus-ring flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg px-2 py-2.5 hover:bg-surface">
                   <span className="tabular-nums text-ink-muted">{t.occurred_on}</span>
                   <span className="text-ink-muted">{KIND_LABELS[t.kind]}</span>
-                  <span className="min-w-24 flex-1 truncate font-medium text-ink">{t.summary}</span>
+                  <span className="flex-1 font-medium text-ink max-sm:order-last max-sm:basis-full sm:min-w-24 sm:truncate">{t.summary}</span>
                   <span className={`tabular-nums ${t.kind === "expense" ? "text-expense" : t.kind === "income" ? "text-income" : "text-ink"}`}>{formatWon(t.amount)}</span>
                   <Badge tone={STATUS_TONES[t.status]}>{STATUS_LABELS[t.status]}</Badge>
                 </Link>

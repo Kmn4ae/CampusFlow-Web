@@ -118,7 +118,7 @@ export default function DashboardPage({ ctx }: { ctx: OrgContextValue }) {
   todos.sort((a, b) => Number(b.open) - Number(a.open));
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 break-words break-keep">
       <PageHeader
         title={organization.name}
         badge={<Badge tone={readOnlyReason ? "neutral" : "brand"}>{readOnlyReason ? READ_ONLY_LABELS[readOnlyReason] : STATUS_LABELS[year.status]}</Badge>}
@@ -171,13 +171,13 @@ export default function DashboardPage({ ctx }: { ctx: OrgContextValue }) {
                 <li key={text}>
                   <Link
                     to={to}
-                    className={`focus-ring flex items-center gap-2 rounded-lg px-3 py-2 ${
-                      open ? "border border-amber-300 bg-warning-soft font-medium text-warning" : "text-ink-muted hover:bg-surface"
+                    className={`focus-ring flex items-center gap-2 rounded-lg px-3 py-2 hover:bg-surface ${
+                      open ? "font-medium text-ink" : "text-ink-muted"
                     }`}
                   >
-                    <Icon className="h-4 w-4 shrink-0" aria-hidden />
+                    <Icon className={`h-4 w-4 shrink-0 ${open ? "text-warning" : ""}`} aria-hidden />
                     <span className="min-w-0 flex-1">{text}</span>
-                    <ChevronRight className="h-4 w-4 shrink-0" aria-hidden />
+                    <ChevronRight className="h-4 w-4 shrink-0 text-ink-subtle" aria-hidden />
                   </Link>
                 </li>
               );

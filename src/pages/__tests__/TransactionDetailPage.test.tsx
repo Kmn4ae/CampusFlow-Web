@@ -359,17 +359,24 @@ describe("TransactionDetailPage", () => {
     });
   });
 
-  it("사유가 비었을 때만 안내하고, 상태를 바꾸는 버튼과 이어서 하는 작업을 나눈다", async () => {
-    const user = userEvent.setup();
-    vi.mocked(loadTransactionDetail).mockResolvedValue(detail(["reject", "revise"]));
+  it("이 거래를 처리하는 버튼과 이어서 하는 작업을 나누고, 사유가 어디에 필요한지 알린다", async () => {
+    vi.mocked(loadTransactionDetail).mockResolvedValue(detail(["approve", "reject", "revise"]));
     renderPage();
-    const state = await screen.findByRole("region", { name: "상태 변경" });
+    const state = await screen.findByRole("region", { name: "이 거래 처리" });
     const next = screen.getByRole("region", { name: "이어서 하는 작업" });
     expect(within(state).getByRole("button", { name: "반려" })).toHaveClass("bg-danger");
+    expect(within(state).getByRole("button", { name: "승인" })).toBeEnabled(); // approving needs no reason
     expect(within(next).getByRole("button", { name: "수정 요청" })).toBeInTheDocument();
     expect(within(next).getByRole("button", { name: "같은 항목·행사로 하나 더" })).toBeInTheDocument();
-    expect(screen.getByLabelText("사유")).toHaveAccessibleDescription("사유를 입력하면 버튼이 켜집니다");
-    await user.type(screen.getByLabelText("사유"), "오류");
-    expect(screen.queryByText("사유를 입력하면 버튼이 켜집니다")).not.toBeInTheDocument();
+    expect(screen.getByLabelText("사유")).toHaveAccessibleDescription("반려할 때만 필요합니다. 사유를 적어야 반려할 수 있습니다.");
+  });
+
+  it("반려된 거래는 '제출'이 아니라 '수정'이 주 버튼이다", async () => {
+    const d = detail(["edit", "submit", "cancel"]);
+    vi.mocked(loadTransactionDetail).mockResolvedValue({ ...d, tx: { ...d.tx, status: "rejected", rejected_reason: "금액 오류" } });
+    renderPage();
+    const state = await screen.findByRole("region", { name: "이 거래 처리" });
+    expect(within(state).getByRole("button", { name: "수정" })).toHaveClass("bg-brand");
+    expect(within(state).getByRole("button", { name: "제출" })).not.toHaveClass("bg-brand");
   });
 });

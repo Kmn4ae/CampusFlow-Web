@@ -5,6 +5,7 @@ import { loadTransactionDetail } from "../lib/db/ledger";
 import { formatWon } from "../lib/ledgerFormat";
 import type { BudgetExecution } from "../types/budget";
 import type { Transaction } from "../types/ledger";
+import Alert from "./ui/Alert";
 
 /** Soft Warning of the expense form: the amount against what is left of the approved budget's line. It never blocks saving
  * or submitting (the DB does not look at the budget); it only says so. `original` is the approved row a revision replaces:
@@ -61,15 +62,15 @@ export default function BudgetNotice(props: {
   if (!w) return null;
   if (w.kind === "unbudgeted") {
     return (
-      <p role="status" className="rounded-lg border border-amber-300 bg-warning-soft px-3 py-2.5 text-sm text-warning">
+      <Alert tone="warning" role="status">
         승인된 예산(v{w.version})에 이 항목·행사의 줄이 없어 '예산 외 집행'으로 집계됩니다. 저장·제출은 그대로 할 수 있습니다.
-      </p>
+      </Alert>
     );
   }
   return (
-    <p role="status" className="rounded-lg border border-amber-300 bg-warning-soft px-3 py-2.5 text-sm text-warning">
+    <Alert tone="warning" role="status">
       예산 초과 주의: '{lineLabel(w.line)}' 줄의 잔여 예산은 {formatWon(w.remaining)}인데 {original ? "이 수정으로 늘어나는 금액" : "이 지출"}은 {formatWon(w.extra)}으로,{" "}
       {formatWon(w.excess)}을 넘습니다. 저장·제출은 그대로 할 수 있습니다.
-    </p>
+    </Alert>
   );
 }

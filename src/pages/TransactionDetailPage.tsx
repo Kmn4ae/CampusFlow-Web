@@ -38,7 +38,7 @@ import Card from "../components/ui/Card";
 import FormField from "../components/ui/FormField";
 import PageHeader from "../components/ui/PageHeader";
 import Textarea from "../components/ui/Textarea";
-import { STATUS_TONES } from "./InboxPage";
+import { STATUS_TONES } from "../components/statusTones";
 import type {
   AuditLogEntry,
   Category,
@@ -219,10 +219,11 @@ export default function TransactionDetailPage({ ctx }: { ctx: OrgContextValue })
     if (tx.decided_at) rows.push(["승인일", day(tx.decided_at)]);
   }
 
-  // Moving on to another row (no change to this one) is kept apart from what changes this row's state
-  const movesOn = (a: TransactionAction) => a === "edit" || a === "revise";
+  // Moving on to another row (no change to this one) is kept apart from what is done to this row
+  const movesOn = (a: TransactionAction) => a === "revise";
   const stateActions = actions.filter((a) => !movesOn(a));
-  const primary = stateActions.find((a) => a === "submit" || a === "confirm" || a === "approve" || a === "audit");
+  // A rejected row has to be corrected before it is submitted again
+  const primary = tx.status === "rejected" && actions.includes("edit") ? "edit" : stateActions.find((a) => a === "submit" || a === "confirm" || a === "approve" || a === "audit");
   const copyable = !ctx.readOnlyReason && tx.kind !== "carryover" && tx.action === "record";
   const actionButton = (a: TransactionAction) => (
     <Button
@@ -239,7 +240,7 @@ export default function TransactionDetailPage({ ctx }: { ctx: OrgContextValue })
   const link = "focus-ring rounded text-sm text-brand underline";
 
   return (
-    <div className="max-w-3xl space-y-6">
+    <div className="max-w-3xl space-y-6 break-words break-keep">
       <PageHeader
         back={{ to: "/ledger", label: "장부" }}
         title="거래 상세"
@@ -344,10 +345,10 @@ export default function TransactionDetailPage({ ctx }: { ctx: OrgContextValue })
       )}
       {actionError && <Alert tone="danger" role="alert">{actionError}</Alert>}
       {(stateActions.length > 0 || needsReason) && (
-        <Card as="section" aria-label="상태 변경" className="space-y-3">
-          <h3 className={heading}>상태 변경</h3>
+        <Card as="section" aria-label="이 거래 처리" className="space-y-3">
+          <h3 className={heading}>이 거래 처리</h3>
           {needsReason && (
-            <FormField label="사유" help={isBlankReason(reason) ? "사유를 입력하면 버튼이 켜집니다" : undefined}>
+            <FormField label="사유" help={actions.includes("reject") ? "반려할 때만 필요합니다. 사유를 적어야 반려할 수 있습니다." : "사유를 적어야 취소를 요청할 수 있습니다."}>
               <Textarea value={reason} onChange={(e) => setReason(e.target.value)} />
             </FormField>
           )}
@@ -375,6 +376,7 @@ export default function TransactionDetailPage({ ctx }: { ctx: OrgContextValue })
       )}
       <Card as="section" className="space-y-2">
         <h3 className={heading}>서명 이력</h3>
+        {signoffs.length === 0 && <p className="text-sm text-ink-muted">아직 서명이 없습니다.</p>}
         <ul className="space-y-1 text-sm">
           {signoffs.map((s) => (
             <li key={s.id}>

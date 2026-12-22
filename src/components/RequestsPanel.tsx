@@ -4,6 +4,7 @@ import Alert from "./ui/Alert";
 import Badge, { type BadgeTone } from "./ui/Badge";
 import Button from "./ui/Button";
 import EmptyState from "./ui/EmptyState";
+import FormField from "./ui/FormField";
 import Input from "./ui/Input";
 import { Table, Td, Th } from "./ui/Table";
 import {
@@ -89,32 +90,32 @@ function RequestRow(props: {
         {props.canReadRoster && r.kind === "legacy_payments" && (
           <LegacyDetails payload={r.payload} students={props.students} />
         )}
+        {/* Under the text, not in a last column: a phone shows only the first columns */}
+        {actions.length > 0 && (
+          <div className="mt-2 flex flex-wrap items-end gap-2">
+            {actions.includes("reject") && (
+              <FormField label="반려 사유" className="w-52 max-w-full">
+                <Input placeholder="반려할 때만 적습니다" value={reason} onChange={(e) => setReason(e.target.value)} />
+              </FormField>
+            )}
+            {actions.map((a) => (
+              <Button
+                key={a}
+                variant={a === "reject" ? "danger" : "secondary"}
+                disabled={props.busy || (a === "reject" && isBlankReason(reason))}
+                onClick={() => props.run(a, reason)}
+              >
+                {REQUEST_ACTION_LABELS[a]}
+              </Button>
+            ))}
+          </div>
+        )}
       </Td>
-      <Td className="whitespace-nowrap">{props.author}</Td>
       <Td>
         <Badge tone={TONES[r.status]}>{REQUEST_STATUS_LABELS[r.status]}</Badge>
         {r.rejected_reason && <span className="mt-1 block min-w-32 text-xs text-danger">반려 사유: {r.rejected_reason}</span>}
       </Td>
-      <Td>
-        <div className="flex items-center gap-2">
-          {actions.includes("reject") && (
-            <div className="w-40 shrink-0">
-              <Input aria-label="반려 사유" value={reason} onChange={(e) => setReason(e.target.value)} />
-            </div>
-          )}
-          {actions.map((a) => (
-            <Button
-              key={a}
-              size="sm"
-              variant={a === "reject" ? "danger" : "secondary"}
-              disabled={props.busy || (a === "reject" && isBlankReason(reason))}
-              onClick={() => props.run(a, reason)}
-            >
-              {REQUEST_ACTION_LABELS[a]}
-            </Button>
-          ))}
-        </div>
-      </Td>
+      <Td className="whitespace-nowrap">{props.author}</Td>
     </tr>
   );
 }
@@ -252,9 +253,8 @@ export default function RequestsPanel({ ctx }: { ctx: OrgContextValue }) {
             <tr>
               <Th numeric>날짜</Th>
               <Th>내용</Th>
-              <Th>작성자</Th>
               <Th>상태</Th>
-              <Th />
+              <Th>작성자</Th>
             </tr>
           </thead>
           <tbody>

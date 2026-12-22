@@ -348,7 +348,7 @@ function TransactionForm({ ctx, year, data, editing }: { ctx: OrgContextValue; y
     !carryover && categoryId === ""
       ? "항목을 골라야 저장할 수 있습니다."
       : refundError != null
-        ? "환불 안내에 적힌 내용을 먼저 해결해야 저장할 수 있습니다."
+        ? refundError
         : isEventFee && eventId === ""
           ? "행사를 골라야 저장할 수 있습니다."
           : linkError != null
@@ -571,7 +571,7 @@ function TransactionForm({ ctx, year, data, editing }: { ctx: OrgContextValue; y
   return (
     <>
       <form
-        className="max-w-2xl space-y-6"
+        className="max-w-2xl space-y-6 break-words break-keep"
         inert={confirming}
         onSubmit={(e) => {
           e.preventDefault();
@@ -579,6 +579,7 @@ function TransactionForm({ ctx, year, data, editing }: { ctx: OrgContextValue; y
         }}
       >
         <PageHeader back={{ to: "/ledger", label: "장부" }} title={editing ? "거래 수정" : tx ? "거래 수정본 작성" : "거래 작성"} />
+        {editing && tx?.status === "rejected" && tx.rejected_reason && <Alert tone="danger">반려 사유: {tx.rejected_reason}</Alert>}
         <Card className="space-y-4 text-sm">
           <FormField label="종류">
             <Select value={kind} disabled={tx != null && (!editing || tx.replaces_id != null)} onChange={(e) => { setKind(e.target.value as TransactionKind); setCategoryId(""); }}>
@@ -590,7 +591,7 @@ function TransactionForm({ ctx, year, data, editing }: { ctx: OrgContextValue; y
           {!carryover && !isRefund && (
             <div className="space-y-2">
               {transfer && !(feeEvidenceOpen || evidence.kind !== "none") ? (
-                <Button variant="ghost" size="sm" onClick={() => setFeeEvidenceOpen(true)}>
+                <Button size="sm" onClick={() => setFeeEvidenceOpen(true)}>
                   + 거래 내역·증빙 첨부 (선택)
                 </Button>
               ) : (
@@ -611,7 +612,7 @@ function TransactionForm({ ctx, year, data, editing }: { ctx: OrgContextValue; y
                 </>
               )}
               {(evidence.kind !== "none" || converting) && (
-                <Button variant="ghost" size="sm" onClick={removeEvidence} disabled={busy}>
+                <Button size="sm" onClick={removeEvidence} disabled={busy}>
                   증빙 떼기
                 </Button>
               )}
@@ -661,9 +662,9 @@ function TransactionForm({ ctx, year, data, editing }: { ctx: OrgContextValue; y
           )}
           {isRefund && roster && fee && <ExtraEvidencesField drafts={extras} disabled={busy} onChange={setExtras} onBusyChange={setExtraBusy} />}
           {isRefund && attached && (
-            <p role="status" className="text-warning">
+            <Alert tone="warning" role="status">
               이 거래에는 예전에 붙인 기본 증빙이 있습니다. 환불 서류는 추가 증빙으로만 받으므로 저장하면 떼어집니다. 필요한 서류는 추가 증빙으로 다시 올려 주세요.
-            </p>
+            </Alert>
           )}
           {!carryover && !isFee && !isRefund && (events.length > 0 || isEventFee || eventId !== "") && (eventOpen || isEventFee || eventId !== "" ? (
             <FormField label="행사" required={isEventFee}>
@@ -683,7 +684,7 @@ function TransactionForm({ ctx, year, data, editing }: { ctx: OrgContextValue; y
               </Select>
             </FormField>
           ) : (
-            <Button variant="ghost" size="sm" onClick={() => setEventOpen(true)}>
+            <Button size="sm" onClick={() => setEventOpen(true)}>
               + 행사 연결
             </Button>
           ))}
@@ -739,7 +740,6 @@ function TransactionForm({ ctx, year, data, editing }: { ctx: OrgContextValue; y
               <Textarea required={false} aria-required="true" aria-label="조정 사유" maxLength={MAX_ADJUST_REASON} value={adjust} onChange={(e) => setAdjust(e.target.value)} />
             </FormField>
           )}
-          {isRefund && refundError && <p role="status" className="text-warning">{refundError}</p>}
           {noEvidence && <p role="status" className="text-warning">제출하려면 이체확인증·학적변동확인서 등 증빙을 1건 이상 붙여 주세요(임시저장은 증빙 없이도 됩니다).</p>}
           {!transfer && (
             <>

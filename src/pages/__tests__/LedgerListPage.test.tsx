@@ -86,7 +86,7 @@ describe("LedgerListPage", () => {
     await user.selectOptions(screen.getByLabelText("상태"), "draft");
     expect(within(table).getAllByRole("row")).toHaveLength(2);
     await user.selectOptions(screen.getByLabelText("항목"), "1");
-    expect(screen.getByText("거래가 없습니다.")).toBeInTheDocument();
+    expect(screen.getByText("조건에 맞는 거래가 없습니다.")).toBeInTheDocument();
     await user.selectOptions(screen.getByLabelText("항목"), "");
 
     await user.click(within(table).getByText("건3"));
@@ -195,7 +195,7 @@ describe("LedgerListPage", () => {
     const table = await screen.findByRole("table", { name: "거래 목록" });
     const bar = screen.getByRole("group", { name: "검색 결과 합계" });
     // unfiltered: the same income and expense as the cards, the carryover in neither
-    expect(bar).toHaveTextContent("검색 결과 6건 · 승인 3건 합계수입50,000원지출7,020원순액42,980원");
+    expect(bar).toHaveTextContent("검색 결과 6건 · 이월금을 뺀 승인 3건 합계수입50,000원지출7,020원순액42,980원");
     const cards = screen.getByLabelText("잔액 요약");
     expect(cards).toHaveTextContent("수입50,000원");
     expect(cards).toHaveTextContent("지출7,020원");
@@ -211,7 +211,7 @@ describe("LedgerListPage", () => {
     expect(within(table).getAllByRole("row")).toHaveLength(5);
     await user.type(screen.getByLabelText("적요 검색"), "  Mt 간 ");
     expect(within(table).getAllByRole("row")).toHaveLength(2);
-    expect(bar).toHaveTextContent("검색 결과 1건 · 승인 1건 합계수입0원지출7,000원순액-7,000원");
+    expect(bar).toHaveTextContent("검색 결과 1건 · 이월금을 뺀 승인 1건 합계수입0원지출7,000원순액-7,000원");
   });
 
   it("시작일이 종료일보다 뒤면 안내하고 날짜 조건을 빼며 합계를 숨긴다", async () => {

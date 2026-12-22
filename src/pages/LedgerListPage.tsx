@@ -12,7 +12,7 @@ import Input from "../components/ui/Input";
 import PageHeader from "../components/ui/PageHeader";
 import Select from "../components/ui/Select";
 import { Table, Td, Th } from "../components/ui/Table";
-import { STATUS_TONES } from "./InboxPage";
+import { STATUS_TONES } from "../components/statusTones";
 import { useDepositReview } from "../hooks/useDeposits";
 import { useEvidenceNeeded } from "../hooks/useEvidenceNeeded";
 import { listCategories, listEvents, listTransactions } from "../lib/db/ledger";
@@ -91,7 +91,7 @@ export default function LedgerListPage({ ctx }: { ctx: OrgContextValue }) {
   const link = buttonClass("secondary", "sm");
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-6 break-words break-keep">
       <PageHeader
         title="장부"
         actions={
@@ -104,13 +104,13 @@ export default function LedgerListPage({ ctx }: { ctx: OrgContextValue }) {
             {ctx.canReadRoster && (
               <Link to="/ledger/bank" className={link}>
                 은행 대조
-                {evidence != null && evidence > 0 && <Badge tone="danger" aria-label={`증빙 필요 ${evidence}건`}>{evidence}</Badge>}
-                {deposits != null && deposits > 0 && <Badge tone="warning" aria-label={`입금 확인 필요 ${deposits}건`}>{deposits}</Badge>}
+                {evidence != null && evidence > 0 && <Badge tone="danger" aria-label={`증빙 필요 ${evidence}건`}>증빙 {evidence}</Badge>}
+                {deposits != null && deposits > 0 && <Badge tone="warning" aria-label={`입금 확인 필요 ${deposits}건`}>입금 {deposits}</Badge>}
               </Link>
             )}
             {ctx.canReadRoster && <Link to="/ledger/fees" className={link}>회비 설정</Link>}
             {!readOnlyReason && (
-              <Link to="/ledger/new" className={buttonClass("primary")}>
+              <Link to="/ledger/new" className={`${buttonClass("primary")} max-sm:order-first`}>
                 <Plus className="h-4 w-4" aria-hidden /> 거래 작성
               </Link>
             )}
@@ -165,7 +165,7 @@ export default function LedgerListPage({ ctx }: { ctx: OrgContextValue }) {
         {/* Sums under a range that is not applied would read as that range's */}
         {!badRange && (
           <div role="group" aria-label="검색 결과 합계" className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-2 border-t border-slate-200/80 pt-3 text-sm">
-            <p className="text-ink-muted tabular-nums">검색 결과 {shown.length}건 · 승인 {summed.length}건 합계</p>
+            <p className="text-ink-muted tabular-nums">검색 결과 {shown.length}건 · 이월금을 뺀 승인 {summed.length}건 합계</p>
             <dl className="flex flex-wrap gap-x-5 gap-y-1 tabular-nums">
               {([["수입", sums.income, "text-income"], ["지출", sums.expense, "text-expense"], ["순액", sums.income - sums.expense, "text-ink"]] as const).map(
                 ([label, value, color]) => (
@@ -183,9 +183,10 @@ export default function LedgerListPage({ ctx }: { ctx: OrgContextValue }) {
         <thead>
           <tr>
             <Th numeric>날짜</Th>
-            <Th>종류</Th>
-            <Th>항목</Th>
-            <Th>행사</Th>
+            {/* On a phone these three stand under the summary, so that 적요 and 금액 are in view */}
+            <Th className="max-sm:hidden">종류</Th>
+            <Th className="max-sm:hidden">항목</Th>
+            <Th className="max-sm:hidden">행사</Th>
             <Th>적요</Th>
             <Th numeric>금액</Th>
             <Th>상태</Th>
@@ -195,6 +196,8 @@ export default function LedgerListPage({ ctx }: { ctx: OrgContextValue }) {
           {shown.map((t) => {
             const superseded = t.status === "replaced" || t.status === "voided";
             const muted = superseded || t.status === "cancelled" || t.status === "rejected";
+            const category = t.category_id == null ? "" : (names.get(t.category_id) ?? "");
+            const event = t.event_id == null ? "" : (eventNames.get(t.event_id) ?? "");
             const StatusIcon = t.status === "replaced" ? History : Ban;
             return (
               <tr key={t.id} onClick={() => navigate(`/ledger/${t.id}`)} className={`cursor-pointer ${muted ? "text-ink-muted" : ""}`}>
@@ -202,10 +205,13 @@ export default function LedgerListPage({ ctx }: { ctx: OrgContextValue }) {
                 <Td numeric>
                   <Link to={`/ledger/${t.id}`} onClick={(e) => e.stopPropagation()} className="focus-ring rounded underline">{t.occurred_on}</Link>
                 </Td>
-                <Td>{KIND_LABELS[t.kind]}</Td>
-                <Td>{t.category_id == null ? "" : (names.get(t.category_id) ?? "")}</Td>
-                <Td>{t.event_id == null ? "" : (eventNames.get(t.event_id) ?? "")}</Td>
-                <Td className={`min-w-40 whitespace-normal ${superseded ? "line-through" : ""}`}>{t.summary}</Td>
+                <Td className="max-sm:hidden">{KIND_LABELS[t.kind]}</Td>
+                <Td className="max-sm:hidden">{category}</Td>
+                <Td className="max-sm:hidden">{event}</Td>
+                <Td className="min-w-28 whitespace-normal sm:min-w-40">
+                  <span className={superseded ? "line-through" : ""}>{t.summary}</span>
+                  <span className="block text-xs text-ink-muted sm:hidden">{[KIND_LABELS[t.kind], category, event].filter(Boolean).join(" · ")}</span>
+                </Td>
                 <Td numeric className={`${superseded ? "line-through" : ""} ${muted ? "" : t.kind === "expense" ? "text-expense" : t.kind === "income" ? "text-income" : ""}`}>
                   {formatWon(t.amount)}
                 </Td>
@@ -225,7 +231,12 @@ export default function LedgerListPage({ ctx }: { ctx: OrgContextValue }) {
           })}
         </tbody>
       </Table>
-      {shown.length === 0 && <EmptyState title="거래가 없습니다." />}
+      {shown.length === 0 &&
+        (data.rows.length > 0 ? (
+          <EmptyState title="조건에 맞는 거래가 없습니다." />
+        ) : (
+          <EmptyState title="아직 거래가 없습니다." description={readOnlyReason ? undefined : "'거래 작성'으로 첫 거래를 적어 주세요."} />
+        ))}
     </div>
   );
 }
