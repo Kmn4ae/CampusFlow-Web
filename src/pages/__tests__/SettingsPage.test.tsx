@@ -218,6 +218,34 @@ describe("SettingsPage", () => {
     expect(reorderCategories).not.toHaveBeenCalled();
   });
 
+  it("끄는 동안 목록이 새로 읽혀 항목이 늘어도, 놓으면 화면에 보이는 항목을 모두 그 순서로 저장한다", async () => {
+    renderPage(makeCtx(), "항목·행사");
+    await screen.findByText("간식비");
+    let arrive!: (c: Category[]) => void;
+    vi.mocked(listCategories).mockReturnValue(new Promise((r) => (arrive = r)));
+    drag("간식비", "행사비"); // saved, and the list is being read again
+    await waitFor(() => expect(listCategories).toHaveBeenCalledTimes(2));
+    fireEvent.dragStart(row("행사비"));
+    fireEvent.dragOver(row("간식비"));
+    await act(async () => arrive([cat(3, "expense", "간식비"), cat(2, "expense", "행사비"), cat(4, "expense", "회식비")]));
+    const shown = names("지출 항목");
+    fireEvent.drop(row("행사비"));
+    const saved = vi.mocked(reorderCategories).mock.lastCall![2].map((id) => ({ 2: "행사비", 3: "간식비", 4: "회식비" })[id]);
+    expect(saved).toHaveLength(3);
+    expect(saved).toEqual(shown);
+  });
+
+  it("끌기가 끝났다는 신호(dragend)가 오지 않아도 마우스가 다시 움직이면 원래 순서로 돌아간다", async () => {
+    renderPage(makeCtx(), "항목·행사");
+    await screen.findByText("간식비");
+    fireEvent.dragStart(row("간식비"));
+    fireEvent.dragOver(row("행사비"));
+    expect(names("지출 항목")).toEqual(["간식비", "행사비"]);
+    fireEvent.pointerMove(window);
+    expect(names("지출 항목")).toEqual(["행사비", "간식비"]);
+    expect(reorderCategories).not.toHaveBeenCalled();
+  });
+
   it("마우스가 그 줄의 가운데를 지나야 자리를 바꾸고, 제자리에 놓으면 저장하지 않는다", async () => {
     renderPage(makeCtx(), "항목·행사");
     await screen.findByText("간식비");

@@ -52,9 +52,9 @@ export default function Toast() {
           key={message.id}
           // It does not leave while someone is on their way to its button
           onPointerEnter={hold}
-          onPointerLeave={() => leaveIn(3500)}
+          onPointerLeave={(e) => !e.currentTarget.contains(document.activeElement) && leaveIn(3500)}
           onFocus={hold}
-          onBlur={() => leaveIn(3500)}
+          onBlur={(e) => !e.currentTarget.matches(":hover") && leaveIn(3500)}
           className="flex items-center gap-3 rounded-xl bg-ink px-4 py-3 text-sm text-white shadow-lg"
         >
           {message.text}

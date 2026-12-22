@@ -96,7 +96,8 @@ function ItemList(props: {
     setPreview(ids);
   };
   const drop = () => {
-    if (canDrag && preview && preview.some((id, at) => id !== props.items[at]?.id)) props.onReorder?.(preview);
+    const ids = items.map((i) => i.id); // not `preview`: the list may have been read again on the way
+    if (canDrag && ids.some((id, at) => id !== props.items[at].id)) props.onReorder?.(ids);
     letGo();
   };
   // Also after a drop outside the list or Esc: the rows glide back to the saved order
@@ -104,6 +105,13 @@ function ItemList(props: {
     setDragged(null);
     setPreview(null);
   };
+  // Firefox may send no dragend for a row that was moved on the way (bugzilla.mozilla.org/460801). No pointer event
+  // comes during a drag, so the first one means that it is over.
+  useEffect(() => {
+    if (dragged == null) return;
+    window.addEventListener("pointermove", letGo);
+    return () => window.removeEventListener("pointermove", letGo);
+  }, [dragged]);
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     if (await props.onAdd(name.trim())) setName("");

@@ -483,6 +483,18 @@ describe("줄 삭제 되돌리기", () => {
     expect(unfolds()).toEqual([true, false, false, true]);
   });
 
+  it("저장을 시작하면 되돌리기를 거둔다(그 사이 되돌린 줄은 저장되지 않고 사라진다)", async () => {
+    const dismiss = vi.fn();
+    vi.mocked(upsertBudgetDraft).mockReturnValue(new Promise(() => {}));
+    await open();
+    vi.mocked(notify).mockReturnValue(dismiss);
+    await removeLine(1);
+    expect(dismiss).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "초안 저장" }));
+    expect(upsertBudgetDraft).toHaveBeenCalledOnce();
+    expect(dismiss).toHaveBeenCalledOnce();
+  });
+
   it("편집기가 사라지면 되돌릴 줄도 없으므로 알림을 거둔다", async () => {
     const dismiss = vi.fn();
     const view = await open();

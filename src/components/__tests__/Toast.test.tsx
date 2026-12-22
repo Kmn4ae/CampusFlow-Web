@@ -56,6 +56,10 @@ describe("Toast", () => {
     act(() => undo.focus());
     act(() => vi.advanceTimersByTime(60_000));
     expect(undo).toBeInTheDocument();
+    fireEvent.pointerEnter(undo.parentElement!); // the mouse only passes by: the focus is still there
+    fireEvent.pointerLeave(undo.parentElement!);
+    act(() => vi.advanceTimersByTime(60_000));
+    expect(undo).toBeInTheDocument();
     act(() => undo.blur());
     act(() => vi.advanceTimersByTime(3500));
     expect(undo).not.toBeInTheDocument();

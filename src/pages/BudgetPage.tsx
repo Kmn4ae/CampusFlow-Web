@@ -326,6 +326,7 @@ function Editor(props: {
   const patch = (key: string, p: Partial<EditLine>) => setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...p } : l)));
 
   async function run(fn: () => Promise<void>) {
+    undo.current?.(); // what is saved is what is on screen now: a line put back meanwhile would be lost
     setBusy(true);
     setError(null);
     try {
