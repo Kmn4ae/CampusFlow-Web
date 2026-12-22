@@ -1,7 +1,9 @@
+import type { ReactNode } from "react";
 import { Loader2 } from "lucide-react";
 import { Navigate, Route, Routes } from "react-router";
 import { useAuth } from "./hooks/useAuth";
 import { useOrgContext } from "./hooks/useOrgContext";
+import { useSecretAddress } from "./hooks/useSecretAddress";
 import LoginView from "./components/LoginView";
 import NoOrgView from "./components/NoOrgView";
 import Layout from "./components/Layout";
@@ -19,6 +21,7 @@ import EventsPage from "./pages/EventsPage";
 import SettlementPage from "./pages/SettlementPage";
 import ClosingWizardPage from "./pages/ClosingWizardPage";
 import PublicSettlementPage from "./pages/PublicSettlementPage";
+import InviteAcceptPage from "./pages/InviteAcceptPage";
 
 function Spinner() {
   return (
@@ -74,19 +77,33 @@ function SignedIn({ userId, email, onSignOut }: { userId: string; email: string;
   );
 }
 
+const INVITE_LOGIN = "초대를 수락하려면 초대받은 이메일의 계정으로 로그인해 주세요. 계정이 없으면 운영자에게 먼저 요청해 주세요.";
+
+/** Signed in or not, the address holds the invite's secret. */
+function InviteRoute({ children }: { children: ReactNode }) {
+  useSecretAddress();
+  return children;
+}
+
 function AuthedApp() {
   const { session, loading, notice, signIn, signInWithGoogle, signOut } = useAuth();
   if (loading) return <Spinner />;
+  const login = (hint?: string) => <LoginView onSignIn={signIn} onGoogleSignIn={signInWithGoogle} notice={notice ?? hint} />;
   return (
     <Routes>
+      <Route path="/login" element={session ? <Navigate to="/" replace /> : login()} />
+      {/* Before SignedIn: someone invited to their first organization has none yet and must not end in NoOrgView. The login shows
+          in place, so the address itself is the way back (also for Google, see useAuth) and no return parameter can be abused. */}
       <Route
-        path="/login"
+        path="/invite/:token"
         element={
-          session ? (
-            <Navigate to="/" replace />
-          ) : (
-            <LoginView onSignIn={signIn} onGoogleSignIn={signInWithGoogle} notice={notice} />
-          )
+          <InviteRoute>
+            {session ? (
+              <InviteAcceptPage key={session.user.id} email={session.user.email ?? ""} onSignOut={() => void signOut()} />
+            ) : (
+              login(INVITE_LOGIN)
+            )}
+          </InviteRoute>
         }
       />
       <Route

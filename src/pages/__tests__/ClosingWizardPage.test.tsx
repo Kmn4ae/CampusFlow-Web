@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -13,14 +13,17 @@ import {
   prepareNextFiscalYear,
   requestFiscalYearClose,
 } from "../../lib/db/closing";
+import { listOfficerInvites } from "../../lib/db/officers";
 import { listYearOfficers } from "../../lib/db/org";
 import { makeCtx, officer, role, year } from "../../test/orgFixtures";
 import type { ClosingReadiness, FiscalYearClosing } from "../../types/closing";
+import type { OfficerInvite } from "../../types/officers";
 import type { OrgContextValue } from "../../types/org";
 import ClosingWizardPage from "../ClosingWizardPage";
 
 vi.mock("../../lib/db/closing");
 vi.mock("../../lib/db/org");
+vi.mock("../../lib/db/officers");
 vi.mock("../../components/Toast");
 vi.mock("../../lib/api", async (orig) => ({ ...(await orig<typeof import("../../lib/api")>()), exportSettlementPdf: vi.fn() }));
 
@@ -53,6 +56,7 @@ const setClosings = (...closings: FiscalYearClosing[]) => vi.mocked(listClosings
 
 beforeEach(() => {
   vi.mocked(listYearOfficers).mockResolvedValue(officers);
+  vi.mocked(listOfficerInvites).mockReset().mockResolvedValue({ invites: [], names });
   setClosings();
   vi.mocked(getReadiness).mockResolvedValue(ready());
   vi.mocked(requestFiscalYearClose).mockResolvedValue(5);
@@ -370,6 +374,76 @@ describe("마감 확정 뒤: 다음 연도", () => {
     await userEvent.click(screen.getByRole("button", { name: "다음 연도 열기" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("준비 중인 연도만 열 수 있습니다");
     expect(screen.queryByText(/이월 거래\(#/)).toBeNull();
+  });
+});
+
+describe("다음 연도: 초대 안내와 경고", () => {
+  const closedYear = year(2, 2026, { status: "closed" });
+  const next = year(9, 2027, { status: "pending" });
+  const seat = () => ctxAs("u2", { year: closedYear, readOnlyReason: "closed", years: [next, closedYear] });
+  const invite = (fiscal_year_id: number, over: Partial<OfficerInvite> = {}): OfficerInvite => ({
+    id: 1, org_id: 1, fiscal_year_id, role_id: 2, target_email: "a@x.kr", status: "pending", expires_at: "2000-01-01T00:00:00Z",
+    created_by: "u2", created_at: "2000-01-01T00:00:00Z", accepted_by: null, accepted_at: null, cancelled_by: null, cancelled_at: null, ...over,
+  });
+  const WARNING = /아직 다음 연도 임원을 초대하지 않았습니다/;
+  const settle = () => act(async () => {});
+  beforeEach(() => {
+    setClosings(closing({ status: "closed", approved_by: "u2", approved_at: "2026-12-22T01:00:00Z" }));
+  });
+
+  it("다음 연도 초대가 한 건도 없으면 경고하지만 열기는 막지 않는다", async () => {
+    vi.mocked(listOfficerInvites).mockResolvedValue({ invites: [invite(2)], names }); // another year's invite does not count
+    renderPage(seat());
+    expect(await screen.findByText(WARNING)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "설정 › 임원·역할" })).toHaveAttribute("href", "/settings#officers");
+    expect(listOfficerInvites).toHaveBeenCalledWith(1);
+    await userEvent.type(screen.getByLabelText("개시 확인 문구"), "확인했습니다");
+    await userEvent.click(screen.getByRole("button", { name: "다음 연도 열기" }));
+    expect(openNextFiscalYear).toHaveBeenCalledWith(9);
+    expect(await screen.findByText(/초대를 수락했거나 운영자가 등록한 차기 임원이/)).toBeInTheDocument();
+    expect(screen.queryByText(WARNING)).toBeNull();
+  });
+
+  it.each([["pending"], ["cancelled"], ["accepted"]] as const)("다음 연도 초대가 있으면(%s, 만료 포함) 경고가 없다", async (status) => {
+    vi.mocked(listOfficerInvites).mockResolvedValue({ invites: [invite(9, { status })], names });
+    renderPage(seat());
+    await screen.findByRole("button", { name: "다음 연도 열기" });
+    await settle();
+    expect(screen.queryByText(WARNING)).toBeNull();
+  });
+
+  it("읽기 전이거나 읽지 못하면 경고하지 않는다", async () => {
+    vi.mocked(listOfficerInvites).mockReturnValue(new Promise(() => {}));
+    const first = renderPage(seat());
+    await screen.findByRole("button", { name: "다음 연도 열기" });
+    expect(screen.queryByText(WARNING)).toBeNull();
+    first.unmount();
+    vi.mocked(listOfficerInvites).mockRejectedValue(new Error("x"));
+    renderPage(seat());
+    await screen.findByRole("button", { name: "다음 연도 열기" });
+    await settle();
+    expect(screen.queryByText(WARNING)).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("준비 전에는 안내 링크만, 준비하면 그 번호로 초대를 확인한다", async () => {
+    vi.mocked(listOfficerInvites).mockResolvedValue({ invites: [invite(3)], names });
+    renderPage(ctxAs("u2", { year: closedYear, readOnlyReason: "closed" }));
+    await screen.findByRole("button", { name: "다음 연도 준비" });
+    expect(screen.getByRole("link", { name: "설정 › 임원·역할" })).toBeInTheDocument();
+    expect(listOfficerInvites).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "다음 연도 준비" }));
+    await screen.findByRole("button", { name: "다음 연도 열기" });
+    await settle();
+    expect(listOfficerInvites).toHaveBeenCalledWith(1);
+    expect(screen.queryByText(WARNING)).toBeNull();
+  });
+
+  it("학회장 자리가 아니면 안내도 초대 조회도 없다", async () => {
+    renderPage(ctxAs("u1", { year: closedYear, readOnlyReason: "closed", years: [next, closedYear] }));
+    await screen.findByText(/학회장\(없으면 부학회장\)이 준비하고 엽니다/);
+    expect(screen.queryByRole("link", { name: "설정 › 임원·역할" })).toBeNull();
+    expect(listOfficerInvites).not.toHaveBeenCalled();
   });
 });
 

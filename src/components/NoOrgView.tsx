@@ -15,6 +15,7 @@ export default function NoOrgView({
           로그인 계정: <span className="font-medium">{email}</span>
         </p>
         <p className="text-sm text-slate-600">운영자에게 학과 등록을 요청해 주세요.</p>
+        <p className="text-sm text-slate-600">초대를 받았다면 받은 초대 링크를 다시 열어 주세요.</p>
         <div className="flex gap-2">
           <button
             onClick={onRetry}
