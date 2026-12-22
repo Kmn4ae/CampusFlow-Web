@@ -110,6 +110,13 @@ describe("Tabs", () => {
     await userEvent.click(tab("나"));
     expect(tab("나")).toHaveAttribute("aria-selected", "true");
   });
+
+  it.each(["altKey", "ctrlKey", "metaKey", "shiftKey"])("%s와 함께 누르면 브라우저 단축키(뒤로 가기 등)에 맡긴다", (modifier) => {
+    render(<Demo />);
+    const first = screen.getByRole("tab", { name: "가" });
+    expect(fireEvent.keyDown(first, { key: "ArrowRight", [modifier]: true })).toBe(true); // true: not prevented
+    expect(first).toHaveAttribute("aria-selected", "true");
+  });
 });
 
 describe("FileDropzone", () => {

@@ -26,6 +26,7 @@ export default function Tabs<T extends string>({
       aria-label={label}
       className={`flex gap-1 overflow-x-auto ${underline ? "border-b border-slate-200" : "w-fit max-w-full rounded-lg bg-surface-muted p-1"}`}
       onKeyDown={(e) => {
+        if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return; // the browser's own shortcuts (Alt+← is back)
         const i = tabs.findIndex((t) => t.id === value);
         const next = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: tabs.length - 1 }[e.key];
         if (next == null) return;
