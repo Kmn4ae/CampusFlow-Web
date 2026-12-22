@@ -1,6 +1,9 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { cached, clearDbCache } from "../db/cache";
-import { acceptOfficerInvite, cancelOfficerInvite, createOfficerInvite, listOfficerInvites, previewOfficerInvite } from "../db/officers";
+import {
+  acceptOfficerInvite, approveMembershipRemoval, cancelMembershipRemoval, cancelOfficerInvite, createOfficerInvite, listMembershipRemovals,
+  listOfficerInvites, previewOfficerInvite, requestMembershipRemoval, resignMembership,
+} from "../db/officers";
 import { supabase } from "../supabase";
 
 vi.mock("../supabase", () => ({ supabase: { from: vi.fn(), rpc: vi.fn(), auth: { getSession: vi.fn() } } }));
@@ -70,5 +73,48 @@ describe("임원 초대 래퍼", () => {
     await expect(previewOfficerInvite("tok")).resolves.toEqual({ org_name: "컴" });
     vi.mocked(supabase.rpc).mockResolvedValue({ data: null, error: { message: "network" } } as never);
     await expect(previewOfficerInvite("tok")).rejects.toThrow("초대 정보를 불러오지 못했습니다");
+  });
+});
+
+describe("사직·해임 래퍼", () => {
+  it("목록: 연도 기준, 최신순, 관련된 네 사람의 이름, 짧은 캐시", async () => {
+    tables.membership_removals = { data: [{ id: 1, target_user_id: "u1", requested_by: "u2", approved_by: "u3", cancelled_by: null }, { id: 2, target_user_id: "u1", requested_by: "u2", approved_by: null, cancelled_by: "u4" }], error: null };
+    tables.profiles = { data: [{ user_id: "u3", full_name: "박승인" }], error: null };
+    const r = await listMembershipRemovals(7);
+    expect(r.removals).toHaveLength(2);
+    expect(r.names.get("u3")).toBe("박승인");
+    expect(calls.find((c) => c.startsWith("membership_removals.select"))).not.toContain("*");
+    expect(calls).toContain('membership_removals.eq:["fiscal_year_id",7]');
+    expect(calls).toContain('membership_removals.order:["id",{"ascending":false}]');
+    expect(calls).toContain('profiles.in:["user_id",["u1","u2","u3","u4"]]');
+    const n = calls.length;
+    await listMembershipRemovals(7);
+    expect(calls).toHaveLength(n);
+    await listMembershipRemovals(8);
+    expect(calls.length).toBeGreaterThan(n);
+  });
+  it("목록 읽기 실패는 빈 목록이 아니라 한국어 오류", async () => {
+    tables.membership_removals = { data: null, error: { message: "x" } };
+    await expect(listMembershipRemovals(1)).rejects.toThrow("해임 요청을 불러오지 못했습니다");
+  });
+  it("네 RPC의 이름과 인자. 성공하면 캐시를 비운다", async () => {
+    const load = vi.fn(() => Promise.resolve(1));
+    for (const [call, name, args] of [
+      [() => resignMembership(3, "사유"), "resign_membership", { p_membership_id: 3, p_reason: "사유" }],
+      [() => requestMembershipRemoval(4, "사유"), "request_membership_removal", { p_membership_id: 4, p_reason: "사유" }],
+      [() => cancelMembershipRemoval(5), "cancel_membership_removal", { p_removal_id: 5 }],
+      [() => approveMembershipRemoval(6), "approve_membership_removal", { p_removal_id: 6 }],
+    ] as const) {
+      await cached("k", load);
+      load.mockClear();
+      await call();
+      expect(supabase.rpc).toHaveBeenLastCalledWith(name, args);
+      await cached("k", load);
+      expect(load, name).toHaveBeenCalledTimes(1);
+    }
+  });
+  it("거부되면 DB 문구 그대로", async () => {
+    vi.mocked(supabase.rpc).mockResolvedValue({ data: null, error: { message: "마지막 남은 임원은 사직할 수 없습니다. 다른 임원이 먼저 들어와야 합니다" } } as never);
+    await expect(resignMembership(1, "x")).rejects.toThrow("마지막 남은 임원은 사직할 수 없습니다. 다른 임원이 먼저 들어와야 합니다");
   });
 });

@@ -1,4 +1,5 @@
-// 1:1 with CampusFlow-Engine supabase/migrations/20261227_officer_invites.sql (snake_case = DB columns).
+// 1:1 with CampusFlow-Engine supabase/migrations/20261227_officer_invites.sql and 20261229_membership_governance.sql
+// (snake_case = DB columns).
 
 export type InviteStatus = "pending" | "accepted" | "cancelled";
 
@@ -43,4 +44,23 @@ export interface AcceptedInvite {
   org_id: number;
   fiscal_year_id: number;
   role_id: number;
+}
+
+export type MembershipRemovalStatus = "requested" | "approved" | "cancelled";
+
+/** public.membership_removals: one officer asks to remove another from a seat, a third approves. */
+export interface MembershipRemoval {
+  id: number;
+  org_id: number;
+  fiscal_year_id: number;
+  target_membership_id: number; // the seat; someone holding two keeps the other
+  target_user_id: string;
+  reason: string;
+  status: MembershipRemovalStatus;
+  requested_by: string;
+  requested_at: string;
+  approved_by: string | null;
+  approved_at: string | null;
+  cancelled_by: string | null; // on an automatic cancellation, whoever caused it
+  cancelled_at: string | null;
 }

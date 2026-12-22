@@ -1,7 +1,9 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
+import { useState } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { cached } from "../../lib/db/cache";
+import { useFrozenYear } from "../../hooks/useFrozenYear";
+import { cached, clearDbCache } from "../../lib/db/cache";
 import { listClosings, prepareNextFiscalYear } from "../../lib/db/closing";
 import { cancelOfficerInvite, createOfficerInvite, listOfficerInvites } from "../../lib/db/officers";
 import { listYearOfficers } from "../../lib/db/org";
@@ -34,7 +36,17 @@ const created: CreatedInvite = { id: 50, token, expires_at: "2026-12-24T03:00:00
 const setInvites = (...invites: OfficerInvite[]) => vi.mocked(listOfficerInvites).mockResolvedValue({ invites, names });
 const ctxAs = (userId = "u2", over: Partial<OrgContextValue> = {}) =>
   makeCtx({ userId, roles, myRoles: [president], years: [year(2, 2026), year(1, 2025, { status: "closed" })], year: year(2, 2026), ...over });
-const mount = (ctx = ctxAs(), list: Officer[] = officers) => render(<OfficerInvites ctx={ctx} officers={list} />);
+// The refresh cycle OfficersPanel owns
+function Panel({ ctx, list, removed }: { ctx: OrgContextValue; list: Officer[]; removed: Set<string> | null }) {
+  const [tick, setTick] = useState(0);
+  const reload = () => {
+    clearDbCache();
+    setTick((n) => n + 1);
+  };
+  return <OfficerInvites ctx={ctx} officers={list} removed={removed} frozen={useFrozenYear(ctx, tick) !== null} tick={tick} reload={reload} />;
+}
+const mount = (ctx = ctxAs(), list: Officer[] = officers, removed: Set<string> | null = new Set()) =>
+  render(<Panel ctx={ctx} list={list} removed={removed} />);
 const THIS = "2026년도 임원 초대";
 const NEXT = "다음 연도(2027년도) 임원 초대";
 const region = (name: string) => within(screen.getByRole("region", { name }));
@@ -264,6 +276,35 @@ describe("이 연도 초대", () => {
     expect(r.queryByText(/초대는 학회장/)).toBeNull();
     await userEvent.click(r.getByRole("button", { name: "다시 시도" }));
     expect(await r.findByLabelText("이메일")).toBeInTheDocument();
+  });
+
+  it("앞 연도 학회장이 이 연도에서 해임됐으면 그 초대는 무효이고, 앞 연도 부학회장이 관리한다", async () => {
+    const vice = role(3, "부학회장", { can_proxy_approve: true });
+    vi.mocked(listYearOfficers).mockResolvedValue([officer(8, president, "전학회"), officer(9, vice, "전부")]);
+    setInvites(invite(1, { created_by: "u8" }));
+    const { unmount } = mount(ctxAs("u9"), [officers[0]], new Set(["u8"]));
+    const r = await ready();
+    expect(r.getByText("무효")).toBeInTheDocument();
+    expect(r.getByLabelText("이메일")).toBeInTheDocument();
+    unmount();
+    mount(ctxAs("u8"), [officers[0]], new Set(["u8"]));
+    expect((await ready()).queryByLabelText("이메일")).toBeNull();
+  });
+
+  it("해임 기록을 읽지 못하면 앞 연도가 대신하는 동안에만 판정을 미루고 이유를 보인다", async () => {
+    setInvites(invite(1, { created_by: "u8" }));
+    const { unmount } = mount(ctxAs("u8"), [officers[0]], null);
+    expect(await region(THIS).findByRole("alert")).toHaveTextContent("해임 기록을 읽지 못해");
+    expect(region(THIS).queryByText("무효")).toBeNull();
+    expect(region(THIS).queryByText("대기 중")).toBeNull();
+    expect(region(THIS).queryByLabelText("이메일")).toBeNull();
+    unmount();
+    // this year's own 학회장 does not depend on it
+    setInvites(invite(1));
+    mount(ctxAs(), officers, null);
+    const r = await ready();
+    expect(r.getByText("대기 중")).toBeInTheDocument();
+    expect(r.queryByRole("alert")).toBeNull();
   });
 
   it("인계 대기 연도는 앞 연도 임원이 관리하고 다음 연도 구역은 없다", async () => {
