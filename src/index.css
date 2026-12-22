@@ -1,5 +1,51 @@
 @import "tailwindcss";
 
+/* Design tokens (light only). Tailwind's own colors stay as they are: the printed sheets use them.
+   Contrast on white is at least 4.5:1 for every text color; on surface-muted use ink or ink-muted, not ink-subtle. */
+@theme {
+  --font-sans: "Pretendard Variable", Pretendard, ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji";
+  /* The printed settlement sheets keep the font they were laid out with (Tailwind's default stack) */
+  --font-sheet: ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
+
+  --color-surface: #f8fafc;
+  --color-surface-muted: #f1f5f9;
+  --color-card: #ffffff;
+
+  --color-ink: #0f172a;
+  --color-ink-muted: #475569;
+  --color-ink-subtle: #64748b;
+
+  --color-brand: #4338ca;
+  --color-brand-strong: #3730a3;
+  --color-brand-soft: #eef2ff;
+
+  --color-income: #0f766e;
+  --color-income-soft: #f0fdfa;
+  --color-expense: #be123c;
+  --color-expense-soft: #fff1f2;
+  --color-success: #047857;
+  --color-success-soft: #ecfdf5;
+  --color-warning: #92400e;
+  --color-warning-soft: #fffbeb;
+  --color-danger: #b91c1c;
+  --color-danger-strong: #991b1b;
+  --color-danger-soft: #fef2f2;
+}
+
+/* The one focus ring of every control */
+@utility focus-ring {
+  &:focus-visible {
+    outline: 2px solid var(--color-brand);
+    outline-offset: 2px;
+  }
+}
+
+@media print {
+  html {
+    font-family: var(--font-sheet);
+  }
+}
+
 /* The settlement sheets (6-0) are printed from the browser */
 @page {
   size: A4;

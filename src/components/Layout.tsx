@@ -1,21 +1,37 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, NavLink, Outlet, useLocation } from "react-router";
-import { Bell, Menu, LogOut, User } from "lucide-react";
+import { Bell, Menu, LogOut, User, X } from "lucide-react";
 import { useDepositReview } from "../hooks/useDeposits";
 import { useEvidenceNeeded } from "../hooks/useEvidenceNeeded";
 import { useFrozenYear } from "../hooks/useFrozenYear";
 import { LEDGER_CHANGED, myInbox, myRequestInbox } from "../lib/db/ledger";
 import { permissionLabel } from "../lib/ledgerFormat";
 import Toast from "./Toast";
+import Alert from "./ui/Alert";
+import Badge from "./ui/Badge";
+import BrandMark from "./ui/BrandMark";
+import Button from "./ui/Button";
+import FormField from "./ui/FormField";
+import Select from "./ui/Select";
 import { READ_ONLY_LABELS, type OrgContextValue } from "../types/org";
 
+// `roster`: only officers of an open or pending year (can_read_roster). `sub`: a screen under 장부, always shown.
 const NAV = [
   { to: "/", label: "대시보드", end: true },
   { to: "/ledger", label: "장부" },
-  { to: "/students", label: "학생 명단", roster: true }, // only officers of an open or pending year (can_read_roster)
+  { to: "/ledger/bank", label: "은행 대조", roster: true, sub: true },
+  { to: "/ledger/fees", label: "회비 설정", roster: true, sub: true },
+  { to: "/ledger/budget", label: "예산", sub: true },
+  { to: "/ledger/events", label: "행사", sub: true },
+  { to: "/ledger/settlement", label: "결산", sub: true },
+  { to: "/ledger/closing", label: "연도 마감", sub: true },
+  { to: "/students", label: "학생 명단", roster: true },
   { to: "/inbox", label: "승인 요청" },
   { to: "/settings", label: "설정" },
 ];
+
+const iconButton = "focus-ring shrink-0 rounded-lg p-2 text-ink-muted transition-colors hover:bg-surface-muted hover:text-ink";
+const count = "rounded-full bg-danger px-1.5 text-xs font-medium tabular-nums text-white";
 
 export default function Layout({
   ctx,
@@ -77,14 +93,22 @@ export default function Layout({
   const drawer = useRef<HTMLElement>(null);
   const bell = useRef<HTMLButtonElement>(null);
   const profile = useRef<HTMLDivElement>(null); // the profile button and its popover
+  const backdrop = useRef<HTMLDivElement>(null);
+  const closer = useRef<HTMLButtonElement>(null);
+  const drawerOpen = panel === "notifications";
   useEffect(() => setPanel(null), [pathname, yearId]);
   useEffect(() => {
     if (!panel) return;
     const away = (e: PointerEvent) => {
       const t = e.target as Node;
-      if (![drawer, bell, profile].some((r) => r.current?.contains(t))) setPanel(null);
+      // The backdrop closes on its click, not here: gone at pointerdown, the click would land on what is under it
+      if (![drawer, bell, profile, backdrop].some((r) => r.current?.contains(t))) setPanel(null);
     };
-    const esc = (e: KeyboardEvent) => e.key === "Escape" && setPanel(null);
+    const esc = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      if (panel === "notifications") closeDrawer();
+      else setPanel(null);
+    };
     document.addEventListener("pointerdown", away);
     document.addEventListener("keydown", esc);
     return () => {
@@ -92,46 +116,59 @@ export default function Layout({
       document.removeEventListener("keydown", esc);
     };
   }, [panel]);
-  const drawerOpen = panel === "notifications";
-  const selectCls = "mt-1 w-full rounded border border-slate-300 px-2 py-1 text-sm";
+  // The drawer is far from its button in the page: a keyboard goes into it, and back to the bell when it is closed
+  useEffect(() => {
+    if (drawerOpen) closer.current?.focus({ preventScroll: true });
+  }, [drawerOpen]);
+  const closeDrawer = () => {
+    setPanel(null);
+    bell.current?.focus({ preventScroll: true });
+  };
+  const inSub = NAV.some((n) => n.sub && pathname.startsWith(n.to));
 
   return (
     <div className="min-h-screen">
-      <header className="sticky top-0 z-30 flex h-14 print:hidden items-center justify-between gap-2 border-b border-slate-200 bg-white px-4">
-        <div className="flex items-center gap-2">
+      <header className="sticky top-0 z-30 flex h-14 items-center justify-between gap-2 border-b border-slate-200/80 bg-card px-3 sm:px-4 print:hidden">
+        <div className="flex shrink-0 items-center gap-1 sm:gap-2">
           <button
+            type="button"
             aria-expanded={menuOpen}
             aria-controls="sidebar"
             onClick={() => setMenuOpen((v) => !v)}
-            className="flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-2 py-1 text-sm hover:bg-slate-100 md:hidden"
+            className="focus-ring flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg px-2 py-1.5 text-sm font-medium text-ink-muted hover:bg-surface-muted md:hidden"
           >
             <Menu className="h-4 w-4" aria-hidden /> 메뉴
           </button>
-          <h1 className="text-lg font-semibold text-slate-900">
+          <h1 className="text-lg font-semibold tracking-tight text-ink">
             <Link
               to="/"
               onClick={() => {
                 setMenuOpen(false);
                 setPanel(null);
               }}
-              className="rounded-md px-1 transition-colors hover:text-slate-600"
+              className="focus-ring flex items-center gap-2 rounded-lg px-1"
             >
-              CampusFlow
+              <BrandMark className="h-7 w-7 text-base" />
+              {/* A phone shows the mark alone: the room is for the year and my role */}
+              <span className="sr-only sm:not-sr-only">CampusFlow</span>
             </Link>
           </h1>
         </div>
-        <div className="flex min-w-0 items-center gap-2">
-          {/* My offices in the selected year (each, if concurrent); none: only the read-only badge says what I may do */}
+        <div className="flex min-w-0 items-center gap-1.5 sm:gap-2">
+          {/* The year is chosen in the menu, which a phone keeps closed: say here which one is on screen */}
+          {year && <span className="shrink-0 text-sm font-medium tabular-nums text-ink md:hidden">{year.year}<span className="sr-only">년도</span></span>}
+          {/* My offices in the selected year (each, if concurrent); none: only the read-only badge says what I may do.
+              A phone has room for one of the two: in a read-only year the badge (my offices are also in the profile) */}
           {myRoles.length > 0 && (
-            <span className="truncate text-sm text-slate-600">
+            <span className={`truncate text-sm text-ink-muted ${readOnlyReason ? "hidden sm:inline" : ""}`}>
               <span className="hidden sm:inline">나의 역할 : </span>
               {myRoles.map((r) => r.name).join(" · ")}
             </span>
           )}
           {readOnlyReason && (
-            <span className="shrink-0 rounded bg-amber-50 px-2 py-0.5 text-xs font-medium text-amber-800">
+            <Badge tone="warning" className="min-w-0 truncate">
               읽기 전용 · {READ_ONLY_LABELS[readOnlyReason]}
-            </span>
+            </Badge>
           )}
           {/* The approvals waiting for me and the withdrawals that need evidence; both are listed in the drawer */}
           <button
@@ -141,12 +178,10 @@ export default function Layout({
             aria-expanded={drawerOpen}
             aria-controls="notifications"
             onClick={() => toggle("notifications")}
-            className={`relative shrink-0 rounded-md p-2 text-slate-600 hover:bg-slate-100 ${drawerOpen ? "bg-slate-100" : ""}`}
+            className={`relative ${iconButton} ${drawerOpen ? "bg-surface-muted" : ""}`}
           >
             <Bell className="h-5 w-5" aria-hidden />
-            {alerts > 0 && (
-              <span className="absolute -right-0.5 -top-0.5 rounded-full bg-red-600 px-1.5 text-xs text-white">{alerts}</span>
-            )}
+            {alerts > 0 && <span className={`absolute -right-0.5 -top-0.5 ${count}`}>{alerts}</span>}
           </button>
           <div ref={profile} className="relative shrink-0">
             <button
@@ -155,7 +190,7 @@ export default function Layout({
               aria-expanded={panel === "profile"}
               aria-controls="profile"
               onClick={() => toggle("profile")}
-              className={`rounded-md p-2 text-slate-600 hover:bg-slate-100 ${panel === "profile" ? "bg-slate-100" : ""}`}
+              className={`${iconButton} ${panel === "profile" ? "bg-surface-muted" : ""}`}
             >
               <User className="h-5 w-5" aria-hidden />
             </button>
@@ -165,15 +200,15 @@ export default function Layout({
                 id="profile"
                 role="dialog"
                 aria-label="내 정보"
-                className="absolute right-0 top-full z-40 mt-2 w-72 space-y-3 rounded-lg border border-slate-200 bg-white p-4 text-sm shadow-lg"
+                className="absolute right-0 top-full z-40 mt-2 w-72 space-y-4 rounded-xl border border-slate-200/80 bg-card p-4 text-sm text-ink shadow-lg"
               >
-                <p className="break-all font-medium text-slate-900">{email}</p>
+                <p className="break-all font-medium">{email}</p>
                 <dl className="grid grid-cols-[4.5rem_1fr] gap-y-1">
-                  <dt className="text-slate-500">학과</dt>
+                  <dt className="text-ink-subtle">학과</dt>
                   <dd>{organization?.name}</dd>
-                  <dt className="text-slate-500">회계연도</dt>
+                  <dt className="text-ink-subtle">회계연도</dt>
                   <dd>{year && `${year.year}년도${year.cabinet_name && ` · ${year.cabinet_name}`}`}</dd>
-                  <dt className="text-slate-500">내 역할</dt>
+                  <dt className="text-ink-subtle">내 역할</dt>
                   <dd>
                     {myRoles.length === 0 ? (
                       "열람 전용"
@@ -181,93 +216,90 @@ export default function Layout({
                       <ul>
                         {myRoles.map((r) => (
                           <li key={r.id}>
-                            {r.name} <span className="text-slate-500">({permissionLabel(r)})</span>
+                            {r.name} <span className="text-ink-subtle">({permissionLabel(r)})</span>
                           </li>
                         ))}
                       </ul>
                     )}
                   </dd>
                 </dl>
-                <button
-                  type="button"
-                  onClick={onSignOut}
-                  className="flex w-full items-center justify-center gap-1 rounded-md border border-slate-200 px-2 py-1.5 text-slate-600 transition hover:bg-rose-50 hover:text-rose-600 hover:shadow-[0_0_12px_rgba(244,63,94,0.25)]"
-                >
+                <Button size="sm" onClick={onSignOut} className="w-full">
                   <LogOut className="h-4 w-4" aria-hidden /> 로그아웃
-                </button>
+                </Button>
               </div>
             )}
           </div>
         </div>
       </header>
       <div className="md:flex">
+        {/* The page itself scrolls (printing needs that); the sidebar fills the window next to it and scrolls on its own */}
         <aside
           id="sidebar"
-          className={`${menuOpen ? "block" : "hidden"} print:hidden w-full space-y-4 border-r border-slate-200 bg-white p-4 md:block md:w-64 md:shrink-0`}
+          className={`${menuOpen ? "block" : "hidden"} w-full space-y-5 border-b border-slate-200/80 bg-card p-4 md:sticky md:top-14 md:block md:h-[calc(100dvh-3.5rem)] md:w-60 md:shrink-0 md:overflow-y-auto md:border-b-0 md:border-r print:hidden`}
         >
-          {organizations.length > 1 ? (
-            <label className="block text-xs text-slate-500">
-              학과
-              <select
-                value={organization?.id ?? ""}
-                onChange={(e) => ctx.selectOrganization(Number(e.target.value))}
-                className={selectCls}
-              >
-                {organizations.map((o) => (
-                  <option key={o.id} value={o.id}>
-                    {o.name}
+          <div className="space-y-3">
+            {organizations.length > 1 ? (
+              <FormField label="학과">
+                <Select value={organization?.id ?? ""} onChange={(e) => ctx.selectOrganization(Number(e.target.value))}>
+                  {organizations.map((o) => (
+                    <option key={o.id} value={o.id}>
+                      {o.name}
+                    </option>
+                  ))}
+                </Select>
+              </FormField>
+            ) : (
+              <p className="text-sm font-semibold text-ink">{organization?.name}</p>
+            )}
+            <FormField label="회계연도">
+              <Select value={year?.id ?? ""} onChange={(e) => ctx.selectYear(Number(e.target.value))}>
+                {years.map((y) => (
+                  <option key={y.id} value={y.id}>
+                    {y.year}년도{y.cabinet_name && ` · ${y.cabinet_name}`}
                   </option>
                 ))}
-              </select>
-            </label>
-          ) : (
-            <p className="text-sm font-medium text-slate-900">{organization?.name}</p>
-          )}
-          <label className="block text-xs text-slate-500">
-            회계연도
-            <select
-              value={year?.id ?? ""}
-              onChange={(e) => ctx.selectYear(Number(e.target.value))}
-              className={selectCls}
-            >
-              {years.map((y) => (
-                <option key={y.id} value={y.id}>
-                  {y.year}년도{y.cabinet_name && ` · ${y.cabinet_name}`}
-                </option>
-              ))}
-            </select>
-          </label>
-          <nav className="flex flex-col gap-1">
-            {NAV.filter((n) => !n.roster || ctx.canReadRoster).map(({ to, label, end }) => (
+              </Select>
+            </FormField>
+          </div>
+          <nav className="flex flex-col">
+            {NAV.filter((n) => !n.roster || ctx.canReadRoster).map(({ to, label, end, sub }) => (
               <NavLink
                 key={to}
                 to={to}
                 end={end}
                 onClick={() => setMenuOpen(false)}
                 className={({ isActive }) =>
-                  `rounded-md px-3 py-1.5 text-sm font-medium ${
-                    isActive ? "bg-slate-900 text-white" : "text-slate-600 hover:bg-slate-100"
+                  `focus-ring flex items-center text-sm transition-colors ${sub ? "ml-4 rounded-r-lg border-l border-slate-200 py-1.5 pl-4 pr-3" : "my-0.5 rounded-lg px-3 py-2 font-medium"} ${
+                    !isActive
+                      ? "text-ink-muted hover:bg-surface-muted hover:text-ink"
+                      : to === "/ledger" && inSub
+                        ? "text-brand" // the open screen is the one below
+                        : "bg-brand-soft font-medium text-brand"
                   }`
                 }
               >
                 {label}
-                {to === "/inbox" && pending > 0 && (
-                  <span className="ml-2 rounded-full bg-red-600 px-1.5 text-xs text-white">{pending}</span>
-                )}
+                {to === "/inbox" && pending > 0 && <span className={`ml-2 ${count}`}>{pending}</span>}
               </NavLink>
             ))}
           </nav>
         </aside>
-        <main className="min-w-0 flex-1 px-4 py-6 print:p-0">
+        <main className="min-w-0 flex-1 px-4 py-6 md:px-6 print:p-0">
           {frozen && pathname !== "/ledger/closing" && (
-            <p role="status" className="mb-4 flex flex-wrap items-center gap-x-2 rounded border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-900 print:hidden">
-              <span>이 연도는 마감 요청 중이라 기록과 수정이 잠겨 있습니다. 철회하거나 확정되면 바뀝니다.</span>
-              <Link to="/ledger/closing" className="underline">연도 마감 화면</Link>
-            </p>
+            <Alert
+              tone="warning"
+              role="status"
+              className="mb-4 print:hidden"
+              action={<Link to="/ledger/closing" className="focus-ring shrink-0 rounded font-medium underline">연도 마감 화면</Link>}
+            >
+              이 연도는 마감 요청 중이라 기록과 수정이 잠겨 있습니다. 철회하거나 확정되면 바뀝니다.
+            </Alert>
           )}
           <Outlet />
         </main>
       </div>
+      {/* Below the top bar, so the bell and the profile stay within reach */}
+      {drawerOpen && <div ref={backdrop} onClick={closeDrawer} className="fixed inset-x-0 bottom-0 top-14 z-20 bg-ink/30 print:hidden" />}
       <aside
         ref={drawer}
         id="notifications"
@@ -275,31 +307,37 @@ export default function Layout({
         aria-hidden={!drawerOpen}
         inert={!drawerOpen}
         onClick={(e) => (e.target as Element).closest("a") && setPanel(null)} // also when the link is this very page
-        className={`print:hidden fixed bottom-0 right-0 top-14 z-20 w-96 max-w-full overflow-y-auto border-l border-slate-200 bg-white p-4 transition-transform duration-200 ease-out ${
+        className={`fixed bottom-0 right-0 top-14 z-20 w-96 max-w-[calc(100%-3rem)] overflow-y-auto border-l border-slate-200/80 bg-card p-4 transition-transform duration-200 ease-out print:hidden ${
           drawerOpen ? "translate-x-0 shadow-lg" : "pointer-events-none translate-x-full"
         }`}
       >
+        <div className="mb-3 flex items-center justify-between">
+          <h2 className="font-semibold text-ink">알림</h2>
+          <button ref={closer} type="button" aria-label="알림 서랍 닫기" onClick={closeDrawer} className={iconButton}>
+            <X className="h-5 w-5" aria-hidden />
+          </button>
+        </div>
         {alerts === 0 ? (
-          <p className="text-sm text-slate-500">확인할 알림이 없습니다.</p>
+          <p className="text-sm text-ink-muted">확인할 알림이 없습니다.</p>
         ) : (
-          <ul className="divide-y divide-slate-100 rounded-lg border border-slate-200 text-sm">
+          <ul className="divide-y divide-slate-200/80 rounded-xl border border-slate-200/80 text-sm text-ink">
             {pending > 0 && (
               <li>
-                <Link to="/inbox" className="block px-3 py-2 hover:bg-slate-50">
+                <Link to="/inbox" className="focus-ring block rounded-xl px-3 py-3 hover:bg-surface">
                   승인 요청 대기 {pending}건 (거래 {waiting.transactions}건 · 변경 요청 {waiting.requests}건)
                 </Link>
               </li>
             )}
             {evidence > 0 && (
               <li>
-                <Link to="/ledger/bank" className="block px-3 py-2 hover:bg-slate-50">
+                <Link to="/ledger/bank" className="focus-ring block rounded-xl px-3 py-3 hover:bg-surface">
                   증빙 필요 {evidence}건
                 </Link>
               </li>
             )}
             {deposits > 0 && (
               <li>
-                <Link to="/ledger/bank" className="block px-3 py-2 hover:bg-slate-50">
+                <Link to="/ledger/bank" className="focus-ring block rounded-xl px-3 py-3 hover:bg-surface">
                   입금 확인 필요 {deposits}건
                 </Link>
               </li>

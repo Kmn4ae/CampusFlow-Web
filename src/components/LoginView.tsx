@@ -1,5 +1,19 @@
 import { useState, type FormEvent } from "react";
-import { Loader2 } from "lucide-react";
+import Alert from "./ui/Alert";
+import BrandMark from "./ui/BrandMark";
+import Button from "./ui/Button";
+import Card from "./ui/Card";
+import FormField from "./ui/FormField";
+import Input from "./ui/Input";
+
+const GoogleMark = () => (
+  <svg viewBox="0 0 48 48" className="h-4 w-4" aria-hidden>
+    <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z" />
+    <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z" />
+    <path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z" />
+    <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z" />
+  </svg>
+);
 
 export default function LoginView({
   onSignIn,
@@ -33,58 +47,34 @@ export default function LoginView({
   }
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-slate-50 p-4">
-      <form onSubmit={submit} className="w-full max-w-sm space-y-4 rounded-lg bg-white p-6 shadow">
-        <h1 className="text-xl font-semibold text-slate-900">CampusFlow 로그인</h1>
-        {notice && (
-          <p role="status" className="rounded bg-amber-50 p-2 text-sm text-amber-800">
-            {notice}
-          </p>
-        )}
-        <label className="block text-sm text-slate-700">
-          이메일
-          <input
-            type="email"
-            required
-            autoComplete="email"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
-            className="mt-1 w-full rounded border border-slate-300 px-3 py-2"
-          />
-        </label>
-        <label className="block text-sm text-slate-700">
-          비밀번호
-          <input
-            type="password"
-            required
-            autoComplete="current-password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            className="mt-1 w-full rounded border border-slate-300 px-3 py-2"
-          />
-        </label>
-        {error && (
-          <p role="alert" className="text-sm text-red-600">
-            {error}
-          </p>
-        )}
-        <button
-          type="submit"
-          disabled={pending}
-          className="flex w-full items-center justify-center gap-2 rounded bg-blue-600 px-3 py-2 text-white hover:bg-blue-700 disabled:opacity-60"
-        >
-          {pending && <Loader2 className="h-4 w-4 animate-spin" aria-hidden />}
-          로그인
-        </button>
-        <button
-          type="button"
-          disabled={pending}
-          onClick={() => void run(onGoogleSignIn)}
-          className="w-full rounded border border-slate-300 px-3 py-2 text-slate-700 hover:bg-slate-50 disabled:opacity-60"
-        >
-          Google로 로그인
-        </button>
-      </form>
+    <main className="flex min-h-screen items-center justify-center bg-surface p-4">
+      <Card className="w-full max-w-sm sm:p-8">
+        <form onSubmit={submit} className="space-y-5">
+          <div className="flex flex-col items-center gap-3 text-center">
+            <BrandMark className="h-11 w-11 text-2xl" />
+            <div className="space-y-1">
+              <h1 className="text-xl font-semibold tracking-tight text-ink">CampusFlow 로그인</h1>
+              <p className="text-sm text-ink-muted">학생회 장부와 승인, 결산을 한곳에서 관리합니다.</p>
+            </div>
+          </div>
+          {notice && <Alert tone="warning" role="status">{notice}</Alert>}
+          <FormField label="이메일" id="email" required>
+            <Input type="email" name="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} />
+          </FormField>
+          <FormField label="비밀번호" id="password" required>
+            <Input type="password" name="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
+          </FormField>
+          {error && <Alert tone="danger" role="alert">{error}</Alert>}
+          <div className="space-y-2">
+            <Button type="submit" variant="primary" loading={pending} className="w-full">로그인</Button>
+            <Button disabled={pending} onClick={() => void run(onGoogleSignIn)} className="w-full">
+              <GoogleMark />
+              Google로 로그인
+            </Button>
+          </div>
+          <p className="text-center text-xs text-ink-subtle">계정이 없으면 운영자에게 요청해 주세요.</p>
+        </form>
+      </Card>
     </main>
   );
 }

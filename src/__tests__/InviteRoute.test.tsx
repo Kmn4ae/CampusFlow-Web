@@ -1,7 +1,7 @@
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Link, MemoryRouter, useLocation } from "react-router";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import App from "../App";
 import { useOrgContext } from "../hooks/useOrgContext";
 import { previewOfficerInvite } from "../lib/db/officers";
@@ -30,6 +30,9 @@ beforeEach(() => {
   auth.session = null;
   vi.mocked(useOrgContext).mockReset();
 });
+
+// The screen is its own chunk: loaded here once, so a slow machine does not run into findBy's one second
+beforeAll(() => import("../pages/InviteAcceptPage"));
 
 describe("초대 주소", () => {
   it("비로그인이면 주소를 바꾸지 않고 로그인 화면과 초대 안내, 로그인되면 같은 주소에서 수락 화면", async () => {

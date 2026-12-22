@@ -270,13 +270,16 @@ export default function SettlementPage({ ctx }: { ctx: OrgContextValue }) {
         {tab !== "excel" && tab !== "public" && !loadError && ok && !ready && <p className="text-sm text-slate-600">불러오는 중…</p>}
       </div>
 
-      {tab === "report" && report && <ReportSheet report={report} signers={signers} />}
-      {tab === "evidence" && evidence && (
-        <EvidenceSheet data={evidence} urls={urls} excluded={excluded} onToggle={toggle} onReadyChange={setPhotosReady} />
-      )}
-      {tab === "bank" && recon && (
-        <BankReconSheet recon={recon} header={{ orgName: organization.name, year: year.year, period }} withNames={withNames} />
-      )}
+      {/* The sheets keep the font and the black they are printed with, so the preview breaks lines where the paper does */}
+      <div className="font-sheet text-black">
+        {tab === "report" && report && <ReportSheet report={report} signers={signers} />}
+        {tab === "evidence" && evidence && (
+          <EvidenceSheet data={evidence} urls={urls} excluded={excluded} onToggle={toggle} onReadyChange={setPhotosReady} />
+        )}
+        {tab === "bank" && recon && (
+          <BankReconSheet recon={recon} header={{ orgName: organization.name, year: year.year, period }} withNames={withNames} />
+        )}
+      </div>
     </div>
   );
 }

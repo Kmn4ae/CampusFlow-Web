@@ -1,4 +1,6 @@
 import { Component, type ReactNode } from "react";
+import { CircleAlert } from "lucide-react";
+import Button, { buttonClass } from "./ui/Button";
 
 /** A render error anywhere below shows this instead of a white page. The error itself is never shown: it may carry personal data. */
 export default class ErrorBoundary extends Component<{ children: ReactNode }, { failed: boolean }> {
@@ -10,16 +12,14 @@ export default class ErrorBoundary extends Component<{ children: ReactNode }, { 
 
   render() {
     if (!this.state.failed) return this.props.children;
-    const button = "rounded-md border border-slate-300 px-3 py-1.5 hover:bg-slate-100";
     return (
-      <div className="flex min-h-screen flex-col items-center justify-center gap-3 p-4 text-center text-sm text-slate-700">
+      <div className="flex min-h-screen flex-col items-center justify-center gap-4 bg-surface p-4 text-center text-sm text-ink-muted">
+        <CircleAlert className="h-10 w-10 text-danger" aria-hidden />
         <p role="alert">화면을 표시하지 못했습니다. 저장하지 않은 입력은 사라질 수 있습니다.</p>
         <div className="flex gap-2">
-          <button type="button" onClick={() => window.location.reload()} className={button}>
-            새로고침
-          </button>
+          <Button variant="primary" onClick={() => window.location.reload()}>새로고침</Button>
           {/* A full page load, not a router link: the way out when this address keeps failing */}
-          <a href="/" className={button}>
+          <a href="/" className={buttonClass()}>
             처음 화면으로
           </a>
         </div>
