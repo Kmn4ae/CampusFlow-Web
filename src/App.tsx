@@ -1,33 +1,52 @@
-import type { ReactNode } from "react";
+import { lazy, Suspense, type ReactNode } from "react";
 import { Loader2 } from "lucide-react";
-import { Navigate, Route, Routes } from "react-router";
+import { Navigate, Outlet, Route, Routes } from "react-router";
 import { useAuth } from "./hooks/useAuth";
 import { useOrgContext } from "./hooks/useOrgContext";
 import { useSecretAddress } from "./hooks/useSecretAddress";
 import LoginView from "./components/LoginView";
 import NoOrgView from "./components/NoOrgView";
 import Layout from "./components/Layout";
-import DashboardPage from "./pages/DashboardPage";
-import SettingsPage from "./pages/SettingsPage";
-import LedgerListPage from "./pages/LedgerListPage";
-import TransactionFormPage from "./pages/TransactionFormPage";
-import TransactionDetailPage from "./pages/TransactionDetailPage";
-import InboxPage from "./pages/InboxPage";
-import StudentsPage from "./pages/StudentsPage";
-import BankPage from "./pages/BankPage";
-import FeesPage from "./pages/FeesPage";
-import BudgetPage from "./pages/BudgetPage";
-import EventsPage from "./pages/EventsPage";
-import SettlementPage from "./pages/SettlementPage";
-import ClosingWizardPage from "./pages/ClosingWizardPage";
-import PublicSettlementPage from "./pages/PublicSettlementPage";
-import InviteAcceptPage from "./pages/InviteAcceptPage";
+import Button from "./components/ui/Button";
+
+// Each screen is its own chunk: the login and the public settlement do not download the rest. A chunk that cannot be
+// loaded (a deploy replaced it) ends in the ErrorBoundary, whose reload fetches the new one.
+const DashboardPage = lazy(() => import("./pages/DashboardPage"));
+const SettingsPage = lazy(() => import("./pages/SettingsPage"));
+const LedgerListPage = lazy(() => import("./pages/LedgerListPage"));
+const TransactionFormPage = lazy(() => import("./pages/TransactionFormPage"));
+const TransactionDetailPage = lazy(() => import("./pages/TransactionDetailPage"));
+const InboxPage = lazy(() => import("./pages/InboxPage"));
+const StudentsPage = lazy(() => import("./pages/StudentsPage"));
+const BankPage = lazy(() => import("./pages/BankPage"));
+const FeesPage = lazy(() => import("./pages/FeesPage"));
+const BudgetPage = lazy(() => import("./pages/BudgetPage"));
+const EventsPage = lazy(() => import("./pages/EventsPage"));
+const SettlementPage = lazy(() => import("./pages/SettlementPage"));
+const ClosingWizardPage = lazy(() => import("./pages/ClosingWizardPage"));
+const PublicSettlementPage = lazy(() => import("./pages/PublicSettlementPage"));
+const InviteAcceptPage = lazy(() => import("./pages/InviteAcceptPage"));
 
 function Spinner() {
   return (
-    <div className="flex min-h-screen items-center justify-center text-slate-500">
+    <div className="flex min-h-screen items-center justify-center text-ink-muted">
       <Loader2 className="mr-2 h-5 w-5 animate-spin" aria-hidden /> 불러오는 중…
     </div>
+  );
+}
+
+/** Inside the Layout, so the menu stays while a screen's chunk loads. */
+function Screen() {
+  return (
+    <Suspense
+      fallback={
+        <p className="flex items-center text-sm text-ink-muted">
+          <Loader2 className="mr-2 h-4 w-4 animate-spin" aria-hidden /> 불러오는 중…
+        </p>
+      }
+    >
+      <Outlet />
+    </Suspense>
   );
 }
 
@@ -36,15 +55,11 @@ function SignedIn({ userId, email, onSignOut }: { userId: string; email: string;
   if (ctx.loading) return <Spinner />;
   if (ctx.error) {
     return (
-      <div className="flex min-h-screen flex-col items-center justify-center gap-3 text-sm text-slate-700">
+      <div className="flex min-h-screen flex-col items-center justify-center gap-3 bg-surface text-sm text-ink-muted">
         <p role="alert">{ctx.error}</p>
         <div className="flex gap-2">
-          <button onClick={ctx.reload} className="rounded-md border border-slate-300 px-3 py-1.5 hover:bg-slate-100">
-            다시 시도
-          </button>
-          <button onClick={onSignOut} className="rounded-md border border-slate-300 px-3 py-1.5 hover:bg-slate-100">
-            로그아웃
-          </button>
+          <Button variant="primary" onClick={ctx.reload}>다시 시도</Button>
+          <Button onClick={onSignOut}>로그아웃</Button>
         </div>
       </div>
     );
@@ -53,24 +68,26 @@ function SignedIn({ userId, email, onSignOut }: { userId: string; email: string;
   return (
     <Routes>
       <Route element={<Layout ctx={ctx} email={email} onSignOut={onSignOut} />}>
-        <Route index element={<DashboardPage ctx={ctx} />} />
-        <Route path="ledger" element={<LedgerListPage ctx={ctx} />} />
-        {/* Keyed by organization: a statement read for one department must never be saved into another */}
-        <Route path="ledger/bank" element={<BankPage key={ctx.organization?.id} ctx={ctx} />} />
-        <Route path="ledger/fees" element={<FeesPage ctx={ctx} />} />
-        <Route path="ledger/budget" element={<BudgetPage ctx={ctx} />} />
-        <Route path="ledger/events" element={<EventsPage ctx={ctx} />} />
-        <Route path="ledger/settlement" element={<SettlementPage ctx={ctx} />} />
-        <Route path="ledger/closing" element={<ClosingWizardPage ctx={ctx} />} />
-        <Route path="ledger/new" element={<TransactionFormPage ctx={ctx} />} />
-        <Route path="ledger/:id" element={<TransactionDetailPage ctx={ctx} />} />
-        <Route path="ledger/:id/edit" element={<TransactionFormPage ctx={ctx} />} />
-        <Route path="inbox" element={<InboxPage ctx={ctx} />} />
-        <Route path="students" element={<StudentsPage ctx={ctx} />} />
-        {/* Old addresses (bookmarks, links) */}
-        <Route path="bank" element={<Navigate to="/ledger/bank" replace />} />
-        <Route path="officers" element={<Navigate to="/settings#officers" replace />} />
-        <Route path="settings" element={<SettingsPage ctx={ctx} />} />
+        <Route element={<Screen />}>
+          <Route index element={<DashboardPage ctx={ctx} />} />
+          <Route path="ledger" element={<LedgerListPage ctx={ctx} />} />
+          {/* Keyed by organization: a statement read for one department must never be saved into another */}
+          <Route path="ledger/bank" element={<BankPage key={ctx.organization?.id} ctx={ctx} />} />
+          <Route path="ledger/fees" element={<FeesPage ctx={ctx} />} />
+          <Route path="ledger/budget" element={<BudgetPage ctx={ctx} />} />
+          <Route path="ledger/events" element={<EventsPage ctx={ctx} />} />
+          <Route path="ledger/settlement" element={<SettlementPage ctx={ctx} />} />
+          <Route path="ledger/closing" element={<ClosingWizardPage ctx={ctx} />} />
+          <Route path="ledger/new" element={<TransactionFormPage ctx={ctx} />} />
+          <Route path="ledger/:id" element={<TransactionDetailPage ctx={ctx} />} />
+          <Route path="ledger/:id/edit" element={<TransactionFormPage ctx={ctx} />} />
+          <Route path="inbox" element={<InboxPage ctx={ctx} />} />
+          <Route path="students" element={<StudentsPage ctx={ctx} />} />
+          {/* Old addresses (bookmarks, links) */}
+          <Route path="bank" element={<Navigate to="/ledger/bank" replace />} />
+          <Route path="officers" element={<Navigate to="/settings#officers" replace />} />
+          <Route path="settings" element={<SettingsPage ctx={ctx} />} />
+        </Route>
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
@@ -99,7 +116,9 @@ function AuthedApp() {
         element={
           <InviteRoute>
             {session ? (
-              <InviteAcceptPage key={session.user.id} email={session.user.email ?? ""} onSignOut={() => void signOut()} />
+              <Suspense fallback={<Spinner />}>
+                <InviteAcceptPage key={session.user.id} email={session.user.email ?? ""} onSignOut={() => void signOut()} />
+              </Suspense>
             ) : (
               login(INVITE_LOGIN)
             )}
@@ -131,7 +150,14 @@ function AuthedApp() {
 export default function App() {
   return (
     <Routes>
-      <Route path="/public/settlement/:slug" element={<PublicSettlementPage />} />
+      <Route
+        path="/public/settlement/:slug"
+        element={
+          <Suspense fallback={<Spinner />}>
+            <PublicSettlementPage />
+          </Suspense>
+        }
+      />
       <Route path="*" element={<AuthedApp />} />
     </Routes>
   );

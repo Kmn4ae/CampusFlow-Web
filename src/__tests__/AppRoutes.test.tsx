@@ -5,6 +5,7 @@ import { MemoryRouter, Outlet, useLocation } from "react-router";
 import { describe, expect, it, vi } from "vitest";
 import { makeCtx } from "../test/orgFixtures";
 import App from "../App";
+import ErrorBoundary from "../components/ErrorBoundary";
 
 vi.mock("../hooks/useAuth", () => ({
   useAuth: () => ({ session: { user: { id: "u1", email: "me@x.kr" } }, loading: false, notice: null, signIn: vi.fn(), signInWithGoogle: vi.fn(), signOut: vi.fn() }),
@@ -16,7 +17,14 @@ vi.mock("../hooks/useOrgContext", () => ({
     return { ...ctx, organization: { ...ctx.organization!, id: current.orgId } };
   },
 }));
-vi.mock("../components/Layout", () => ({ default: () => <Outlet /> }));
+vi.mock("../components/Layout", () => ({
+  default: () => (
+    <>
+      <p>틀</p>
+      <Outlet />
+    </>
+  ),
+}));
 // Each screen is a stub that says which one it is (the screens have their own tests)
 const { stub } = vi.hoisted(() => ({ stub: (name: string) => ({ default: () => <p>{`화면:${name}`}</p> }) }));
 vi.mock("../pages/DashboardPage", () => stub("대시보드"));
@@ -39,6 +47,10 @@ vi.mock("../pages/BankPage", () => ({
 }));
 vi.mock("../pages/FeesPage", () => stub("회비 설정"));
 vi.mock("../pages/BudgetPage", () => stub("예산"));
+vi.mock("../pages/EventsPage", () => stub("행사"));
+vi.mock("../pages/SettlementPage", () => {
+  throw new Error("Failed to fetch dynamically imported module");
+});
 vi.mock("../pages/SettingsPage", () => ({
   default: () => {
     const { hash } = useLocation();
@@ -63,24 +75,24 @@ describe("App 라우트", () => {
     ["/ledger", "화면:장부"],
     ["/students", "화면:학생 명단"],
     ["/inbox", "화면:승인 요청"],
-  ])("%s → %s", (path, text) => {
+  ])("%s → %s", async (path, text) => {
     at(path);
-    expect(screen.getByText(text)).toBeInTheDocument();
+    expect(await screen.findByText(text)).toBeInTheDocument();
   });
 
   it.each([
     ["/bank", "화면:은행 대조"],
     ["/officers", "화면:설정#officers"],
     ["/receipts", "화면:대시보드"], // the screen is gone
-  ])("옛 주소 %s 는 %s 로 간다", (path, text) => {
+  ])("옛 주소 %s 는 %s 로 간다", async (path, text) => {
     at(path);
-    expect(screen.getByText(text)).toBeInTheDocument();
+    expect(await screen.findByText(text)).toBeInTheDocument();
   });
 
   it("조직이 바뀌면 은행 대조 화면은 새로 시작한다(읽어 둔 미리보기가 다른 학과로 저장되지 않게)", async () => {
     current.orgId = 1;
     const { rerender } = at("/ledger/bank");
-    await userEvent.type(screen.getByLabelText("미리보기 상태"), "abc");
+    await userEvent.type(await screen.findByLabelText("미리보기 상태"), "abc");
     expect(screen.getByLabelText("미리보기 상태")).toHaveValue("abc");
     current.orgId = 2;
     rerender(
@@ -90,5 +102,28 @@ describe("App 라우트", () => {
     );
     expect(screen.getByLabelText("미리보기 상태")).toHaveValue("");
     current.orgId = 1;
+  });
+});
+
+describe("화면을 따로 내려받는 동안과 실패", () => {
+  it("받는 동안 메뉴는 그대로 두고 본문에만 안내를 보인다", async () => {
+    at("/ledger/events");
+    expect(screen.getByText("틀")).toBeInTheDocument();
+    expect(screen.getByText("불러오는 중…")).toBeInTheDocument();
+    expect(await screen.findByText("화면:행사")).toBeInTheDocument();
+    expect(screen.queryByText("불러오는 중…")).toBeNull();
+  });
+
+  it("받지 못하면(배포로 바뀐 파일) 흰 화면이 아니라 새로고침 안내가 나온다", async () => {
+    vi.spyOn(console, "error").mockImplementation(() => {}); // React reports the caught error
+    render(
+      <ErrorBoundary>
+        <MemoryRouter initialEntries={["/ledger/settlement"]}>
+          <App />
+        </MemoryRouter>
+      </ErrorBoundary>,
+    );
+    expect(await screen.findByRole("alert")).toHaveTextContent("화면을 표시하지 못했습니다.");
+    expect(screen.getByRole("button", { name: "새로고침" })).toBeInTheDocument();
   });
 });

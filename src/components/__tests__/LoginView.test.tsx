@@ -21,3 +21,21 @@ describe("LoginView Google", () => {
     done(null);
   });
 });
+
+describe("LoginView 이메일", () => {
+  it("칸마다 id·name·자동 완성이 있고, Enter로 보내며 오류를 보여준다", async () => {
+    const onSignIn = vi.fn().mockResolvedValue("이메일 또는 비밀번호가 올바르지 않습니다.");
+    render(<LoginView onSignIn={onSignIn} onGoogleSignIn={vi.fn()} notice="안내" />);
+    expect(screen.getByRole("status")).toHaveTextContent("안내");
+    const email = screen.getByLabelText("이메일");
+    const password = screen.getByLabelText("비밀번호");
+    expect([email.id, email.getAttribute("name"), email.getAttribute("autocomplete")]).toEqual(["email", "email", "email"]);
+    expect([password.id, password.getAttribute("name"), password.getAttribute("autocomplete")]).toEqual(["password", "password", "current-password"]);
+    expect(email).toBeRequired();
+    expect(password).toBeRequired();
+    await userEvent.type(email, "a@b.kr");
+    await userEvent.type(password, "pw{Enter}");
+    expect(onSignIn).toHaveBeenCalledWith("a@b.kr", "pw");
+    expect(await screen.findByRole("alert")).toHaveTextContent("올바르지 않습니다");
+  });
+});

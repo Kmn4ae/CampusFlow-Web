@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -67,24 +67,30 @@ describe("Layout", () => {
   it("메뉴를 순서대로 보여주고 /ledger/* 에서 장부가 활성이다", () => {
     renderLayout(makeCtx(), "/ledger/5");
     const links = within(screen.getByRole("navigation")).getAllByRole("link");
-    expect(links.map((a) => a.textContent)).toEqual(["대시보드", "장부", "학생 명단", "승인 요청", "설정"]);
-    expect(links.map((a) => a.getAttribute("href"))).toEqual(["/", "/ledger", "/students", "/inbox", "/settings"]);
+    expect(links.map((a) => a.textContent)).toEqual([
+      "대시보드", "장부", "은행 대조", "회비 설정", "예산", "행사", "결산", "연도 마감", "학생 명단", "승인 요청", "설정",
+    ]);
+    expect(links.map((a) => a.getAttribute("href"))).toEqual([
+      "/", "/ledger", "/ledger/bank", "/ledger/fees", "/ledger/budget", "/ledger/events", "/ledger/settlement", "/ledger/closing",
+      "/students", "/inbox", "/settings",
+    ]);
     expect(screen.getByRole("link", { name: "장부" })).toHaveAttribute("aria-current", "page");
     expect(screen.getByRole("link", { name: "대시보드" })).not.toHaveAttribute("aria-current");
   });
 
-  it("/ledger/bank 처럼 장부 아래 화면에서도 장부가 활성이고, 은행 대조·임원은 메뉴에 없다", () => {
+  it("/ledger/bank 처럼 장부 아래 화면에서는 장부와 그 하위 메뉴가 활성이고, 임원은 메뉴에 없다", () => {
     renderLayout(makeCtx(), "/ledger/bank");
     const nav = within(screen.getByRole("navigation"));
     expect(nav.getByRole("link", { name: "장부" })).toHaveAttribute("aria-current", "page");
-    expect(nav.queryByRole("link", { name: /은행 대조/ })).toBeNull();
+    expect(nav.getByRole("link", { name: "은행 대조" })).toHaveAttribute("aria-current", "page");
+    expect(nav.getByRole("link", { name: "예산" })).not.toHaveAttribute("aria-current");
     expect(nav.queryByRole("link", { name: "임원" })).toBeNull();
   });
 
-  it("명단을 읽을 수 없는 지난 임원에게는 학생 명단 메뉴가 없고 증빙 필요를 세지도 않는다", () => {
+  it("명단을 읽을 수 없는 지난 임원에게는 학생 명단·은행 대조·회비 설정 메뉴가 없고 증빙 필요를 세지도 않는다", () => {
     renderLayout(makeCtx({ canReadRoster: false }));
     const links = within(screen.getByRole("navigation")).getAllByRole("link");
-    expect(links.map((a) => a.textContent)).toEqual(["대시보드", "장부", "승인 요청", "설정"]);
+    expect(links.map((a) => a.textContent)).toEqual(["대시보드", "장부", "예산", "행사", "결산", "연도 마감", "승인 요청", "설정"]);
     expect(countEvidenceNeeded).not.toHaveBeenCalled();
   });
 
@@ -336,6 +342,44 @@ describe("Layout", () => {
     await userEvent.click(screen.getByRole("button", { name: "알림 1건" }));
     await userEvent.keyboard("{Escape}");
     expect(screen.queryByRole("complementary", { name: "알림" })).toBeNull();
+  });
+
+  it("서랍을 열면 닫기 버튼으로 초점이 가고, 닫기 버튼·Esc로 닫으면 종으로 돌아온다", async () => {
+    renderLayout(makeCtx());
+    const bell = screen.getByRole("button", { name: "알림" });
+    for (const close of [() => userEvent.click(screen.getByRole("button", { name: "알림 서랍 닫기" })), () => userEvent.keyboard("{Escape}")]) {
+      await userEvent.click(bell);
+      const drawer = screen.getByRole("complementary", { name: "알림" });
+      expect(within(drawer).getByRole("heading", { name: "알림" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "알림 서랍 닫기" })).toHaveFocus();
+      await close();
+      expect(screen.queryByRole("complementary", { name: "알림" })).toBeNull();
+      expect(bell).toHaveFocus();
+    }
+  });
+
+  it("뒤 배경은 누르기가 끝나야 닫힌다(누르는 순간 사라지면 그 아래 버튼이 눌린다)", async () => {
+    renderLayout(makeCtx());
+    await userEvent.click(screen.getByRole("button", { name: "알림" }));
+    const backdrop = document.getElementById("notifications")!.previousElementSibling!;
+    expect(backdrop).toHaveClass("fixed", "top-14"); // below the top bar: the bell and the profile stay reachable
+    fireEvent.pointerDown(backdrop);
+    expect(screen.getByRole("complementary", { name: "알림" })).toBeInTheDocument();
+    fireEvent.click(backdrop);
+    expect(screen.queryByRole("complementary", { name: "알림" })).toBeNull();
+    expect(backdrop).not.toBeInTheDocument();
+  });
+
+  it("상단에 지금 보는 연도를 보인다(모바일에서는 연도 선택이 메뉴 안에 있다)", () => {
+    renderLayout(makeCtx());
+    expect(within(screen.getByRole("banner")).getByText("2026")).toHaveClass("md:hidden");
+  });
+
+  it("좁은 화면에서는 읽기 전용이면 역할 대신 배지를 보인다", () => {
+    const { rerender } = render(<MemoryRouter><Layout ctx={makeCtx({ readOnlyReason: "pending" })} email="" onSignOut={vi.fn()} /></MemoryRouter>);
+    expect(screen.getByText("총무", { exact: false })).toHaveClass("hidden", "sm:inline");
+    rerender(<MemoryRouter><Layout ctx={makeCtx()} email="" onSignOut={vi.fn()} /></MemoryRouter>);
+    expect(screen.getByText("총무", { exact: false })).not.toHaveClass("hidden");
   });
 
   it("서랍의 줄을 누르면 그 화면으로 가고 서랍은 닫힌다", async () => {

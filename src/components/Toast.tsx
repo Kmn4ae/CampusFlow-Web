@@ -26,11 +26,11 @@ export default function Toast() {
   }, []);
   // The live region stays mounted so screen readers announce each new message
   return (
-    <div role="status" className="fixed bottom-4 right-4 z-50 print:hidden">
+    <div role="status" className="fixed bottom-4 right-4 z-50 max-w-[calc(100vw-2rem)] print:hidden">
       {message && (
-        <div key={message.id} className="flex items-center gap-3 rounded-md bg-slate-900 px-4 py-2 text-sm text-white shadow-lg">
+        <div key={message.id} className="flex items-center gap-3 rounded-xl bg-ink px-4 py-3 text-sm text-white shadow-lg">
           {message.text}
-          <button type="button" aria-label="알림 닫기" onClick={() => setMessage(null)} className="rounded p-0.5 hover:bg-slate-700">
+          <button type="button" aria-label="알림 닫기" onClick={() => setMessage(null)} className="rounded p-0.5 hover:bg-slate-700 focus-visible:outline-2 focus-visible:outline-white">
             <X className="h-4 w-4" aria-hidden />
           </button>
         </div>
