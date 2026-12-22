@@ -55,10 +55,13 @@ describe("OfficersPanel", () => {
   });
 
   it("임원 표 아래에 초대 구역을 선택한 연도의 임원과 함께 둔다", async () => {
-    vi.mocked(listYearOfficers).mockResolvedValue([officer(1, r, "김총무")]);
-    render(<OfficersPanel ctx={makeCtx()} />);
+    const president = role(2, "학회장", { can_approve: true });
+    vi.mocked(listYearOfficers).mockResolvedValue([officer(1, president, "이학회")]);
+    render(<OfficersPanel ctx={makeCtx({ roles: [r, president] })} />);
     const section = within(await screen.findByRole("region", { name: "2026년도 임원 초대" }));
-    expect(await section.findByText(/초대는 학회장/)).toBeInTheDocument();
+    // u1 holds the president seat: the form is offered, without the role that is taken
+    await section.findByLabelText("이메일");
+    expect(section.queryByRole("option", { name: "학회장" })).toBeNull();
     expect(listOfficerInvites).toHaveBeenCalledWith(1);
   });
 

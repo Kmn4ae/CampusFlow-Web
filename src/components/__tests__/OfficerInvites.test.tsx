@@ -1,6 +1,7 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { cached } from "../../lib/db/cache";
 import { listClosings, prepareNextFiscalYear } from "../../lib/db/closing";
 import { cancelOfficerInvite, createOfficerInvite, listOfficerInvites } from "../../lib/db/officers";
 import { listYearOfficers } from "../../lib/db/org";
@@ -130,8 +131,13 @@ describe("이 연도 초대", () => {
   it("거부되면 DB 문구를 보이고 캐시를 비운 뒤 목록을 다시 읽는다", async () => {
     vi.mocked(createOfficerInvite).mockRejectedValue(new Error("이미 초대한 역할입니다"));
     mount();
+    await ready();
+    const load = vi.fn(() => Promise.resolve(1));
+    await cached("officer_invites:1", load);
     await make();
     expect(await region(THIS).findByRole("alert")).toHaveTextContent("이미 초대한 역할입니다");
+    await cached("officer_invites:1", load);
+    expect(load).toHaveBeenCalledTimes(2); // a refused write does not clear the cache by itself
     await waitFor(() => expect(listOfficerInvites).toHaveBeenCalledTimes(2));
     expect(region(THIS).queryByText(url)).toBeNull();
     expect(region(THIS).getByLabelText("이메일")).toHaveValue("new@x.kr");
