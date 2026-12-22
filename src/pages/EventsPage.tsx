@@ -308,7 +308,7 @@ function Participants(props: {
             </FormField>
             {/* mt-[26px]: level with the inputs, below the field labels */}
             <Button
-              className="mt-[26px]"
+              className="sm:mt-[26px]"
               disabled={busy || trimmed === "" || nameError != null}
               onClick={() => {
                 setStaged([...staged, { key: `n${staged.length}${kind}${trimmed}`, label: `${trimmed} (${PARTICIPANT_KIND_LABELS[kind]})`, input: { kind, name: trimmed } }]);

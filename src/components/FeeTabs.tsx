@@ -143,7 +143,7 @@ export function FeesTab(props: { students: Student[]; fees: CohortFee[]; writabl
               <Input inputMode="numeric" value={amount} onChange={(e) => setAmount(e.target.value)} />
             </FormField>
             {/* mt-[26px]: level with the inputs, below the field labels */}
-            <Button type="submit" variant="primary" className="mt-[26px]" disabled={props.busy || cohortValue == null || amountResult.value == null}>
+            <Button type="submit" variant="primary" className="sm:mt-[26px]" disabled={props.busy || cohortValue == null || amountResult.value == null}>
               변경 요청
             </Button>
           </form>
