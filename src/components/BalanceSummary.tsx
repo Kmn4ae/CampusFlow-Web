@@ -1,3 +1,4 @@
+import { ChevronRight } from "lucide-react";
 import { formatWon } from "../lib/ledgerFormat";
 import type { LedgerTotals } from "../types/ledger";
 import type { Metric } from "./LedgerDetail";
@@ -16,18 +17,21 @@ export default function BalanceSummary({
   onSelect?: (m: Metric) => void;
 }) {
   const cards: [Metric, string, number, string][] = [
-    ["carryover", "이월금", totals.carryover, "text-slate-900"],
-    ["income", "수입", totals.income, "text-emerald-700"],
-    ["expense", "지출", totals.expense, "text-rose-700"],
-    ["balance", "현재 잔액", totals.balance, "text-slate-900"],
+    ["carryover", "이월금", totals.carryover, "text-ink"],
+    ["income", "수입", totals.income, "text-income"],
+    ["expense", "지출", totals.expense, "text-expense"],
+    ["balance", "현재 잔액", totals.balance, "text-ink"],
   ];
+  const card = "rounded-xl border bg-card p-3 shadow-xs sm:p-4";
+  const name = "text-xs text-ink-muted";
+  const amount = "mt-1 text-lg font-semibold tabular-nums";
   if (!onSelect) {
     return (
       <dl className="grid grid-cols-2 gap-3 md:grid-cols-4" aria-label="잔액 요약">
         {cards.map(([key, label, value, color]) => (
-          <div key={key} className="rounded-lg border border-slate-200 bg-white p-3">
-            <dt className="text-xs text-slate-500">{label}</dt>
-            <dd className={`mt-1 text-lg font-semibold ${color}`}>{formatWon(value)}</dd>
+          <div key={key} className={`${card} border-slate-200/80`}>
+            <dt className={name}>{label}</dt>
+            <dd className={`${amount} ${color}`}>{formatWon(value)}</dd>
           </div>
         ))}
       </dl>
@@ -41,12 +45,15 @@ export default function BalanceSummary({
           type="button"
           aria-pressed={selected === key}
           onClick={() => onSelect(key)}
-          className={`rounded-lg border bg-white p-3 text-left transition hover:border-slate-500 hover:shadow-sm ${
-            selected === key ? "border-slate-900 ring-1 ring-slate-900" : "border-slate-200"
+          className={`focus-ring ${card} text-left transition-colors hover:border-brand hover:bg-brand-soft ${
+            selected === key ? "border-brand ring-1 ring-brand" : "border-slate-200/80"
           }`}
         >
-          <span className="block text-xs text-slate-500">{label}</span>
-          <span className={`mt-1 block text-lg font-semibold ${color}`}>{formatWon(value)}</span>
+          <span className={`flex items-center justify-between gap-1 ${name}`}>
+            {label}
+            <ChevronRight className="h-4 w-4 shrink-0" aria-hidden />
+          </span>
+          <span className={`block ${amount} ${color}`}>{formatWon(value)}</span>
         </button>
       ))}
     </div>

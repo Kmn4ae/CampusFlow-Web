@@ -1,6 +1,10 @@
 import { useState } from "react";
 import { MAX_EVENT_LINKS, checkEventLinks, checkEventPayment, type EventLinkDraft, type ParticipantView } from "../lib/eventFees";
 import { EVENT_FEE_KIND_LABELS, formatWon } from "../lib/ledgerFormat";
+import Badge from "./ui/Badge";
+import Button from "./ui/Button";
+import FormField from "./ui/FormField";
+import Input from "./ui/Input";
 
 /** The wording of a participant's amount against the standard, shared with the submit dialog. Event fees are not
  * refunded, so a surplus is a plain difference, never 돌려줄 금액. */
@@ -35,27 +39,24 @@ export default function EventPaymentsField({
   const q = query.trim();
   const matches = q === "" ? [] : views.filter((v) => !linked.has(v.participant.id) && v.label.includes(q)).slice(0, 10);
   const { error, sum } = checkEventLinks(links, txAmount);
-  const field = "rounded border border-slate-300 px-2 py-1 text-sm";
 
   return (
-    <fieldset className="space-y-2 rounded border border-slate-200 p-3 text-sm" disabled={disabled}>
-      <legend className="px-1 font-medium">참가자 연결</legend>
-      {views.length === 0 && <p className="text-slate-500">이 행사에 등록된 참가자가 없습니다. 행사 화면에서 먼저 등록해 주세요.</p>}
-      <label className="block">
-        참가자 검색 (학번·이름)
-        <input className={`${field} w-full`} value={query} onChange={(e) => setQuery(e.target.value)} />
-      </label>
+    <fieldset className="min-w-0 space-y-3 border-t border-slate-200/80 pt-3 text-sm" disabled={disabled}>
+      <legend className="pr-2 font-semibold text-ink">참가자 연결</legend>
+      {views.length === 0 && <p className="text-ink-muted">이 행사에 등록된 참가자가 없습니다. 행사 화면에서 먼저 등록해 주세요.</p>}
+      <FormField label="참가자 검색 (학번·이름)">
+        <Input value={query} onChange={(e) => setQuery(e.target.value)} />
+      </FormField>
       {matches.length > 0 && (
-        <ul className="divide-y divide-slate-100 rounded border border-slate-200" aria-label="참가자 검색 결과">
+        <ul className="divide-y divide-slate-200/80 rounded-lg border border-slate-200/80" aria-label="참가자 검색 결과">
           {matches.map((v) => (
             <li key={v.participant.id} className="flex items-center gap-2 px-2 py-1">
-              <span className="flex-1">
+              <span className="min-w-0 flex-1">
                 {v.label}
-                <span className="ml-1 text-xs text-slate-500">{EVENT_FEE_KIND_LABELS[v.feeKind]}</span>
+                <span className="ml-1 text-xs text-ink-muted">{EVENT_FEE_KIND_LABELS[v.feeKind]}</span>
               </span>
-              <button
-                type="button"
-                className="rounded border border-slate-300 px-2 py-0.5 text-xs"
+              <Button
+                size="sm"
                 disabled={links.length >= MAX_EVENT_LINKS}
                 onClick={() => {
                   onChange([...links, { participant_id: v.participant.id, amount: "" }]);
@@ -63,7 +64,7 @@ export default function EventPaymentsField({
                 }}
               >
                 추가
-              </button>
+              </Button>
             </li>
           ))}
         </ul>
@@ -78,23 +79,25 @@ export default function EventPaymentsField({
             return (
               <li key={l.participant_id} className="space-y-0.5">
                 <div className="flex items-center gap-2">
-                  <span className="flex-1">
+                  <span className="min-w-0 flex-1">
                     {label}
-                    {v?.noCohortFee && <span className="ml-1 rounded bg-amber-100 px-1.5 text-xs text-amber-800">회비 기준 없음</span>}
+                    {v?.noCohortFee && <Badge tone="warning" className="ml-1">회비 기준 없음</Badge>}
                   </span>
-                  <input
-                    aria-label={`${label} 금액`}
-                    inputMode="numeric"
-                    className={`${field} w-32`}
-                    value={l.amount}
-                    onChange={(e) => onChange(links.map((x, j) => (j === i ? { ...x, amount: e.target.value.trim() } : x)))}
-                  />
-                  <button type="button" className="text-xs text-slate-600 underline" onClick={() => onChange(links.filter((_, j) => j !== i))}>
+                  <div className="w-32 shrink-0">
+                    <Input
+                      aria-label={`${label} 금액`}
+                      inputMode="numeric"
+                      className="text-right tabular-nums"
+                      value={l.amount}
+                      onChange={(e) => onChange(links.map((x, j) => (j === i ? { ...x, amount: e.target.value.trim() } : x)))}
+                    />
+                  </div>
+                  <Button variant="ghost" size="sm" onClick={() => onChange(links.filter((_, j) => j !== i))}>
                     빼기
-                  </button>
+                  </Button>
                 </div>
                 {v && (
-                  <p className="text-xs text-slate-500">
+                  <p className="text-xs text-ink-muted">
                     {EVENT_FEE_KIND_LABELS[v.feeKind]} ·{" "}
                     {parsed != null
                       ? eventCheckText(checkEventPayment(v.due, v.paid, parsed))
@@ -110,11 +113,11 @@ export default function EventPaymentsField({
           })}
         </ul>
       )}
-      <p className="text-xs text-slate-600">
+      <p className="text-xs tabular-nums text-ink-muted">
         연결 {links.length}명 · {formatWon(sum)}
         {txAmount != null && !error && ` · 미연결 ${formatWon(txAmount - sum)}`}
       </p>
-      {error && links.length > 0 && <p role="alert" className="text-red-600">{error}</p>}
+      {error && links.length > 0 && <p role="alert" className="text-danger">{error}</p>}
     </fieldset>
   );
 }

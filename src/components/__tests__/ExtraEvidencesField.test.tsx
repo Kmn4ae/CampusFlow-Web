@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
 import { describe, expect, it, vi } from "vitest";
@@ -184,4 +184,11 @@ describe("ExtraEvidencesField: 아이폰 사진", () => {
     expect(await screen.findByText(/최대 10개/)).toBeInTheDocument();
     expect(onChange).not.toHaveBeenCalled();
   });
+});
+
+it("저장 중(disabled)에는 끌어다 놓은 파일도 받지 않는다", () => {
+  const onChange = vi.fn();
+  render(<ExtraEvidencesField drafts={[]} disabled onChange={onChange} />);
+  fireEvent.drop(screen.getByText("추가 증빙 파일").closest("label")!, { dataTransfer: { files: [new File(["x"], "a.jpg", { type: "image/jpeg" })] } });
+  expect(onChange).not.toHaveBeenCalled();
 });

@@ -61,13 +61,13 @@ export default function BudgetNotice(props: {
   if (!w) return null;
   if (w.kind === "unbudgeted") {
     return (
-      <p role="status" className="rounded border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-800">
+      <p role="status" className="rounded-lg border border-amber-300 bg-warning-soft px-3 py-2.5 text-sm text-warning">
         승인된 예산(v{w.version})에 이 항목·행사의 줄이 없어 '예산 외 집행'으로 집계됩니다. 저장·제출은 그대로 할 수 있습니다.
       </p>
     );
   }
   return (
-    <p role="status" className="rounded border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-800">
+    <p role="status" className="rounded-lg border border-amber-300 bg-warning-soft px-3 py-2.5 text-sm text-warning">
       예산 초과 주의: '{lineLabel(w.line)}' 줄의 잔여 예산은 {formatWon(w.remaining)}인데 {original ? "이 수정으로 늘어나는 금액" : "이 지출"}은 {formatWon(w.extra)}으로,{" "}
       {formatWon(w.excess)}을 넘습니다. 저장·제출은 그대로 할 수 있습니다.
     </p>

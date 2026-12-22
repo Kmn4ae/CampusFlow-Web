@@ -1,7 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from "react";
-import { Upload } from "lucide-react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import BudgetNotice from "../components/BudgetNotice";
-import { Link, useNavigate, useParams, useSearchParams } from "react-router";
+import { useNavigate, useParams, useSearchParams } from "react-router";
 import {
   DUPLICATE_EVIDENCE,
   attachEvidence,
@@ -31,6 +30,16 @@ import { ALLOWED_EXTENSIONS, fileError, heicToJpeg, isHeic, ocrReceipt } from ".
 import { KIND_LABELS, canWriteCarryover, counterpartyLabel, formatWon, parseAmount, priorYearForCorrection } from "../lib/ledgerFormat";
 import { notify } from "../components/Toast";
 import EvidenceView from "../components/EvidenceView";
+import Alert from "../components/ui/Alert";
+import Badge from "../components/ui/Badge";
+import Button from "../components/ui/Button";
+import Card from "../components/ui/Card";
+import FileDropzone from "../components/ui/FileDropzone";
+import FormField from "../components/ui/FormField";
+import Input from "../components/ui/Input";
+import PageHeader from "../components/ui/PageHeader";
+import Select from "../components/ui/Select";
+import Textarea from "../components/ui/Textarea";
 import PaymentLinksField, { checkLinks, type LinkDraft } from "../components/PaymentLinksField";
 import EventPaymentsField from "../components/EventPaymentsField";
 import ExtraEvidencesField, { draftKey, planEvidenceSync, type ExtraDraft } from "../components/ExtraEvidencesField";
@@ -123,15 +132,15 @@ export default function TransactionFormPage({ ctx }: { ctx: OrgContextValue }) {
     };
   }, [yearId, orgId, srcId, likeId, roster]);
 
-  if (!year) return <p className="text-slate-500">선택된 회계연도가 없습니다.</p>;
-  if (readOnlyReason) return <p className="text-slate-500">읽기 전용 연도에서는 거래를 작성할 수 없습니다.</p>;
-  if (error) return <p role="alert" className="text-red-600">{error}</p>;
-  if (!data) return <p className="text-slate-500">불러오는 중…</p>;
-  if (srcId != null && !data.src) return <p role="alert" className="text-red-600">거래를 찾을 수 없습니다.</p>;
-  if (editing && !data.src?.actions.includes("edit")) return <p role="alert" className="text-red-600">수정할 수 없는 거래입니다.</p>;
+  if (!year) return <p className="text-sm text-ink-muted">선택된 회계연도가 없습니다.</p>;
+  if (readOnlyReason) return <p className="text-sm text-ink-muted">읽기 전용 연도에서는 거래를 작성할 수 없습니다.</p>;
+  if (error) return <Alert tone="danger" role="alert">{error}</Alert>;
+  if (!data) return <p className="text-sm text-ink-muted">불러오는 중…</p>;
+  if (srcId != null && !data.src) return <Alert tone="danger" role="alert">거래를 찾을 수 없습니다.</Alert>;
+  if (editing && !data.src?.actions.includes("edit")) return <Alert tone="danger" role="alert">수정할 수 없는 거래입니다.</Alert>;
   // Date range and carryover rules below are the selected year's, so the row must belong to it
   if (data.src && data.src.tx.fiscal_year_id !== year.id) {
-    return <p role="alert" className="text-red-600">선택한 회계연도의 거래가 아닙니다. 연도를 바꿔 다시 열어 주세요.</p>;
+    return <Alert tone="danger" role="alert">선택한 회계연도의 거래가 아닙니다. 연도를 바꿔 다시 열어 주세요.</Alert>;
   }
 
   return <TransactionForm ctx={ctx} year={year} data={data} editing={editing} />;
@@ -333,6 +342,35 @@ function TransactionForm({ ctx, year, data, editing }: { ctx: OrgContextValue; y
     (!isEventFee || eventId !== "") &&
     (carryover || (categoryId !== "" && actualDate >= range.starts_on && actualDate <= range.ends_on));
 
+  const correctionId = useId();
+  const reasonId = useId();
+  const invalidReason = () =>
+    !carryover && categoryId === ""
+      ? "항목을 골라야 저장할 수 있습니다."
+      : refundError != null
+        ? "환불 안내에 적힌 내용을 먼저 해결해야 저장할 수 있습니다."
+        : isEventFee && eventId === ""
+          ? "행사를 골라야 저장할 수 있습니다."
+          : linkError != null
+            ? "연결한 학생의 금액을 확인해야 저장할 수 있습니다."
+            : eventLinkError != null
+              ? "연결한 참가자의 금액을 확인해야 저장할 수 있습니다."
+              : amountResult.value == null
+                ? "금액을 바르게 적어야 저장할 수 있습니다."
+                : !transfer && summary.trim() === ""
+                  ? "적요를 적어야 저장할 수 있습니다."
+                  : `날짜가 ${range.starts_on} ~ ${range.ends_on} 안이어야 저장할 수 있습니다.`;
+  const draftReason = busy
+    ? "저장하는 중입니다."
+    : reading
+      ? "파일을 처리하는 동안에는 저장할 수 없습니다."
+      : extraBusy
+        ? "추가 증빙 사진을 변환하는 동안에는 저장할 수 없습니다."
+        : valid
+          ? null
+          : invalidReason();
+  const submitReason = draftReason ?? (noEvidence ? "증빙을 붙여야 제출할 수 있습니다. 임시저장은 할 수 있습니다." : null);
+
   async function pickFile(chosen: File | undefined) {
     if (!chosen) return;
     const bad = fileError(chosen);
@@ -523,7 +561,6 @@ function TransactionForm({ ctx, year, data, editing }: { ctx: OrgContextValue; y
     }
   }
 
-  const field = "w-full rounded border border-slate-300 px-2 py-1 text-sm";
   const kinds = (["income", "expense", "carryover"] as const).filter(
     (k) => k !== "carryover" || kind === "carryover" || canWriteCarryover(ctx.myRoles, ctx.years, year),
   );
@@ -534,235 +571,207 @@ function TransactionForm({ ctx, year, data, editing }: { ctx: OrgContextValue; y
   return (
     <>
       <form
-        className="max-w-lg space-y-3"
+        className="max-w-2xl space-y-6"
         inert={confirming}
         onSubmit={(e) => {
           e.preventDefault();
           void save(false);
         }}
       >
-        <Link to="/ledger" className="inline-block text-sm text-slate-600 underline">← 장부</Link>
-        <h2 className="text-xl font-semibold text-slate-900">
-          {editing ? "거래 수정" : tx ? "거래 수정본 작성" : "거래 작성"}
-        </h2>
-        <label className="block text-sm">
-          종류
-          <select className={field} value={kind} disabled={tx != null && (!editing || tx.replaces_id != null)} onChange={(e) => { setKind(e.target.value as TransactionKind); setCategoryId(""); }}>
-            {kinds.map((k) => (
-              <option key={k} value={k}>{KIND_LABELS[k]}</option>
-            ))}
-          </select>
-        </label>
-        {!carryover && !isRefund && (
-          <div className="space-y-1 text-sm">
-            {transfer ? (
-              feeEvidenceOpen || evidence.kind !== "none" ? (
-                <label className="block">
-                  거래 내역·증빙
-                  <input
-                    key={fileKey}
-                    type="file"
-                    accept={ALLOWED_EXTENSIONS.join(",")}
-                    className={field}
-                    disabled={busy}
-                    onChange={(e) => void pickFile(e.target.files?.[0])}
-                  />
-                </label>
-              ) : (
-                <button type="button" onClick={() => setFeeEvidenceOpen(true)} className="text-slate-600 underline">
+        <PageHeader back={{ to: "/ledger", label: "장부" }} title={editing ? "거래 수정" : tx ? "거래 수정본 작성" : "거래 작성"} />
+        <Card className="space-y-4 text-sm">
+          <FormField label="종류">
+            <Select value={kind} disabled={tx != null && (!editing || tx.replaces_id != null)} onChange={(e) => { setKind(e.target.value as TransactionKind); setCategoryId(""); }}>
+              {kinds.map((k) => (
+                <option key={k} value={k}>{KIND_LABELS[k]}</option>
+              ))}
+            </Select>
+          </FormField>
+          {!carryover && !isRefund && (
+            <div className="space-y-2">
+              {transfer && !(feeEvidenceOpen || evidence.kind !== "none") ? (
+                <Button variant="ghost" size="sm" onClick={() => setFeeEvidenceOpen(true)}>
                   + 거래 내역·증빙 첨부 (선택)
-                </button>
-              )
-            ) : (
-            /* The whole card is the file input's label, so a click anywhere opens the picker */
-            <label
-              className={`flex flex-col items-center gap-1 rounded-lg border-2 border-dashed border-slate-300 bg-slate-50 p-4 text-center focus-within:ring-2 focus-within:ring-slate-900 ${
-                busy ? "opacity-50" : "cursor-pointer hover:border-slate-500 hover:bg-white"
-              }`}
-            >
-              <Upload className="h-6 w-6 text-slate-500" aria-hidden />
-              <span className="rounded-md bg-slate-900 px-3 py-1.5 font-medium text-white">영수증·증빙 파일 선택</span>
-              <span className="text-xs text-slate-500">
-                영수증을 올리면 금액·날짜·지급처가 자동으로 채워집니다 · 사진·PDF, 10MB 이하
-              </span>
+                </Button>
+              ) : (
+                <FileDropzone
+                  key={fileKey}
+                  label={transfer ? "거래 내역·증빙" : "영수증·증빙 파일 선택"}
+                  hint={transfer ? "사진·PDF, 10MB 이하" : "영수증을 올리면 금액·날짜·지급처가 자동으로 채워집니다 · 사진·PDF, 10MB 이하"}
+                  accept={ALLOWED_EXTENSIONS.join(",")}
+                  disabled={busy}
+                  fileName={evidence.kind === "new" ? `새 증빙: ${evidence.file.name}` : null}
+                  onPick={(f) => void pickFile(f)}
+                />
+              )}
+              {evidence.kind === "keep" && (
+                <>
+                  <p className="text-ink-muted">{editing ? "붙어 있는 증빙" : "원본 거래의 증빙을 그대로 붙입니다"}</p>
+                  <EvidenceView path={evidence.path} />
+                </>
+              )}
+              {(evidence.kind !== "none" || converting) && (
+                <Button variant="ghost" size="sm" onClick={removeEvidence} disabled={busy}>
+                  증빙 떼기
+                </Button>
+              )}
+              {fileNote && <p role="status" className="text-warning">{fileNote}</p>}
+              {mismatch && (
+                <p role="status" className="text-warning">
+                  영수증 합계 {formatWon(evidenceTotal)}과 금액이 다릅니다. 그대로 저장할 수 있습니다.
+                </p>
+              )}
+            </div>
+          )}
+          {!carryover && (
+            <FormField label="항목" required>
+              <Select required={false} aria-required="true" value={categoryId} onChange={(e) => setCategoryId(e.target.value)}>
+                <option value="">선택</option>
+                {categories.map((c) => (
+                  <option key={c.id} value={c.id}>{c.name}</option>
+                ))}
+              </Select>
+            </FormField>
+          )}
+          {isFee && fee && (
+            <PaymentLinksField students={fee.students} fees={fees} links={links} txAmount={amountResult.value} disabled={busy} onChange={setLinks} />
+          )}
+          {isRefund && (
+            <fieldset className="min-w-0 space-y-3 border-t border-slate-200/80 pt-3" disabled={busy}>
+              <legend className="pr-2 font-semibold text-ink">학생 환불</legend>
+              {!roster || !fee ? (
+                <p role="alert" className="text-warning">학생 환불은 학생 명단을 볼 수 있는 임원만 작성할 수 있습니다.</p>
+              ) : (
+                <>
+                  <StudentPicker students={fee.students} value={refundStudent} onChange={setRefundStudent} disabled={busy} />
+                  {refundStudentRow && (
+                    <RefundCalculator
+                      student={refundStudentRow}
+                      fee={refundFee}
+                      policy={policy?.policy ?? null}
+                      state={calc}
+                      result={refundResult}
+                      disabled={busy}
+                      onChange={setCalc}
+                    />
+                  )}
+                </>
+              )}
+            </fieldset>
+          )}
+          {isRefund && roster && fee && <ExtraEvidencesField drafts={extras} disabled={busy} onChange={setExtras} onBusyChange={setExtraBusy} />}
+          {isRefund && attached && (
+            <p role="status" className="text-warning">
+              이 거래에는 예전에 붙인 기본 증빙이 있습니다. 환불 서류는 추가 증빙으로만 받으므로 저장하면 떼어집니다. 필요한 서류는 추가 증빙으로 다시 올려 주세요.
+            </p>
+          )}
+          {!carryover && !isFee && !isRefund && (events.length > 0 || isEventFee || eventId !== "") && (eventOpen || isEventFee || eventId !== "" ? (
+            <FormField label="행사" required={isEventFee}>
+              <Select
+                required={false}
+                aria-required={isEventFee}
+                value={eventId}
+                onChange={(e) => {
+                  setEventId(e.target.value);
+                  setEventLinks([]); // participants belong to one event, whatever the category is now
+                }}
+              >
+                <option value="">{isEventFee ? "선택" : "선택 안 함"}</option>
+                {events.map((e) => (
+                  <option key={e.id} value={e.id}>{e.name}</option>
+                ))}
+              </Select>
+            </FormField>
+          ) : (
+            <Button variant="ghost" size="sm" onClick={() => setEventOpen(true)}>
+              + 행사 연결
+            </Button>
+          ))}
+          {isEventFee && events.length === 0 && (
+            <p className="text-warning">이 연도에 행사가 없습니다. 설정의 항목·행사에서 행사를 추가해 주세요.</p>
+          )}
+          {isEventFee && event && eventId !== "" && (
+            <EventPaymentsField views={eventViews} links={eventLinks} txAmount={amountResult.value} disabled={busy} onChange={setEventLinks} />
+          )}
+          {!carryover && prior && (
+            <label className="flex items-center gap-2 text-ink">
               <input
-                key={fileKey}
-                type="file"
-                accept={ALLOWED_EXTENSIONS.join(",")}
-                className="sr-only"
-                disabled={busy}
-                onChange={(e) => void pickFile(e.target.files?.[0])}
+                type="checkbox"
+                id={correctionId}
+                name={correctionId}
+                className="h-4 w-4 accent-brand"
+                checked={correction}
+                onChange={(e) => { setCorrection(e.target.checked); setDate(e.target.checked ? prior.ends_on : today()); setDateTouched(true); }}
               />
+              전년도 정정
             </label>
-            )}
-            {evidence.kind === "keep" && (
-              <>
-                <p className="text-slate-600">{editing ? "붙어 있는 증빙" : "원본 거래의 증빙을 그대로 붙입니다"}</p>
-                <EvidenceView path={evidence.path} />
-              </>
-            )}
-            {evidence.kind === "new" && <p className="text-slate-600">새 증빙: {evidence.file.name}</p>}
-            {(evidence.kind !== "none" || converting) && (
-              <button type="button" onClick={removeEvidence} disabled={busy} className="text-slate-600 underline disabled:opacity-50">
-                증빙 떼기
-              </button>
-            )}
-            {fileNote && <p role="status" className="text-amber-700">{fileNote}</p>}
-            {mismatch && (
-              <p role="status" className="text-amber-700">
-                영수증 합계 {formatWon(evidenceTotal)}과 금액이 다릅니다. 그대로 저장할 수 있습니다.
-              </p>
-            )}
+          )}
+          <div className="grid gap-4 sm:grid-cols-2">
+            <FormField label="날짜" required={!carryover}>
+              <Input type="date" required={false} aria-required={!carryover} value={actualDate} disabled={carryover} min={range.starts_on} max={range.ends_on} onChange={(e) => { setDate(e.target.value); setDateTouched(true); }} />
+            </FormField>
+            <FormField label="금액" required error={amount !== "" ? amountResult.error : null}>
+              <Input inputMode="numeric" required={false} aria-required="true" className="text-right tabular-nums" value={amount} onChange={(e) => { setAmount(e.target.value); setAmountTouched(true); }} />
+            </FormField>
           </div>
-        )}
-        {!carryover && (
-          <label className="block text-sm">
-            항목
-            <select className={field} value={categoryId} onChange={(e) => setCategoryId(e.target.value)}>
-              <option value="">선택</option>
-              {categories.map((c) => (
-                <option key={c.id} value={c.id}>{c.name}</option>
-              ))}
-            </select>
-          </label>
-        )}
-        {isFee && fee && (
-          <PaymentLinksField students={fee.students} fees={fees} links={links} txAmount={amountResult.value} disabled={busy} onChange={setLinks} />
-        )}
-        {isRefund && (
-          <fieldset className="space-y-2 rounded border border-slate-200 p-3 text-sm" disabled={busy}>
-            <legend className="px-1 font-medium">학생 환불</legend>
-            {!roster || !fee ? (
-              <p role="alert" className="text-amber-700">학생 환불은 학생 명단을 볼 수 있는 임원만 작성할 수 있습니다.</p>
-            ) : (
-              <>
-                <StudentPicker students={fee.students} value={refundStudent} onChange={setRefundStudent} disabled={busy} />
-                {refundStudentRow && (
-                  <RefundCalculator
-                    student={refundStudentRow}
-                    fee={refundFee}
-                    policy={policy?.policy ?? null}
-                    state={calc}
-                    result={refundResult}
-                    disabled={busy}
-                    onChange={setCalc}
-                  />
-                )}
-              </>
-            )}
-          </fieldset>
-        )}
-        {isRefund && roster && fee && <ExtraEvidencesField drafts={extras} disabled={busy} onChange={setExtras} onBusyChange={setExtraBusy} />}
-        {isRefund && attached && (
-          <p role="status" className="text-sm text-amber-700">
-            이 거래에는 예전에 붙인 기본 증빙이 있습니다. 환불 서류는 추가 증빙으로만 받으므로 저장하면 떼어집니다. 필요한 서류는 추가 증빙으로 다시 올려 주세요.
-          </p>
-        )}
-        {!carryover && !isFee && !isRefund && (events.length > 0 || isEventFee || eventId !== "") && (eventOpen || isEventFee || eventId !== "" ? (
-          <label className="block text-sm">
-            행사
-            <select
-              className={field}
-              value={eventId}
-              onChange={(e) => {
-                setEventId(e.target.value);
-                setEventLinks([]); // participants belong to one event, whatever the category is now
-              }}
-            >
-              <option value="">{isEventFee ? "선택" : "선택 안 함"}</option>
-              {events.map((e) => (
-                <option key={e.id} value={e.id}>{e.name}</option>
-              ))}
-            </select>
-          </label>
-        ) : (
-          <button type="button" onClick={() => setEventOpen(true)} className="text-sm text-slate-600 underline">
-            + 행사 연결
-          </button>
-        ))}
-        {isEventFee && events.length === 0 && (
-          <p className="text-sm text-amber-700">이 연도에 행사가 없습니다. 설정의 항목·행사에서 행사를 추가해 주세요.</p>
-        )}
-        {isEventFee && event && eventId !== "" && (
-          <EventPaymentsField views={eventViews} links={eventLinks} txAmount={amountResult.value} disabled={busy} onChange={setEventLinks} />
-        )}
-        {!carryover && prior && (
-          <label className="flex items-center gap-2 text-sm">
-            <input
-              type="checkbox"
-              checked={correction}
-              onChange={(e) => { setCorrection(e.target.checked); setDate(e.target.checked ? prior.ends_on : today()); setDateTouched(true); }}
+          {kind === "expense" && (
+            <BudgetNotice
+              yearId={year.id}
+              categoryId={categoryId === "" ? null : Number(categoryId)}
+              eventId={isRefund || eventId === "" ? null : Number(eventId)}
+              amount={amountResult.value}
+              original={editing ? null : tx}
+              originalId={replacedId}
             />
-            전년도 정정
-          </label>
-        )}
-        <label className="block text-sm">
-          날짜
-          <input type="date" className={field} value={actualDate} disabled={carryover} min={range.starts_on} max={range.ends_on} onChange={(e) => { setDate(e.target.value); setDateTouched(true); }} />
-        </label>
-        <label className="block text-sm">
-          금액
-          <input inputMode="numeric" className={field} value={amount} onChange={(e) => { setAmount(e.target.value); setAmountTouched(true); }} />
-        </label>
-        {amount !== "" && amountResult.error && <p role="alert" className="text-sm text-red-600">{amountResult.error}</p>}
-        {kind === "expense" && (
-          <BudgetNotice
-            yearId={year.id}
-            categoryId={categoryId === "" ? null : Number(categoryId)}
-            eventId={isRefund || eventId === "" ? null : Number(eventId)}
-            amount={amountResult.value}
-            original={editing ? null : tx}
-            originalId={replacedId}
-          />
-        )}
-        {isRefund && refundResult && (
-          <p className="text-sm text-slate-600">
-            계산된 환불 금액 {formatWon(refundResult.calculatedAmount)}
-            {amountResult.value !== refundResult.calculatedAmount && (
-              <button type="button" className="ml-2 rounded border border-slate-300 px-2 py-0.5 text-xs" onClick={() => { setAmountTouched(false); setAmount(refundResult.calculatedAmount > 0 ? String(refundResult.calculatedAmount) : ""); }}>
-                계산 금액 넣기
-              </button>
-            )}
-          </p>
-        )}
-        {needsAdjust && refundStudentRow && (
-          <label className="block text-sm">
-            금액 조정 사유 (계산 금액과 다른 금액입니다 · 200자까지, 학생 이름·계좌는 적지 마세요)
-            <textarea aria-label="조정 사유" maxLength={MAX_ADJUST_REASON} className={field} value={adjust} onChange={(e) => setAdjust(e.target.value)} />
-          </label>
-        )}
-        {isRefund && refundError && <p role="status" className="text-sm text-amber-700">{refundError}</p>}
-        {noEvidence && <p role="status" className="text-sm text-amber-700">제출하려면 이체확인증·학적변동확인서 등 증빙을 1건 이상 붙여 주세요(임시저장은 증빙 없이도 됩니다).</p>}
-        {!transfer && (
-          <>
-            <label className="block text-sm">
-              적요
-              <input className={field} value={summary} onChange={(e) => setSummary(e.target.value)} />
-            </label>
-            <label className="block text-sm">
-              {counterpartyLabel(kind)}
-              <input className={field} value={counterparty} onChange={(e) => setCounterparty(e.target.value)} />
-            </label>
-          </>
-        )}
-        <label className="block text-sm">
-          메모
-          <textarea className={field} value={memo} onChange={(e) => setMemo(e.target.value)} />
-        </label>
-        {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
-        <div className="flex gap-2">
-          <button type="submit" disabled={!valid || busy || reading || extraBusy} className="rounded border border-slate-300 px-3 py-1.5 text-sm disabled:opacity-50">
-            임시저장
-          </button>
-          <button
-            ref={submitButton}
-            type="button"
-            disabled={!valid || busy || reading || extraBusy || noEvidence}
-            onClick={() => (transfer ? setConfirming(true) : void save(true))}
-            className="rounded bg-slate-900 px-3 py-1.5 text-sm text-white disabled:opacity-50"
-          >
-            저장 후 제출
-          </button>
+          )}
+          {isRefund && refundResult && (
+            <p className="flex flex-wrap items-center gap-2 tabular-nums text-ink-muted">
+              계산된 환불 금액 {formatWon(refundResult.calculatedAmount)}
+              {amountResult.value !== refundResult.calculatedAmount && (
+                <Button size="sm" onClick={() => { setAmountTouched(false); setAmount(refundResult.calculatedAmount > 0 ? String(refundResult.calculatedAmount) : ""); }}>
+                  계산 금액 넣기
+                </Button>
+              )}
+            </p>
+          )}
+          {needsAdjust && refundStudentRow && (
+            <FormField label="금액 조정 사유 (계산 금액과 다른 금액입니다 · 200자까지, 학생 이름·계좌는 적지 마세요)" required>
+              <Textarea required={false} aria-required="true" aria-label="조정 사유" maxLength={MAX_ADJUST_REASON} value={adjust} onChange={(e) => setAdjust(e.target.value)} />
+            </FormField>
+          )}
+          {isRefund && refundError && <p role="status" className="text-warning">{refundError}</p>}
+          {noEvidence && <p role="status" className="text-warning">제출하려면 이체확인증·학적변동확인서 등 증빙을 1건 이상 붙여 주세요(임시저장은 증빙 없이도 됩니다).</p>}
+          {!transfer && (
+            <>
+              <FormField label="적요" required>
+                <Input required={false} aria-required="true" value={summary} onChange={(e) => setSummary(e.target.value)} />
+              </FormField>
+              <FormField label={counterpartyLabel(kind)}>
+                <Input value={counterparty} onChange={(e) => setCounterparty(e.target.value)} />
+              </FormField>
+            </>
+          )}
+          <FormField label="메모">
+            <Textarea value={memo} onChange={(e) => setMemo(e.target.value)} />
+          </FormField>
+        </Card>
+        {error && <Alert tone="danger" role="alert">{error}</Alert>}
+        <div className="space-y-2">
+          <div className="flex gap-2">
+            <Button type="submit" disabled={!valid || busy || reading || extraBusy} aria-describedby={draftReason ? reasonId : undefined}>
+              임시저장
+            </Button>
+            <Button
+              ref={submitButton}
+              variant="primary"
+              disabled={!valid || busy || reading || extraBusy || noEvidence}
+              aria-describedby={submitReason ? reasonId : undefined}
+              onClick={() => (transfer ? setConfirming(true) : void save(true))}
+            >
+              저장 후 제출
+            </Button>
+          </div>
+          {submitReason && <p id={reasonId} className="text-sm text-ink-muted">{submitReason}</p>}
         </div>
       </form>
       {confirming && amountResult.value != null && (
@@ -818,40 +827,40 @@ function SubmitDialog(props: {
   const off = props.rows.filter((r) => r.badge).length;
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-      <div role="dialog" aria-modal="true" aria-labelledby="fee-submit-title" className="w-full max-w-md space-y-3 rounded-lg bg-white p-4 text-sm shadow-lg">
-        <h3 id="fee-submit-title" className="text-base font-semibold text-slate-900">{props.title}</h3>
-        <p>
+      <div role="dialog" aria-modal="true" aria-labelledby="fee-submit-title" className="max-h-[90dvh] w-full max-w-md space-y-3 overflow-y-auto rounded-xl bg-card p-4 text-sm text-ink shadow-lg">
+        <h3 id="fee-submit-title" className="text-base font-semibold text-ink">{props.title}</h3>
+        <p className="tabular-nums">
           {props.date} · {formatWon(props.amount)}
         </p>
         {props.rows.length > 0 ? (
-          <ul aria-label={props.listLabel} className="max-h-60 space-y-0.5 overflow-y-auto rounded border border-slate-200 p-2 text-slate-600">
+          <ul aria-label={props.listLabel} className="max-h-60 space-y-1 overflow-y-auto rounded-lg border border-slate-200/80 p-2 text-ink-muted">
             {props.rows.map((r) => (
               <li key={r.key} className="flex justify-between gap-2">
                 <span>{r.label}</span>
-                <span>
+                <span className="whitespace-nowrap tabular-nums">
                   {formatWon(r.amount)}
                   {r.badge && (
-                    <span className={`ml-1 rounded px-1 text-xs ${r.badge.tone === "over" ? "bg-rose-50 text-rose-700" : "bg-amber-50 text-amber-700"}`}>
+                    <Badge tone={r.badge.tone === "over" ? "danger" : "warning"} className="ml-1">
                       {r.badge.text}
-                    </span>
+                    </Badge>
                   )}
                 </span>
               </li>
             ))}
           </ul>
         ) : (
-          <p className="text-slate-600">{props.emptyText}</p>
+          <p className="text-ink-muted">{props.emptyText}</p>
         )}
-        {off > 0 && <p className="text-amber-700">기준과 다른 금액이 {off}명 있습니다.</p>}
-        {props.note && <p className="text-amber-700">{props.note}</p>}
-        {props.rows.length > 0 && rest > 0 && <p className="text-amber-700">미연결 {formatWon(rest)}</p>}
+        {off > 0 && <p className="text-warning">기준과 다른 금액이 {off}명 있습니다.</p>}
+        {props.note && <p className="text-warning">{props.note}</p>}
+        {props.rows.length > 0 && rest > 0 && <p className="text-warning">미연결 {formatWon(rest)}</p>}
         <div className="flex justify-end gap-2">
-          <button type="button" autoFocus disabled={busy} onClick={onCancel} className="rounded border border-slate-300 px-3 py-1.5 disabled:opacity-50">
+          <Button autoFocus disabled={busy} onClick={onCancel}>
             취소
-          </button>
-          <button type="button" disabled={busy} onClick={props.onConfirm} className="rounded bg-slate-900 px-3 py-1.5 text-white disabled:opacity-50">
+          </Button>
+          <Button variant="primary" disabled={busy} onClick={props.onConfirm}>
             제출
-          </button>
+          </Button>
         </div>
       </div>
     </div>

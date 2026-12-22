@@ -1,4 +1,4 @@
-import { cleanup, render, screen } from "@testing-library/react";
+import { cleanup, render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -357,5 +357,19 @@ describe("TransactionDetailPage", () => {
       expect(screen.getByText("간식")).toBeInTheDocument();
       expect(screen.queryByLabelText("학생 환불")).not.toBeInTheDocument();
     });
+  });
+
+  it("사유가 비었을 때만 안내하고, 상태를 바꾸는 버튼과 이어서 하는 작업을 나눈다", async () => {
+    const user = userEvent.setup();
+    vi.mocked(loadTransactionDetail).mockResolvedValue(detail(["reject", "revise"]));
+    renderPage();
+    const state = await screen.findByRole("region", { name: "상태 변경" });
+    const next = screen.getByRole("region", { name: "이어서 하는 작업" });
+    expect(within(state).getByRole("button", { name: "반려" })).toHaveClass("bg-danger");
+    expect(within(next).getByRole("button", { name: "수정 요청" })).toBeInTheDocument();
+    expect(within(next).getByRole("button", { name: "같은 항목·행사로 하나 더" })).toBeInTheDocument();
+    expect(screen.getByLabelText("사유")).toHaveAccessibleDescription("사유를 입력하면 버튼이 켜집니다");
+    await user.type(screen.getByLabelText("사유"), "오류");
+    expect(screen.queryByText("사유를 입력하면 버튼이 켜집니다")).not.toBeInTheDocument();
   });
 });

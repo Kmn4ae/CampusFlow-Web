@@ -1,5 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import EvidenceView from "./EvidenceView";
+import Button from "./ui/Button";
+import FileDropzone from "./ui/FileDropzone";
+import FormField from "./ui/FormField";
+import Input from "./ui/Input";
 import { ALLOWED_EXTENSIONS, fileError, heicToJpeg, isHeic } from "../lib/api";
 import type { TransactionEvidence } from "../types/ledger";
 
@@ -33,7 +37,6 @@ export function planEvidenceSync(
   };
 }
 
-const field = "rounded border border-slate-300 px-2 py-1 text-sm";
 let seq = 0;
 export const draftKey = () => `d${++seq}`;
 
@@ -98,30 +101,31 @@ export default function ExtraEvidencesField({
   }
 
   return (
-    <fieldset className="space-y-2 rounded border border-slate-200 p-3 text-sm" disabled={disabled}>
-      <legend className="px-1 font-medium">추가 증빙 ({drafts.length}/{MAX_EXTRA})</legend>
+    <fieldset className="min-w-0 space-y-3 border-t border-slate-200/80 pt-3 text-sm" disabled={disabled}>
+      <legend className="pr-2 font-semibold text-ink">추가 증빙 ({drafts.length}/{MAX_EXTRA})</legend>
       {drafts.length > 0 && (
-        <ul className="space-y-2" aria-label="추가 증빙 목록">
+        <ul className="space-y-3" aria-label="추가 증빙 목록">
           {drafts.map((d) => (
             <li key={d.key} className="space-y-1">
               <div className="flex flex-wrap items-center gap-2">
                 {d.kind === "saved" ? (
-                  <span className="font-medium">{d.row.label || "(이름 없음)"}</span>
+                  <span className="font-medium text-ink">{d.row.label || "(이름 없음)"}</span>
                 ) : (
-                  <input
-                    aria-label="증빙 이름"
-                    maxLength={MAX_LABEL}
-                    className={`${field} w-48`}
-                    value={d.label}
-                    onChange={(e) => onChange(drafts.map((x) => (x.key === d.key && x.kind !== "saved" ? { ...x, label: e.target.value } : x)))}
-                  />
+                  <div className="w-48">
+                    <Input
+                      aria-label="증빙 이름"
+                      maxLength={MAX_LABEL}
+                      value={d.label}
+                      onChange={(e) => onChange(drafts.map((x) => (x.key === d.key && x.kind !== "saved" ? { ...x, label: e.target.value } : x)))}
+                    />
+                  </div>
                 )}
-                <span className="text-xs text-slate-500">
+                <span className="min-w-0 break-all text-xs text-ink-muted">
                   {d.kind === "new" ? d.file.name : d.kind === "inherit" ? "원본 거래의 증빙" : "붙어 있음"}
                 </span>
-                <button type="button" className="text-xs text-slate-600 underline" onClick={() => onChange(drafts.filter((x) => x.key !== d.key))}>
+                <Button variant="ghost" size="sm" onClick={() => onChange(drafts.filter((x) => x.key !== d.key))}>
                   떼기
-                </button>
+                </Button>
               </div>
               {d.kind !== "new" && <EvidenceView path={d.row.path} />}
             </li>
@@ -129,33 +133,30 @@ export default function ExtraEvidencesField({
         </ul>
       )}
       {!full && (
-        <div className="space-y-1">
+        <div className="space-y-2">
           <div className="flex flex-wrap items-center gap-1">
             {LABEL_PRESETS.map((p) => (
-              <button key={p} type="button" className="rounded border border-slate-300 px-2 py-0.5 text-xs" onClick={() => setLabel(p)}>
+              <Button key={p} size="sm" onClick={() => setLabel(p)}>
                 {p}
-              </button>
+              </Button>
             ))}
           </div>
-          <label className="block">
-            증빙 이름(50자까지)
-            <input aria-label="새 증빙 이름" maxLength={MAX_LABEL} className={`${field} ml-1 w-56`} value={label} onChange={(e) => setLabel(e.target.value)} />
-          </label>
-          <label className="block">
-            파일(사진·PDF, 10MB 이하)
-            <input
-              key={fileKey}
-              aria-label="추가 증빙 파일"
-              type="file"
-              accept={ALLOWED_EXTENSIONS.join(",")}
-              className={`${field} ml-1`}
-              onChange={(e) => void pick(e.target.files?.[0])}
-            />
-          </label>
+          <FormField label="증빙 이름(50자까지)">
+            <Input aria-label="새 증빙 이름" maxLength={MAX_LABEL} value={label} onChange={(e) => setLabel(e.target.value)} />
+          </FormField>
+          {/* disabled goes to the dropzone itself: a disabled fieldset would still take a dropped file */}
+          <FileDropzone
+            key={fileKey}
+            label="추가 증빙 파일"
+            hint="사진·PDF, 10MB 이하"
+            accept={ALLOWED_EXTENSIONS.join(",")}
+            disabled={disabled}
+            onPick={(f) => void pick(f)}
+          />
         </div>
       )}
-      {full && <p className="text-slate-600">추가 증빙은 10개까지 붙일 수 있습니다.</p>}
-      {note && <p role="alert" className="text-red-600">{note}</p>}
+      {full && <p className="text-ink-muted">추가 증빙은 10개까지 붙일 수 있습니다.</p>}
+      {note && <p role="alert" className="text-danger">{note}</p>}
     </fieldset>
   );
 }

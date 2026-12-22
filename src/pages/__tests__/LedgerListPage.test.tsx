@@ -180,4 +180,82 @@ describe("LedgerListPage", () => {
     expect(screen.getByRole("link", { name: /은행 대조/ })).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "회비 설정" })).toBeInTheDocument();
   });
+
+  it("적요 검색과 기간으로 거르고, 합계는 승인된 record 행의 수입·지출·순액이다", async () => {
+    const user = userEvent.setup();
+    vi.mocked(listTransactions).mockResolvedValue([
+      tx(1, { kind: "income", category_id: 1, amount: 50000, summary: "MT 회비", occurred_on: "2026-05-01" }),
+      tx(2, { amount: 7000, summary: "mt 간식", occurred_on: "2026-05-31" }),
+      tx(3, { amount: 900, summary: "MT 버스", status: "approving", occurred_on: "2026-05-10" }),
+      tx(4, { amount: 300, summary: "MT 취소", action: "void", occurred_on: "2026-05-10" }),
+      tx(5, { kind: "carryover", category_id: null, amount: 1000, summary: "이월", occurred_on: "2026-03-01" }),
+      tx(6, { amount: 20, summary: "전년 정정", prior_year_correction: true, occurred_on: "2025-12-01" }),
+    ]);
+    renderPage();
+    const table = await screen.findByRole("table", { name: "거래 목록" });
+    const bar = screen.getByRole("group", { name: "검색 결과 합계" });
+    // unfiltered: the same income and expense as the cards, the carryover in neither
+    expect(bar).toHaveTextContent("검색 결과 6건 · 승인 3건 합계수입50,000원지출7,020원순액42,980원");
+    const cards = screen.getByLabelText("잔액 요약");
+    expect(cards).toHaveTextContent("수입50,000원");
+    expect(cards).toHaveTextContent("지출7,020원");
+    // the whole year as a range keeps the 전년도 정정 row
+    await user.type(screen.getByLabelText("시작일"), "2026-03-01");
+    await user.type(screen.getByLabelText("종료일"), "2027-02-28");
+    expect(bar).toHaveTextContent("수입50,000원지출7,020원");
+    // both ends are inside the range
+    await user.clear(screen.getByLabelText("시작일"));
+    await user.type(screen.getByLabelText("시작일"), "2026-05-01");
+    await user.clear(screen.getByLabelText("종료일"));
+    await user.type(screen.getByLabelText("종료일"), "2026-05-31");
+    expect(within(table).getAllByRole("row")).toHaveLength(5);
+    await user.type(screen.getByLabelText("적요 검색"), "  Mt 간 ");
+    expect(within(table).getAllByRole("row")).toHaveLength(2);
+    expect(bar).toHaveTextContent("검색 결과 1건 · 승인 1건 합계수입0원지출7,000원순액-7,000원");
+  });
+
+  it("시작일이 종료일보다 뒤면 안내하고 날짜 조건을 빼며 합계를 숨긴다", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    const table = await screen.findByRole("table", { name: "거래 목록" });
+    await user.type(screen.getByLabelText("시작일"), "2026-06-01");
+    await user.type(screen.getByLabelText("종료일"), "2026-05-01");
+    expect(screen.getByRole("alert")).toHaveTextContent("날짜 조건은 적용하지 않았습니다");
+    expect(within(table).getAllByRole("row")).toHaveLength(4);
+    expect(screen.queryByRole("group", { name: "검색 결과 합계" })).not.toBeInTheDocument();
+  });
+
+  it("연도가 바뀌면 시작일·종료일을 비운다", async () => {
+    const user = userEvent.setup();
+    const view = (ctx: ReturnType<typeof makeCtx>) => (
+      <MemoryRouter>
+        <LedgerListPage ctx={ctx} />
+      </MemoryRouter>
+    );
+    const ctx = makeCtx();
+    const { rerender } = render(view(ctx));
+    await user.type(await screen.findByLabelText("시작일"), "2026-06-01");
+    await user.type(screen.getByLabelText("종료일"), "2026-07-01");
+    rerender(view(makeCtx({ year: { ...ctx.year!, id: 3 } })));
+    expect(await screen.findByLabelText("시작일")).toHaveValue("");
+    expect(screen.getByLabelText("종료일")).toHaveValue("");
+  });
+
+  it("수정됨·취소 승인됨 행만 취소선을 긋고, 취소·반려는 흐리게만 한다", async () => {
+    vi.mocked(listTransactions).mockResolvedValue([
+      tx(1, { status: "replaced" }),
+      tx(2, { status: "voided" }),
+      tx(3, { status: "rejected" }),
+    ]);
+    renderPage();
+    const table = await screen.findByRole("table", { name: "거래 목록" });
+    for (const name of ["건1", "건2"]) {
+      expect(within(table).getByText(name)).toHaveClass("line-through");
+      expect(within(table).getByText(name).closest("tr")).toHaveClass("text-ink-muted");
+    }
+    expect(within(table).getByText("수정됨")).toBeInTheDocument();
+    expect(within(table).getByText("취소 승인됨")).toBeInTheDocument();
+    expect(within(table).getByText("건3")).not.toHaveClass("line-through");
+    expect(within(table).getByText("건3").closest("tr")).toHaveClass("text-ink-muted");
+  });
 });
