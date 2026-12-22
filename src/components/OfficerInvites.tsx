@@ -1,8 +1,6 @@
-import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { useFrozenYear } from "../hooks/useFrozenYear";
+import { useEffect, useState, type ReactNode } from "react";
 import { kstText } from "../lib/bank";
 import { seatHolders } from "../lib/closing";
-import { clearDbCache } from "../lib/db/cache";
 import { prepareNextFiscalYear } from "../lib/db/closing";
 import { cancelOfficerInvite, createOfficerInvite, listOfficerInvites, type InviteList } from "../lib/db/officers";
 import { listYearOfficers } from "../lib/db/org";
@@ -24,20 +22,21 @@ const BADGES: Record<InviteState, [string, string]> = {
 const message = (e: unknown, fallback: string) => (e instanceof Error ? e.message : fallback);
 
 /** Officer invites of the selected year, and of the year after it (handed over from here). Who may make, cancel and accept is
- * decided by the database; this only offers the buttons. Mounted with key={year.id}. */
-export default function OfficerInvites({ ctx, officers }: { ctx: OrgContextValue; officers: Officer[] }) {
+ * decided by the database; this only offers the buttons. Mounted anew for every year. */
+export default function OfficerInvites({
+  ctx, officers, removed, frozen, tick, reload,
+}: {
+  ctx: OrgContextValue;
+  officers: Officer[];
+  removed: ReadonlySet<string> | null; // who was removed from the year; null = could not be read
+  frozen: boolean;
+  tick: number; // the panel's refresh: officers, removals and invites are read again together
+  reload(): void;
+}) {
   const year = ctx.year!;
   const orgId = ctx.organization!.id;
-  const [tick, setTick] = useState(0);
   const [list, setList] = useState<{ data: InviteList } | { error: string } | null>(null);
   const [prior, setPrior] = useState<{ officers: Officer[] } | { error: string } | null>(null);
-  const frozen = useFrozenYear(ctx, tick);
-
-  // write() forgets the cache only on success; after a refusal the state may have changed under us too
-  const reload = useCallback(() => {
-    clearDbCache();
-    setTick((n) => n + 1);
-  }, []);
 
   // The year before decides who manages a pending year, or an open one with both seats empty
   const needPrior = year.status === "pending" || (year.status === "open" && !seatHolders(officers).approve);
@@ -75,9 +74,13 @@ export default function OfficerInvites({ ctx, officers }: { ctx: OrgContextValue
   const showNext = (year.status === "open" || year.status === "closed") && ctx.myRoles.length > 0 && isLatest;
   const nextId = nextInviteYearId(invites, ctx.years, year);
   const nextInvites = invites.filter((i) => i.fiscal_year_id === nextId);
-  // undefined = not known yet: never call a link void or a manager a stranger before the year before is read
+  // undefined = not known yet: never call a link void or a manager a stranger before the year before is read, and who was
+  // removed from this one (that only matters when the year before stands in)
   const priorOfficers = priorId == null ? [] : prior && "officers" in prior ? prior.officers : undefined;
-  const manager = priorOfficers && inviteManager(year.status, officers, priorOfficers);
+  const manager =
+    priorOfficers && (priorId == null || removed) ? inviteManager(year.status, officers, priorOfficers, removed ?? new Set()) : undefined;
+  const priorError =
+    priorId == null ? null : prior && "error" in prior ? prior.error : removed ? null : "해임 기록을 읽지 못해 초대 권한을 확인할 수 없습니다.";
   const held = new Set(officers.filter((o) => o.membership.status === "active").map((o) => o.role.id));
   const listError = list && "error" in list ? list.error : null;
   const shared = { userId: ctx.userId, roles: ctx.roles, names: data?.names, reload };
@@ -90,7 +93,7 @@ export default function OfficerInvites({ ctx, officers }: { ctx: OrgContextValue
           title={`${year.year}년도 임원 초대`}
           invites={invites.filter((i) => i.fiscal_year_id === year.id)}
           manager={manager}
-          error={listError ?? (priorId != null && prior && "error" in prior ? prior.error : null)}
+          error={listError ?? priorError}
           blocked={frozen ? "마감 요청 중에는 이 연도의 임원을 초대할 수 없습니다." : null}
           options={invitableRoles(ctx.roles, held, invites.filter((i) => i.fiscal_year_id === year.id))}
           create={(roleId, email) => createOfficerInvite(year.id, roleId, email)}
@@ -101,6 +104,9 @@ export default function OfficerInvites({ ctx, officers }: { ctx: OrgContextValue
           {...shared}
           title={`다음 연도(${year.year + 1}년도) 임원 초대`}
           invites={nextInvites}
+          // shortcut: whoever was removed from the next year still counts here (its removals cannot be read from this year). The
+          // database refuses them and lets this year's 부학회장 invite, who gets no form and whose good links read 무효.
+          // Upgrade: an RPC that names a year's manager.
           manager={seatHolders(officers).approve?.membership.user_id ?? null}
           error={listError}
           blocked={null}

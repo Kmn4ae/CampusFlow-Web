@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { Link, MemoryRouter, Route, Routes } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ledgerErrorMessage, listCategories, listEvents, loadWarningCounts, reorderCategories, requestChange } from "../../lib/db/ledger";
-import { listOfficerInvites } from "../../lib/db/officers";
+import { listMembershipRemovals, listOfficerInvites } from "../../lib/db/officers";
 import { listYearOfficers } from "../../lib/db/org";
 import { listClosings } from "../../lib/db/closing";
 import { notify } from "../../components/Toast";
@@ -45,6 +45,7 @@ beforeEach(() => {
   vi.mocked(loadWarningCounts).mockResolvedValue(new Map());
   vi.mocked(listClosings).mockResolvedValue({ closings: [], names: new Map() });
   vi.mocked(listOfficerInvites).mockResolvedValue({ invites: [], names: new Map() });
+  vi.mocked(listMembershipRemovals).mockResolvedValue({ removals: [], names: new Map() });
 });
 
 // Drag one list row onto another (jsdom has no DataTransfer; the page does not need one)
