@@ -1,6 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-
-const btn = "rounded border border-slate-300 px-3 py-1.5 text-sm text-slate-900 hover:bg-slate-50 disabled:opacity-50";
+import Button from "./ui/Button";
 
 interface State {
   scope: string;
@@ -45,11 +44,11 @@ export default function PdfDownloadButton({
 
   return (
     <span className="inline-flex flex-wrap items-center gap-2">
-      <button type="button" className={btn} disabled={disabled || state.busy} onClick={() => void click()}>
+      <Button disabled={disabled} loading={state.busy} onClick={() => void click()}>
         {state.busy ? "PDF 만드는 중…" : label}
-      </button>
+      </Button>
       {state.error && (
-        <span role="alert" className="text-red-700">
+        <span role="alert" className="text-sm text-danger">
           {state.error}
         </span>
       )}

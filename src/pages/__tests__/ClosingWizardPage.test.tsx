@@ -87,6 +87,7 @@ describe("1단계 사전 점검", () => {
     vi.mocked(getReadiness).mockResolvedValue(ready({ chk01_open_transactions: 2, blocked: true }));
     renderPage(ctxAs("u1"));
     expect(await screen.findByText(/필수 항목이 남아 있어/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "장부에서 처리" })).toHaveAttribute("href", "/ledger");
     expect(screen.getByRole("button", { name: "마감 요청" })).toBeDisabled();
   });
 
@@ -618,6 +619,14 @@ describe("인수인계 확인: 넘겨받는 연도", () => {
     const section = await screen.findByRole("region", { name: "직전 연도 인수 확인" });
     expect(await within(section).findByText("2027년도 임원 1/3명 확인 완료")).toBeInTheDocument();
     expect(form()).toBeNull();
+  });
+
+  it("올해 마감이 요청 중이면 직전 연도의 금액은 그 아래에 둔다", async () => {
+    byYear([closing({ fiscal_year_id: 9 })]);
+    renderPage(nextCtx("open"));
+    const mine = await screen.findByRole("region", { name: "마감 요청 현황" });
+    const last = await screen.findByRole("region", { name: "직전 연도 인수 확인" });
+    expect(mine.compareDocumentPosition(last) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   });
 
   it("마감 기록 없이 닫힌 연도와 마감되지 않은 직전 연도에는 구역이 없다", async () => {

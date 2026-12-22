@@ -176,7 +176,7 @@ describe("이 연도 초대", () => {
     expect(r.getByText("초대는 학회장(공석이면 부학회장)만 만들 수 있습니다.")).toBeInTheDocument();
     expect(r.queryByLabelText("이메일")).toBeNull();
     expect(r.getByText("대기 중")).toBeInTheDocument();
-    expect(r.queryByRole("button", { name: "취소" })).toBeNull();
+    expect(r.queryByRole("button", { name: "초대 취소" })).toBeNull();
   });
 
   it("발급자는 권한을 잃어도 자기 초대를 취소할 수 있고, 그 초대는 무효로 보인다", async () => {
@@ -185,7 +185,7 @@ describe("이 연도 초대", () => {
     const r = await ready();
     expect(r.getByText("무효")).toBeInTheDocument();
     expect(r.getByText(/권한이 바뀌어 쓸 수 없습니다/)).toBeInTheDocument();
-    expect(r.getByRole("button", { name: "취소" })).toBeInTheDocument();
+    expect(r.getByRole("button", { name: "초대 취소" })).toBeInTheDocument();
   });
 
   it("상태별 배지·이름·시각, 취소 버튼은 대기·무효에만", async () => {
@@ -207,7 +207,7 @@ describe("이 연도 초대", () => {
     expect(items[2]).toHaveTextContent("2020-01-01 09:00 만료");
     expect(items[3]).toHaveTextContent("박수락 · 2026-12-22 10:00 수락");
     expect(items[4]).toHaveTextContent("김총무 · 2026-12-22 11:00 취소");
-    expect(items.map((li) => within(li).queryByRole("button", { name: "취소" }) != null)).toEqual([true, true, false, false, false]);
+    expect(items.map((li) => within(li).queryByRole("button", { name: "초대 취소" }) != null)).toEqual([true, true, false, false, false]);
   });
 
   it("취소: 확인 뒤 부르고, 그 초대의 링크를 지우고, 목록을 다시 읽는다", async () => {
@@ -218,7 +218,7 @@ describe("이 연도 초대", () => {
     const r = region(THIS);
     await r.findByText(url);
     await waitFor(() => expect(r.getAllByRole("listitem")).toHaveLength(2));
-    const cancel = (n: number) => within(r.getAllByRole("listitem")[n]).getByRole("button", { name: "취소" });
+    const cancel = (n: number) => within(r.getAllByRole("listitem")[n]).getByRole("button", { name: "초대 취소" });
     vi.mocked(window.confirm).mockReturnValueOnce(false);
     await userEvent.click(cancel(0));
     expect(cancelOfficerInvite).not.toHaveBeenCalled();
@@ -237,7 +237,7 @@ describe("이 연도 초대", () => {
     setInvites(invite(1));
     vi.mocked(cancelOfficerInvite).mockRejectedValue(new Error("이미 수락된 초대입니다"));
     mount();
-    await userEvent.click((await ready()).getByRole("button", { name: "취소" }));
+    await userEvent.click((await ready()).getByRole("button", { name: "초대 취소" }));
     expect(await region(THIS).findByRole("alert")).toHaveTextContent("이미 수락된 초대입니다");
     await waitFor(() => expect(listOfficerInvites).toHaveBeenCalledTimes(2));
   });
@@ -249,7 +249,7 @@ describe("이 연도 초대", () => {
     const r = region(THIS);
     expect(await r.findByText("마감 요청 중에는 이 연도의 임원을 초대할 수 없습니다.")).toBeInTheDocument();
     expect(r.queryByLabelText("이메일")).toBeNull();
-    expect(r.getByRole("button", { name: "취소" })).toBeInTheDocument();
+    expect(r.getByRole("button", { name: "초대 취소" })).toBeInTheDocument();
     expect(region(NEXT).getByLabelText("이메일")).toBeInTheDocument();
   });
 

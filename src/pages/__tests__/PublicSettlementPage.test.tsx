@@ -114,6 +114,7 @@ describe("PublicSettlementPage", () => {
     open();
     await screen.findByRole("heading", { level: 1 });
     expect(screen.getAllByRole("table").at(-1)!.parentElement).toHaveClass("overflow-x-auto");
+    for (const t of screen.getAllByRole("table")) expect(t.parentElement).toHaveClass("print:overflow-visible"); // nothing is clipped on paper
   });
 
   it("열려 있는 동안만 noindex·no-referrer meta를 넣고 닫으면 뺀다", async () => {

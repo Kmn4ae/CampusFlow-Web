@@ -52,6 +52,7 @@ const execOf = (lines: ExecutionLine[]): BudgetExecution => ({
 const names = new Map([["u1", "김총무"], ["u2", "이학회장"]]);
 let lines: Record<number, BudgetLine[]>;
 const setBudgets = (...budgets: Budget[]) => vi.mocked(listBudgets).mockResolvedValue({ budgets, names });
+const openTab = async (name: string) => userEvent.click(screen.getByRole("tab", { name }));
 const ctxAs = (userId: string, over: Partial<OrgContextValue> = {}) =>
   makeCtx({ userId, myRoles: userId === "u2" ? [president] : [treasurer], ...over });
 const renderPage = (ctx: OrgContextValue) =>
@@ -112,11 +113,13 @@ describe("편성", () => {
   it("권한 없는 임원(역할 없음)에게는 편집 화면이 없다", async () => {
     renderPage(ctxAs("u3", { myRoles: [] }));
     await screen.findByText(/승인된 예산이 없습니다/);
+    expect(screen.queryByRole("tab", { name: "예산 편성" })).toBeNull();
     expect(screen.queryByRole("region", { name: "예산 편성" })).toBeNull();
   });
 
   it("열려 있지 않은 연도는 편집하지 않고 이유를 말한다", async () => {
     renderPage(ctxAs("u1", { readOnlyReason: "closed", year: year(2, 2026, { status: "closed" }) }));
+    await openTab("예산 편성");
     expect(await screen.findByText(/열려 있는 회계연도에서만/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "초안 만들기" })).toBeNull();
   });
@@ -124,12 +127,14 @@ describe("편성", () => {
   it("마감 요청 중에는 동결 안내만 보인다", async () => {
     vi.mocked(listClosings).mockResolvedValue({ closings: [{ id: 5, status: "requested" } as FiscalYearClosing], names });
     renderPage(ctxAs("u1"));
+    await openTab("예산 편성");
     expect(await screen.findByText(/연도 마감 요청 중이라/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "초안 만들기" })).toBeNull();
   });
 
   it("빈 초안도 저장한다(제목만): 줄은 빈 배열", async () => {
     renderPage(ctxAs("u1"));
+    await openTab("예산 편성");
     await screen.findByText(/본예산 편성/);
     expect(screen.getByRole("button", { name: "초안 만들기" })).toBeDisabled();
     await userEvent.type(screen.getByLabelText("제목"), "  본예산 ");
@@ -140,6 +145,7 @@ describe("편성", () => {
 
   it("줄을 추가해 저장: 금액은 숫자, 행사·근거가 비면 키를 뺀다, 숨긴 항목은 고를 수 없다", async () => {
     renderPage(ctxAs("u1"));
+    await openTab("예산 편성");
     await screen.findByText(/본예산 편성/);
     await userEvent.type(screen.getByLabelText("제목"), "본예산");
     await userEvent.click(screen.getByRole("button", { name: "+ 줄 추가" }));
@@ -154,6 +160,7 @@ describe("편성", () => {
 
   it("같은 항목·행사를 두 번 넣으면 저장할 수 없다", async () => {
     renderPage(ctxAs("u1"));
+    await openTab("예산 편성");
     await screen.findByText(/본예산 편성/);
     await userEvent.type(screen.getByLabelText("제목"), "본예산");
     for (let i = 1; i <= 2; i++) {
@@ -170,6 +177,7 @@ describe("편성", () => {
   it("저장 실패는 DB 문구를 보이고 입력을 지키며, 소수 금액은 막는다", async () => {
     vi.mocked(upsertBudgetDraft).mockRejectedValue(new Error("예산 항목 1번: 숨긴 항목은 예산에 넣을 수 없습니다"));
     renderPage(ctxAs("u1"));
+    await openTab("예산 편성");
     await screen.findByText(/본예산 편성/);
     await userEvent.type(screen.getByLabelText("제목"), "본예산");
     await userEvent.click(screen.getByRole("button", { name: "+ 줄 추가" }));
@@ -187,6 +195,7 @@ describe("편성", () => {
     setBudgets(budget(5, 1, "draft"));
     lines[5] = [bline(1, 5, 1, null, 1000)];
     renderPage(ctxAs("u1"));
+    await openTab("예산 편성");
     expect(await screen.findByLabelText("금액 1")).toHaveValue("1000");
     expect(screen.getByRole("button", { name: "초안 저장" })).toBeDisabled(); // nothing changed
     await userEvent.clear(screen.getByLabelText("금액 1"));
@@ -205,6 +214,7 @@ describe("승인", () => {
   it("학회장 자리만 승인 버튼이 있고, 읽은 updated_at을 그대로 넘긴다", async () => {
     withDraft();
     renderPage(ctxAs("u2"));
+    await openTab("예산 편성");
     const button = await screen.findByRole("button", { name: "승인" });
     await userEvent.click(button);
     expect(window.confirm).toHaveBeenCalled();
@@ -215,6 +225,7 @@ describe("승인", () => {
   it("총무에게는 승인 버튼이 없고 안내한다", async () => {
     withDraft();
     renderPage(ctxAs("u1"));
+    await openTab("예산 편성");
     await screen.findByLabelText("금액 1");
     expect(screen.queryByRole("button", { name: "승인" })).toBeNull();
     expect(screen.getByText(/승인은 학회장/)).toBeInTheDocument();
@@ -223,6 +234,7 @@ describe("승인", () => {
   it("저장하지 않은 변경이 있으면 승인할 수 없다", async () => {
     withDraft();
     renderPage(ctxAs("u2"));
+    await openTab("예산 편성");
     await userEvent.type(await screen.findByLabelText("근거 1"), "x");
     expect(screen.getByRole("button", { name: "승인" })).toBeDisabled();
     expect(screen.getByText(/먼저 저장하세요/)).toBeInTheDocument();
@@ -231,6 +243,7 @@ describe("승인", () => {
   it("줄이 없는 초안은 승인할 수 없다", async () => {
     setBudgets(budget(5, 1, "draft"));
     renderPage(ctxAs("u2"));
+    await openTab("예산 편성");
     await screen.findByLabelText("제목");
     expect(screen.getByRole("button", { name: "승인" })).toBeDisabled();
     expect(screen.getByText(/항목이 1개 이상/)).toBeInTheDocument();
@@ -240,6 +253,7 @@ describe("승인", () => {
     withDraft();
     vi.mocked(window.confirm).mockReturnValueOnce(false);
     renderPage(ctxAs("u2"));
+    await openTab("예산 편성");
     await userEvent.click(await screen.findByRole("button", { name: "승인" }));
     expect(approveBudget).not.toHaveBeenCalled();
     vi.mocked(approveBudget).mockRejectedValue(new Error("초안이 그 사이 바뀌었습니다. 다시 불러온 뒤 승인하세요"));
@@ -251,6 +265,7 @@ describe("승인", () => {
     withDraft();
     vi.mocked(approveBudget).mockRejectedValueOnce(new Error("초안이 그 사이 바뀌었습니다"));
     renderPage(ctxAs("u2"));
+    await openTab("예산 편성");
     await userEvent.click(await screen.findByRole("button", { name: "승인" }));
     await screen.findByText(/그 사이 바뀌었습니다/);
     setBudgets(budget(5, 1, "draft", { updated_at: "2026-03-09T00:00:00.999999+00:00" }));
@@ -270,6 +285,7 @@ describe("추경 초안 복사", () => {
   it("승인본이 있고 초안이 없을 때만 버튼이 있고, 눌러도 저장하지 않고 편집 화면만 채운다", async () => {
     approvedWith([xline(1, 1, "식비", 1000, 0), xline(2, 2, "인쇄", 500, 0, 0, [10, "MT"])]);
     renderPage(ctxAs("u1"));
+    await openTab("예산 편성");
     await userEvent.click(await screen.findByRole("button", { name: "현재 승인본을 복사해 추경 초안 만들기" }));
     expect(upsertBudgetDraft).not.toHaveBeenCalled();
     expect(screen.getByLabelText("제목")).toHaveValue("본예산 추경");
@@ -286,12 +302,16 @@ describe("추경 초안 복사", () => {
   it("그 사이 숨긴 항목·행사의 줄은 표시하고 고치거나 지울 때까지 저장을 막는다", async () => {
     approvedWith([xline(1, 3, "옛항목", 700, 0), xline(2, 1, "식비", 500, 0, 0, [11, "옛행사"])]);
     renderPage(ctxAs("u1"));
+    await openTab("예산 편성");
     await userEvent.click(await screen.findByRole("button", { name: "현재 승인본을 복사해 추경 초안 만들기" }));
     expect(screen.getByText(/1번 줄\(옛항목\): 숨긴 항목입니다/)).toBeInTheDocument();
     expect(screen.getByText(/2번 줄\(식비\): 숨긴 행사입니다/)).toBeInTheDocument();
     expect(screen.getByLabelText("금액 1")).toHaveValue("700"); // the amount stays visible
+    expect(screen.getByText(/예산 합계/)).toHaveTextContent("예산 합계 1,200원");
+    await userEvent.type(screen.getByLabelText("금액 1"), "x"); // not a number: left out of the sum
+    expect(screen.getByText(/예산 합계/)).toHaveTextContent("예산 합계 500원");
     expect(screen.getByRole("button", { name: "초안 만들기" })).toBeDisabled();
-    const delButtons = screen.getAllByRole("button", { name: "줄 삭제" });
+    const delButtons = screen.getAllByRole("button", { name: /줄 삭제/ });
     await userEvent.click(delButtons[0]);
     await userEvent.selectOptions(screen.getByLabelText("행사 1"), "10");
     expect(screen.getByRole("button", { name: "초안 만들기" })).toBeEnabled();
@@ -300,6 +320,7 @@ describe("추경 초안 복사", () => {
   it("복사 취소로 되돌릴 수 있다", async () => {
     approvedWith([xline(1, 1, "식비", 1000, 0)]);
     renderPage(ctxAs("u1"));
+    await openTab("예산 편성");
     await userEvent.click(await screen.findByRole("button", { name: "현재 승인본을 복사해 추경 초안 만들기" }));
     await userEvent.click(screen.getByRole("button", { name: "복사 취소" }));
     expect(screen.getByRole("button", { name: "현재 승인본을 복사해 추경 초안 만들기" })).toBeInTheDocument();
@@ -309,6 +330,7 @@ describe("추경 초안 복사", () => {
     setBudgets(budget(5, 2, "draft"), budget(1, 1, "approved"));
     vi.mocked(getBudgetExecution).mockResolvedValue(execOf([xline(1, 1, "식비", 1000, 0)]));
     renderPage(ctxAs("u1"));
+    await openTab("예산 편성");
     await screen.findByRole("button", { name: "초안 저장" });
     expect(screen.queryByRole("button", { name: "현재 승인본을 복사해 추경 초안 만들기" })).toBeNull();
   });
@@ -320,6 +342,7 @@ describe("버전 이력·비교", () => {
     lines[1] = [bline(1, 1, 1, null, 1000), bline(2, 1, 2, null, 300)];
     lines[2] = [bline(3, 2, 1, null, 1500), bline(4, 2, 1, 10, 200)];
     renderPage(ctxAs("u1"));
+    await openTab("버전 이력");
     const table = await screen.findByRole("table", { name: "버전 비교" });
     const rows = within(table).getAllByRole("row").map((r) => r.textContent);
     expect(rows.some((t) => /식비/.test(t ?? "") && /1,000원/.test(t ?? "") && /1,500원/.test(t ?? "") && /\+500원/.test(t ?? "") && /변경/.test(t ?? ""))).toBe(true);
@@ -332,8 +355,34 @@ describe("버전 이력·비교", () => {
   it("버전이 하나뿐이면 비교 선택이 없다", async () => {
     setBudgets(budget(1, 1, "approved"));
     renderPage(ctxAs("u1"));
-    await screen.findByText("버전 이력");
+    await openTab("버전 이력");
+    await screen.findByRole("region", { name: "버전 이력" });
     expect(screen.queryByLabelText("기준 버전")).toBeNull();
+  });
+});
+
+describe("탭", () => {
+  it("처음은 집행률 현황이고, 작성 중인 편성은 다른 탭에 다녀와도 그대로다", async () => {
+    renderPage(ctxAs("u1"));
+    await screen.findByText(/승인된 예산이 없습니다/);
+    expect(screen.getByRole("tab", { name: "집행률 현황" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.queryByRole("region", { name: "예산 편성" })).toBeNull();
+    await openTab("예산 편성");
+    await userEvent.type(screen.getByLabelText("제목"), "쓰던 예산");
+    await openTab("버전 이력");
+    expect(screen.queryByRole("region", { name: "예산 편성" })).toBeNull();
+    await openTab("예산 편성");
+    expect(screen.getByLabelText("제목")).toHaveValue("쓰던 예산");
+  });
+
+  it("저장 뒤 다시 읽어도 열려 있던 탭에 남는다", async () => {
+    renderPage(ctxAs("u1"));
+    await openTab("예산 편성");
+    await userEvent.type(await screen.findByLabelText("제목"), "본예산");
+    await userEvent.click(screen.getByRole("button", { name: "초안 만들기" }));
+    await waitFor(() => expect(listBudgets).toHaveBeenCalledTimes(2));
+    expect(await screen.findByRole("region", { name: "예산 편성" })).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "예산 편성" })).toHaveAttribute("aria-selected", "true");
   });
 });
 

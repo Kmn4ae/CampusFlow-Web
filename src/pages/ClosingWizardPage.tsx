@@ -3,6 +3,16 @@ import { Link } from "react-router";
 import { CheckCircle2, Lock, TriangleAlert } from "lucide-react";
 import PdfDownloadButton from "../components/PdfDownloadButton";
 import { notify } from "../components/Toast";
+import Alert from "../components/ui/Alert";
+import Badge from "../components/ui/Badge";
+import Button from "../components/ui/Button";
+import Card from "../components/ui/Card";
+import EmptyState from "../components/ui/EmptyState";
+import FormField from "../components/ui/FormField";
+import Input from "../components/ui/Input";
+import PageHeader from "../components/ui/PageHeader";
+import { Table, Td, Th } from "../components/ui/Table";
+import Textarea from "../components/ui/Textarea";
 import { kstText } from "../lib/bank";
 import {
   CLOSING_LABELS,
@@ -41,9 +51,8 @@ import { formatWon } from "../lib/ledgerFormat";
 import type { ClosingReadiness, FiscalYearClosing } from "../types/closing";
 import type { FiscalYear, Officer, OrgContextValue } from "../types/org";
 
-const primary = "rounded bg-slate-900 px-3 py-1.5 text-sm text-white disabled:opacity-50";
-const secondary = "rounded border border-slate-300 px-3 py-1.5 text-sm text-slate-900 hover:bg-slate-50 disabled:opacity-50";
-const card = "space-y-3 rounded-lg border border-slate-200 bg-white p-4";
+const h3 = "text-base font-semibold text-ink";
+const CLOSING_TONES = { requested: "warning", closed: "success", cancelled: "neutral" } as const;
 
 interface Loaded {
   yearId: number;
@@ -124,7 +133,7 @@ export default function ClosingWizardPage({ ctx }: { ctx: OrgContextValue }) {
     [refresh],
   );
 
-  if (!ctx.organization || !year) return <p className="text-slate-500">선택된 학과나 연도가 없습니다.</p>;
+  if (!ctx.organization || !year) return <p className="text-sm text-ink-muted">선택된 학과나 연도가 없습니다.</p>;
   const data = loaded && loaded.yearId === year.id ? loaded : null;
   const closing = data ? activeClosing(data.list.closings) : null;
   const actors = data ? closingActors(ctx.userId, data.officers, closing) : null;
@@ -134,24 +143,29 @@ export default function ClosingWizardPage({ ctx }: { ctx: OrgContextValue }) {
   );
 
   return (
-    <div className="space-y-4">
-      <Link to="/ledger" className="inline-block text-sm text-slate-600 underline">← 장부</Link>
-      <h2 className="text-xl font-semibold text-slate-900">연도 마감 · {year.year}년도</h2>
-      {loadError && <p role="alert" className="text-sm text-red-700">{loadError}</p>}
-      {actionError && <p role="alert" className="text-sm text-red-700">{actionError}</p>}
-      {!data && !loadError && <p className="text-slate-500">불러오는 중…</p>}
+    <div className="space-y-6 break-words break-keep">
+      <PageHeader
+        title={`연도 마감 · ${year.year}년도`}
+        back={{ to: "/ledger", label: "장부" }}
+        subtitle="1단계 사전 점검 → 2단계 마감 요청(총무)·확정(학회장) → 3단계 다음 연도 열기"
+      />
+      {loadError && <Alert tone="danger" role="alert">{loadError}</Alert>}
+      {actionError && <Alert tone="danger" role="alert">{actionError}</Alert>}
+      {!data && !loadError && <p className="text-sm text-ink-muted">불러오는 중…</p>}
       {data && actors && (
         <>
           {year.status === "pending" && (
-            <p className={card}>이 연도는 아직 열리지 않았습니다(인계 대기). 앞 연도의 마감과 개시가 끝나면 사용할 수 있습니다.</p>
+            <Alert>이 연도는 아직 열리지 않았습니다(인계 대기). 앞 연도의 마감과 개시가 끝나면 사용할 수 있습니다.</Alert>
           )}
-          {year.status !== "closed" && takeover}
+          {/* While this year's close is waiting for a decision, last year's amounts come after it: both have a balance to carry over */}
+          {year.status !== "closed" && !closing && takeover}
           {year.status === "open" && !closing && (
             <OpenPanel ctx={ctx} data={data} canRequest={actors.canRequest} asOfficer={asOfficer} busy={busy} run={run} refresh={() => setTick((t) => t + 1)} />
           )}
           {year.status === "open" && closing?.status === "requested" && (
             <RequestedPanel closing={closing} names={data.list.names} actors={actors} busy={busy} run={run} />
           )}
+          {year.status !== "closed" && closing && takeover}
           {year.status === "closed" && (
             <ClosedPanel ctx={ctx} year={year} closing={closing} data={data} busy={busy} run={run} tick={tick} />
           )}
@@ -178,14 +192,14 @@ function HandoverPdf({ closing, label = "마감 확인서 PDF" }: { closing: Fis
 
 function Facts({ closing, names }: { closing: FiscalYearClosing; names: Map<string, string> }) {
   return (
-    <dl className="grid grid-cols-1 gap-x-6 gap-y-1 text-sm sm:grid-cols-2">
-      <div><dt className="inline text-slate-500">이월할 잔액 </dt><dd className="inline font-medium">{formatWon(closing.closing_balance_krw)}</dd></div>
-      <div><dt className="inline text-slate-500">요청 </dt><dd className="inline">{name(names, closing.requested_by)} · {kstText(closing.requested_at)}</dd></div>
-      <div><dt className="inline text-slate-500">증빙 없는 지출 </dt><dd className="inline">{closing.missing_evidence_count}건</dd></div>
-      <div><dt className="inline text-slate-500">중복 의심 </dt><dd className="inline">{closing.duplicate_suspect_count}건</dd></div>
-      <div><dt className="inline text-slate-500">연결되지 않은 은행 행 </dt><dd className="inline">{closing.unlinked_bank_row_count}건</dd></div>
+    <dl className="grid grid-cols-1 gap-x-6 gap-y-1 text-sm tabular-nums sm:grid-cols-2">
+      <div><dt className="inline text-ink-muted">이월할 잔액 </dt><dd className="inline font-medium">{formatWon(closing.closing_balance_krw)}</dd></div>
+      <div><dt className="inline text-ink-muted">요청 </dt><dd className="inline">{name(names, closing.requested_by)} · {kstText(closing.requested_at)}</dd></div>
+      <div><dt className="inline text-ink-muted">증빙 없는 지출 </dt><dd className="inline">{closing.missing_evidence_count}건</dd></div>
+      <div><dt className="inline text-ink-muted">중복 의심 </dt><dd className="inline">{closing.duplicate_suspect_count}건</dd></div>
+      <div><dt className="inline text-ink-muted">연결되지 않은 은행 행 </dt><dd className="inline">{closing.unlinked_bank_row_count}건</dd></div>
       <div>
-        <dt className="inline text-slate-500">은행 잔액 </dt>
+        <dt className="inline text-ink-muted">은행 잔액 </dt>
         <dd className="inline">
           {closing.bank_ending_balance_krw == null || closing.balance_diff_krw == null
             ? "은행 원장 없음"
@@ -193,10 +207,10 @@ function Facts({ closing, names }: { closing: FiscalYearClosing; names: Map<stri
         </dd>
       </div>
       {closing.reported_bank_balance_krw != null && (
-        <div><dt className="inline text-slate-500">입력한 통장 잔액 </dt><dd className="inline">{formatWon(closing.reported_bank_balance_krw)}</dd></div>
+        <div><dt className="inline text-ink-muted">입력한 통장 잔액 </dt><dd className="inline">{formatWon(closing.reported_bank_balance_krw)}</dd></div>
       )}
       {closing.closing_note && (
-        <div className="sm:col-span-2"><dt className="inline text-slate-500">마감 메모 </dt><dd className="inline whitespace-pre-wrap">{closing.closing_note}</dd></div>
+        <div className="sm:col-span-2"><dt className="inline text-ink-muted">마감 메모 </dt><dd className="inline whitespace-pre-wrap">{closing.closing_note}</dd></div>
       )}
     </dl>
   );
@@ -223,8 +237,8 @@ function usePart<T>(load: () => Promise<T>, tick: number) {
 function PartError({ message, retry }: { message: string; retry(): void }) {
   return (
     <div className="flex flex-wrap items-center gap-2 text-sm">
-      <p role="alert" className="text-red-700">{message}</p>
-      <button type="button" className={secondary} onClick={retry}>다시 시도</button>
+      <p role="alert" className="text-danger">{message}</p>
+      <Button size="sm" onClick={retry}>다시 시도</Button>
     </div>
   );
 }
@@ -240,8 +254,8 @@ function PriorHandover({
   const closing = data ? activeClosing(data.closings) : null;
   if (!error && closing?.status !== "closed") return null;
   return (
-    <section className={card} aria-label="직전 연도 인수 확인">
-      <h3 className="font-medium text-slate-900">직전 연도({prior.year}년도) 인수 확인</h3>
+    <Card as="section" className="space-y-3" aria-label="직전 연도 인수 확인">
+      <h3 className={h3}>직전 연도({prior.year}년도) 인수 확인</h3>
       {error && <PartError message={error} retry={retry} />}
       {data && closing && (
         <>
@@ -250,7 +264,7 @@ function PriorHandover({
           <HandoverStatus ctx={ctx} year={year} prior={prior} closing={closing} officers={officers} busy={busy} run={run} tick={tick} />
         </>
       )}
-    </section>
+    </Card>
   );
 }
 
@@ -263,21 +277,21 @@ function HandoverStatus({
   const [note, setNote] = useState("");
   const [done, setDone] = useState(false); // confirmed just now: no form while the list is read again, nor if that read fails
   if (error) return <PartError message={error} retry={retry} />;
-  if (!data) return <p className="text-sm text-slate-500">인계 확인 현황을 불러오는 중…</p>;
+  if (!data) return <p className="text-sm text-ink-muted">인계 확인 현황을 불러오는 중…</p>;
   const { rows, confirmed, total } = handoverProgress(officers, data.acks);
   const length = handoverNoteLength(note);
   return (
     <div className="space-y-3 border-t border-slate-200 pt-3">
-      <p className="text-sm font-medium text-slate-900">{year.year}년도 임원 {confirmed}/{total}명 확인 완료</p>
+      <p className="text-sm font-medium text-ink">{year.year}년도 임원 {confirmed}/{total}명 확인 완료</p>
       <ul className="space-y-1.5 text-sm">
         {rows.map((r) => (
           <li key={r.userId}>
             {r.fullName ?? name(data.names, r.userId)}
-            {r.roles.length > 0 && <span className="text-slate-500"> ({r.roles.join(" · ")})</span>}
-            {!r.active && <span className="text-slate-500"> · 물러난 임원</span>}
+            {r.roles.length > 0 && <span className="text-ink-muted"> ({r.roles.join(" · ")})</span>}
+            {!r.active && <span className="text-ink-muted"> · 물러난 임원</span>}
             {" · "}
-            {r.ack ? <span className="text-green-800">확인 {kstText(r.ack.acknowledged_at)}</span> : <span className="text-amber-700">미확인</span>}
-            {r.ack?.note && <p className="whitespace-pre-wrap break-words text-slate-600">{r.ack.note}</p>}
+            {r.ack ? <Badge tone="success">확인 {kstText(r.ack.acknowledged_at)}</Badge> : <Badge tone="warning">미확인</Badge>}
+            {r.ack?.note && <p className="whitespace-pre-wrap break-words text-ink-muted">{r.ack.note}</p>}
           </li>
         ))}
       </ul>
@@ -292,21 +306,16 @@ function HandoverStatus({
             if (id !== undefined) setDone(true);
           }}
         >
-          <label className="block text-sm">
-            <span className="text-slate-700">인계 메모 · 선택</span>
-            <textarea
-              value={note}
-              onChange={(e) => setNote(e.target.value)}
-              rows={2}
-              className="mt-1 block w-full rounded border border-slate-300 px-2 py-1.5"
-              aria-label="인계 메모"
-            />
-            <span className={`text-xs ${length > HANDOVER_NOTE_MAX ? "text-red-700" : "text-slate-500"}`}>{length}/{HANDOVER_NOTE_MAX}자</span>
-          </label>
-          <p className="text-sm text-amber-800">
+          <FormField
+            label="인계 메모 · 선택"
+            help={<span className={length > HANDOVER_NOTE_MAX ? "text-danger" : undefined}>{length}/{HANDOVER_NOTE_MAX}자</span>}
+          >
+            <Textarea value={note} onChange={(e) => setNote(e.target.value)} rows={2} aria-label="인계 메모" />
+          </FormField>
+          <p className="text-sm text-warning">
             인계 메모는 지워지지 않고 이후 연도 임원도 읽습니다. 인계 확인은 한 번만 할 수 있으며 되돌릴 수 없습니다.
           </p>
-          <button type="submit" className={primary} disabled={busy || length > HANDOVER_NOTE_MAX}>인계 확인</button>
+          <Button type="submit" variant="primary" disabled={busy || length > HANDOVER_NOTE_MAX}>인계 확인</Button>
         </form>
       )}
     </div>
@@ -317,24 +326,28 @@ function HandoverStatus({
 function ConfirmedBy({ closingId, tick }: { closingId: number; tick: number }) {
   const { data, error, retry } = usePart(() => listHandoverAcknowledgements(closingId), tick);
   return (
-    <section className={card} aria-label="차기 임원 인수 확인">
-      <h3 className="font-medium text-slate-900">차기 임원 인수 확인{data && ` · 총 ${data.acks.length}명 확인`}</h3>
+    <Card as="section" className="space-y-3" aria-label="차기 임원 인수 확인">
+      <h3 className={h3}>차기 임원 인수 확인{data && ` · 총 ${data.acks.length}명 확인`}</h3>
       {error && <PartError message={error} retry={retry} />}
-      {!data && !error && <p className="text-sm text-slate-500">인계 확인 현황을 불러오는 중…</p>}
-      {data?.acks.length === 0 && <p className="text-sm text-slate-600">아직 인계를 확인한 차기 임원이 없습니다. 확인이 없어도 다음 연도를 열 수 있습니다.</p>}
+      {!data && !error && <p className="text-sm text-ink-muted">인계 확인 현황을 불러오는 중…</p>}
+      {data?.acks.length === 0 && <p className="text-sm text-ink-muted">아직 인계를 확인한 차기 임원이 없습니다. 확인이 없어도 다음 연도를 열 수 있습니다.</p>}
       {data && data.acks.length > 0 && (
         <ul className="space-y-1.5 text-sm">
           {data.acks.map((a) => (
             <li key={a.id}>
               {name(data.names, a.user_id)} · {kstText(a.acknowledged_at)}
-              {a.note && <p className="whitespace-pre-wrap break-words text-slate-600">{a.note}</p>}
+              {a.note && <p className="whitespace-pre-wrap break-words text-ink-muted">{a.note}</p>}
             </li>
           ))}
         </ul>
       )}
-    </section>
+    </Card>
   );
 }
+
+/** Where a check that did not pass is dealt with. */
+const placeOf = (r: ReturnType<typeof checkRows>[number]) =>
+  r.code === "CHK-02" ? ["/inbox", "승인 요청"] : r.label.includes("은행") ? ["/ledger/bank", "은행 대조"] : ["/ledger", "장부"];
 
 /** Steps 1 and 2: the checks of an open year and the request. */
 function OpenPanel({
@@ -348,38 +361,45 @@ function OpenPanel({
   const reported = parseReported(reportedText);
   const treasurer = seatHolders(data.officers).confirm;
   const rows = useMemo(() => (readiness ? checkRows(readiness) : []), [readiness]);
-  if (!asOfficer) return <p className={card}>연도 마감 점검은 그 연도의 임원만 볼 수 있습니다.</p>;
-  if (!readiness) return <p className="text-slate-500">점검 결과를 불러오지 못했습니다.</p>;
+  if (!asOfficer) return <Alert>연도 마감 점검은 그 연도의 임원만 볼 수 있습니다.</Alert>;
+  if (!readiness) return <p className="text-sm text-ink-muted">점검 결과를 불러오지 못했습니다.</p>;
   const problems = requestProblems(readiness, note, reported.error);
   return (
     <>
-      <section className={card} aria-label="마감 사전 점검">
+      <Card as="section" className="space-y-3" aria-label="마감 사전 점검">
         <div className="flex items-center justify-between">
-          <h3 className="font-medium text-slate-900">1단계 · 사전 점검</h3>
-          <button type="button" className={secondary} onClick={refresh} disabled={busy}>다시 점검</button>
+          <h3 className={h3}>1단계 · 사전 점검</h3>
+          <Button size="sm" onClick={refresh} disabled={busy}>다시 점검</Button>
         </div>
         <ul className="space-y-1.5 text-sm">
           {rows.map((r, i) => (
             <li key={i} className="flex items-start gap-2">
               {r.ok ? (
-                <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-green-700" aria-label="통과" />
+                <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-success" aria-label="통과" />
               ) : (
-                <TriangleAlert className={`mt-0.5 h-4 w-4 shrink-0 ${r.kind === "hard" ? "text-red-700" : "text-amber-600"}`} aria-label={r.kind === "hard" ? "막힘" : "경고"} />
+                <TriangleAlert className={`mt-0.5 h-4 w-4 shrink-0 ${r.kind === "hard" ? "text-danger" : "text-warning"}`} aria-label={r.kind === "hard" ? "막힘" : "경고"} />
               )}
               <span>
-                <span className="text-slate-500">{r.code} · {r.kind === "hard" ? "필수" : "경고"} · </span>
-                {r.label}: <span className={r.ok ? "" : r.kind === "hard" ? "text-red-700" : "text-amber-700"}>{r.detail}</span>
+                <span className="text-ink-muted">{r.kind === "hard" ? "필수" : "경고"} · </span>
+                {r.label}: <span className={r.ok ? "" : r.kind === "hard" ? "text-danger" : "text-warning"}>{r.detail}</span>
+                {!r.ok && (
+                  <>
+                    {" "}
+                    <Link to={placeOf(r)[0]} className="focus-ring whitespace-nowrap rounded text-brand underline">{placeOf(r)[1]}에서 처리</Link>
+                  </>
+                )}
+                <span className="text-xs text-ink-muted"> · {r.code}</span>
               </span>
             </li>
           ))}
         </ul>
-        {readiness.blocked && <p className="text-sm text-red-700">필수 항목이 남아 있어 마감을 요청할 수 없습니다. 처리한 뒤 다시 점검해 주세요.</p>}
-      </section>
+        {readiness.blocked && <p className="text-sm text-danger">필수 항목이 남아 있어 마감을 요청할 수 없습니다. 처리한 뒤 다시 점검해 주세요.</p>}
+      </Card>
 
-      <section className={card} aria-label="마감 요청">
-        <h3 className="font-medium text-slate-900">2단계 · 마감 요청</h3>
+      <Card as="section" className="space-y-3" aria-label="마감 요청">
+        <h3 className={h3}>2단계 · 마감 요청</h3>
         {!canRequest ? (
-          <p className="text-sm text-slate-600">
+          <p className="text-sm text-ink-muted">
             마감 요청은 총무만 할 수 있습니다{treasurer ? ` (현재 총무: ${treasurer.fullName ?? "이름 없음"})` : " (이 연도에는 총무가 없습니다)"}.
           </p>
         ) : (
@@ -395,36 +415,23 @@ function OpenPanel({
               );
             }}
           >
-            <label className="block text-sm">
-              <span className="text-slate-700">통장 잔액 (선택, 원)</span>
-              <input
-                value={reportedText}
-                onChange={(e) => setReportedText(e.target.value)}
-                inputMode="numeric"
-                className="mt-1 block w-48 rounded border border-slate-300 px-2 py-1.5"
-                aria-label="통장 잔액"
-              />
-            </label>
-            <label className="block text-sm">
-              <span className="text-slate-700">
-                마감 메모(소명){readiness.note_required ? " · 필수" : " · 선택"}
-              </span>
-              <textarea
-                value={note}
-                onChange={(e) => setNote(e.target.value)}
-                rows={3}
-                className="mt-1 block w-full rounded border border-slate-300 px-2 py-1.5"
-                aria-label="마감 메모"
-              />
-              <span className={`text-xs ${note.trim().length > NOTE_MAX ? "text-red-700" : "text-slate-500"}`}>{note.trim().length}/{NOTE_MAX}자</span>
-            </label>
+            <FormField label="통장 잔액 (선택, 원)" className="max-w-48">
+              <Input value={reportedText} onChange={(e) => setReportedText(e.target.value)} inputMode="numeric" aria-label="통장 잔액" />
+            </FormField>
+            <FormField
+              label={`마감 메모(소명)${readiness.note_required ? " · 필수" : " · 선택"}`}
+              required={readiness.note_required}
+              help={<span className={note.trim().length > NOTE_MAX ? "text-danger" : undefined}>{note.trim().length}/{NOTE_MAX}자</span>}
+            >
+              <Textarea required={false} aria-required={readiness.note_required} value={note} onChange={(e) => setNote(e.target.value)} aria-label="마감 메모" />
+            </FormField>
             {problems.length > 0 && (
-              <ul className="list-disc space-y-0.5 pl-5 text-sm text-red-700">{problems.map((p) => <li key={p}>{p}</li>)}</ul>
+              <ul className="list-disc space-y-0.5 pl-5 text-sm text-danger">{problems.map((p) => <li key={p}>{p}</li>)}</ul>
             )}
-            <button type="submit" className={primary} disabled={busy || problems.length > 0}>마감 요청</button>
+            <Button type="submit" variant="primary" disabled={busy || problems.length > 0}>마감 요청</Button>
           </form>
         )}
-      </section>
+      </Card>
     </>
   );
 }
@@ -437,56 +444,49 @@ function RequestedPanel({
 }) {
   const [phrase, setPhrase] = useState("");
   return (
-    <section className={card} aria-label="마감 요청 현황">
-      <h3 className="flex items-center gap-2 font-medium text-slate-900">
+    <Card as="section" className="space-y-3" aria-label="마감 요청 현황">
+      <h3 className={`flex items-center gap-2 ${h3}`}>
         <Lock className="h-4 w-4" aria-hidden /> 마감 요청 중
       </h3>
-      <p className="text-sm text-amber-800">
+      <p className="text-sm text-warning">
         요청이 진행되는 동안 이 연도의 거래·증빙·변경 요청·명단·은행 내역 등 모든 기록과 수정이 잠겨 있습니다. 철회하면 바로 풀립니다.
       </p>
       <Facts closing={closing} names={names} />
       <HandoverPdf closing={closing} />
       {actors.canApprove ? (
         <div className="space-y-2 border-t border-slate-200 pt-3">
-          <p className="text-sm text-slate-700">
+          <p className="text-sm text-ink">
             확정하면 이 연도는 <strong>영구히 잠기며 되돌릴 수 없습니다.</strong> 계속하려면 아래에 “{CONFIRM_PHRASE}”를 입력하세요.
           </p>
-          <div className="flex flex-wrap items-center gap-2">
-            <input
-              value={phrase}
-              onChange={(e) => setPhrase(e.target.value)}
-              className="w-48 rounded border border-slate-300 px-2 py-1.5 text-sm"
-              aria-label="확정 확인 문구"
-              placeholder={CONFIRM_PHRASE}
-            />
-            <button
-              type="button"
-              className={primary}
+          <div className="flex flex-wrap items-end gap-2">
+            <FormField label="확정 확인 문구" className="w-48">
+              <Input value={phrase} onChange={(e) => setPhrase(e.target.value)} placeholder={CONFIRM_PHRASE} />
+            </FormField>
+            <Button
+              variant="danger"
               disabled={busy || !phraseOk(phrase)}
               onClick={() => void run(() => approveFiscalYearClose(closing.id), () => "연도 마감을 확정했습니다.")}
             >
               마감 확정
-            </button>
+            </Button>
           </div>
         </div>
       ) : actors.isRequester ? (
-        <p className="text-sm text-slate-600">요청한 사람은 직접 확정할 수 없습니다. 학회장(없으면 부학회장)의 확정을 기다립니다.</p>
+        <p className="text-sm text-ink-muted">요청한 사람은 직접 확정할 수 없습니다. 학회장(없으면 부학회장)의 확정을 기다립니다.</p>
       ) : (
-        <p className="text-sm text-slate-600">학회장(없으면 부학회장)의 확정을 기다리고 있습니다.</p>
+        <p className="text-sm text-ink-muted">학회장(없으면 부학회장)의 확정을 기다리고 있습니다.</p>
       )}
       {actors.canCancel && (
         <div className="border-t border-slate-200 pt-3">
-          <button
-            type="button"
-            className={secondary}
+          <Button
             disabled={busy}
             onClick={() => void run(() => cancelFiscalYearClose(closing.id), () => "마감 요청을 철회했습니다. 기록 잠금이 풀렸습니다.")}
           >
             마감 요청 철회
-          </button>
+          </Button>
         </div>
       )}
-    </section>
+    </Card>
   );
 }
 
@@ -518,53 +518,52 @@ function ClosedPanel({
     };
   }, [orgId, nextId, isApproveSeat]);
   const inviteGuide = (
-    <p className="text-sm text-slate-700">
-      차기 임원은 <Link to="/settings#officers" className="underline">설정 › 임원·역할</Link>에서 초대합니다.
+    <p className="text-sm text-ink">
+      차기 임원은 <Link to="/settings#officers" className="focus-ring rounded text-brand underline">설정 › 임원·역할</Link>에서 초대합니다.
     </p>
   );
   if (!closing || closing.status !== "closed") {
     return (
-      <section className={card}>
-        <p className="text-sm text-slate-700">
+      <Card as="section" className="space-y-3">
+        <p className="text-sm text-ink">
           이 연도는 앱의 마감 절차 없이 닫혀 있습니다(마감 이력 없음). 다음 연도는 운영자가 준비해야 합니다.
         </p>
-      </section>
+      </Card>
     );
   }
   return (
     <>
-      <section className={card} aria-label="마감 확정">
-        <h3 className="flex items-center gap-2 font-medium text-slate-900">
+      <Card as="section" className="space-y-3" aria-label="마감 확정">
+        <h3 className={`flex items-center gap-2 ${h3}`}>
           <Lock className="h-4 w-4" aria-hidden /> 마감 확정
         </h3>
-        <p className="text-sm text-slate-700">
+        <p className="text-sm text-ink">
           {name(names, closing.approved_by)}이(가) {closing.approved_at ? kstText(closing.approved_at) : ""}에 확정했습니다. 이 연도는 다시 열 수 없습니다.
         </p>
         <Facts closing={closing} names={names} />
         <HandoverPdf closing={closing} />
-      </section>
+      </Card>
       <ConfirmedBy key={closing.id} closingId={closing.id} tick={tick} />
-      <section className={card} aria-label="다음 연도">
-        <h3 className="font-medium text-slate-900">3단계 · 다음 연도</h3>
+      <Card as="section" className="space-y-3" aria-label="다음 연도">
+        <h3 className={h3}>3단계 · 다음 연도</h3>
         {carryoverTx != null ? (
-          <p className="text-sm text-green-800">
+          <p className="text-sm text-success">
             다음 연도를 열었습니다. 이월 거래(#{carryoverTx}) {formatWon(closing.closing_balance_krw)}이 자동으로 기록되었습니다. 초대를 수락했거나 운영자가 등록한
             차기 임원이 새 연도에서 작업할 수 있습니다.
           </p>
         ) : next && next.status !== "pending" ? (
           // prepare_next_fiscal_year builds on the LATEST year: from an older closed year it would open the wrong one
-          <p className="text-sm text-slate-700">
+          <p className="text-sm text-ink">
             다음 연도({next.year}년도)는 이미 {next.status === "closed" ? "마감되었습니다" : "열려 있습니다"}.
           </p>
         ) : !isApproveSeat ? (
-          <p className="text-sm text-slate-600">다음 연도는 학회장(없으면 부학회장)이 준비하고 엽니다.</p>
+          <p className="text-sm text-ink-muted">다음 연도는 학회장(없으면 부학회장)이 준비하고 엽니다.</p>
         ) : nextId == null ? (
           <div className="space-y-2">
             {inviteGuide}
-            <p className="text-sm text-slate-700">다음 연도를 ‘인계 대기’ 상태로 준비합니다. 이미 준비되어 있으면 그대로 사용합니다.</p>
-            <button
-              type="button"
-              className={primary}
+            <p className="text-sm text-ink">다음 연도를 ‘인계 대기’ 상태로 준비합니다. 이미 준비되어 있으면 그대로 사용합니다.</p>
+            <Button
+              variant="primary"
               disabled={busy}
               onClick={() =>
                 void run(
@@ -578,31 +577,26 @@ function ClosedPanel({
               }
             >
               다음 연도 준비
-            </button>
+            </Button>
           </div>
         ) : (
           <div className="space-y-2">
             {inviteGuide}
             {uninvitedId === nextId && (
-              <p className="rounded bg-amber-50 p-2 text-sm text-amber-800">
+              <Alert tone="warning">
                 아직 다음 연도 임원을 초대하지 않았습니다. 초대를 한 건도 만들지 않고 열면 그 뒤에는 화면에서 초대할 수 없어 운영자가 임원을 직접 등록해야 합니다.
                 운영자가 차기 임원을 이미 등록했다면 그대로 열어도 됩니다.
-              </p>
+              </Alert>
             )}
-            <p className="text-sm text-slate-700">
+            <p className="text-sm text-ink">
               다음 연도를 열면 마감 잔액 <strong>{formatWon(closing.closing_balance_krw)}</strong>이 첫 거래(이월)로 자동 기록됩니다. 계속하려면 “{CONFIRM_PHRASE}”를 입력하세요.
             </p>
-            <div className="flex flex-wrap items-center gap-2">
-              <input
-                value={phrase}
-                onChange={(e) => setPhrase(e.target.value)}
-                className="w-48 rounded border border-slate-300 px-2 py-1.5 text-sm"
-                aria-label="개시 확인 문구"
-                placeholder={CONFIRM_PHRASE}
-              />
-              <button
-                type="button"
-                className={primary}
+            <div className="flex flex-wrap items-end gap-2">
+              <FormField label="개시 확인 문구" className="w-48">
+                <Input value={phrase} onChange={(e) => setPhrase(e.target.value)} placeholder={CONFIRM_PHRASE} />
+              </FormField>
+              <Button
+                variant="primary"
                 disabled={busy || !phraseOk(phrase)}
                 onClick={() =>
                   void run(
@@ -616,46 +610,47 @@ function ClosedPanel({
                 }
               >
                 다음 연도 열기
-              </button>
+              </Button>
             </div>
           </div>
         )}
-      </section>
+      </Card>
     </>
   );
 }
 
 function History({ closings, names }: { closings: FiscalYearClosing[]; names: Map<string, string> }) {
-  if (closings.length === 0) return <p className="text-sm text-slate-500">마감 요청 이력이 없습니다.</p>;
+  if (closings.length === 0) return <EmptyState title="마감 요청 이력이 없습니다." />;
   return (
-    <section aria-label="마감 이력" className="space-y-2">
-      <h3 className="font-medium text-slate-900">마감 이력</h3>
-      <div className="overflow-x-auto">
-        <table className="w-full border-collapse text-sm">
-          <thead>
-            <tr className="bg-slate-50 text-left">
-              {["요청", "상태", "요청자", "처리", "이월 잔액", "메모"].map((h) => (
-                <th key={h} className="whitespace-nowrap border border-slate-200 px-2 py-1 font-medium">{h}</th>
-              ))}
+    <section aria-label="마감 이력" className="space-y-3">
+      <h3 className={h3}>마감 이력</h3>
+      <Table>
+        <thead>
+          <tr>
+            <Th numeric>요청</Th>
+            <Th>상태</Th>
+            <Th>요청자</Th>
+            <Th>처리</Th>
+            <Th numeric>이월 잔액</Th>
+            <Th>메모</Th>
+          </tr>
+        </thead>
+        <tbody>
+          {closings.map((c) => (
+            <tr key={c.id}>
+              <Td numeric>{kstText(c.requested_at)}</Td>
+              <Td><Badge tone={CLOSING_TONES[c.status]}>{CLOSING_LABELS[c.status]}</Badge></Td>
+              <Td className="whitespace-nowrap">{name(names, c.requested_by)}</Td>
+              <Td className="min-w-32 tabular-nums">
+                {c.status === "closed" && `${name(names, c.approved_by)} · ${c.approved_at ? kstText(c.approved_at) : ""}`}
+                {c.status === "cancelled" && `${name(names, c.cancelled_by)} · ${c.cancelled_at ? kstText(c.cancelled_at) : ""}`}
+              </Td>
+              <Td numeric>{formatWon(c.closing_balance_krw)}</Td>
+              <Td className="min-w-40 whitespace-pre-wrap break-words">{c.closing_note}</Td>
             </tr>
-          </thead>
-          <tbody>
-            {closings.map((c) => (
-              <tr key={c.id}>
-                <td className="whitespace-nowrap border border-slate-200 px-2 py-1">{kstText(c.requested_at)}</td>
-                <td className="whitespace-nowrap border border-slate-200 px-2 py-1">{CLOSING_LABELS[c.status]}</td>
-                <td className="whitespace-nowrap border border-slate-200 px-2 py-1">{name(names, c.requested_by)}</td>
-                <td className="border border-slate-200 px-2 py-1">
-                  {c.status === "closed" && `${name(names, c.approved_by)} · ${c.approved_at ? kstText(c.approved_at) : ""}`}
-                  {c.status === "cancelled" && `${name(names, c.cancelled_by)} · ${c.cancelled_at ? kstText(c.cancelled_at) : ""}`}
-                </td>
-                <td className="whitespace-nowrap border border-slate-200 px-2 py-1">{formatWon(c.closing_balance_krw)}</td>
-                <td className="border border-slate-200 px-2 py-1">{c.closing_note}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      </div>
+          ))}
+        </tbody>
+      </Table>
     </section>
   );
 }
