@@ -6,6 +6,7 @@ import { countEvidenceNeeded, listBankRows } from "../../lib/db/bank";
 import { listClosings } from "../../lib/db/closing";
 import type { FiscalYearClosing } from "../../types/closing";
 import { LEDGER_CHANGED, listCategories, listEvents, listTransactions, loadFeeData, myInbox, myRequestInbox } from "../../lib/db/ledger";
+import { allowMotion } from "../../test/motion";
 import { makeCtx, org, role } from "../../test/orgFixtures";
 import type { BankRow } from "../../types/bank";
 import type { ChangeRequest, Transaction } from "../../types/ledger";
@@ -368,6 +369,24 @@ describe("Layout", () => {
     fireEvent.click(backdrop);
     expect(screen.queryByRole("complementary", { name: "알림" })).toBeNull();
     expect(backdrop).not.toBeInTheDocument();
+  });
+
+  it("모션이 켜져 있으면 배경은 흐려지며 사라지고, 그 사이 다시 열면 같은 배경이 되돌아온다", async () => {
+    allowMotion();
+    renderLayout(makeCtx());
+    const bell = screen.getByRole("button", { name: "알림" });
+    await userEvent.click(bell);
+    const drawer = document.getElementById("notifications")!;
+    const backdrop = drawer.previousElementSibling!;
+    fireEvent.click(backdrop);
+    expect(drawer).toHaveAttribute("inert"); // closed at once for the keyboard and screen readers
+    expect(backdrop).toHaveClass("pointer-events-none", "opacity-0");
+    fireEvent.click(bell);
+    expect(drawer).not.toHaveAttribute("inert");
+    expect(drawer.previousElementSibling).toBe(backdrop);
+    expect(backdrop).not.toHaveClass("opacity-0");
+    fireEvent.click(bell);
+    await waitFor(() => expect(backdrop).not.toBeInTheDocument());
   });
 
   it("상단에 지금 보는 연도를 보인다(모바일에서는 연도 선택이 메뉴 안에 있다)", () => {

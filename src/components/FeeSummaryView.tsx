@@ -1,4 +1,5 @@
 import Card from "./ui/Card";
+import CountUp from "./ui/CountUp";
 import { formatWon } from "../lib/ledgerFormat";
 import type { FeeSummary } from "../lib/fees";
 
@@ -16,7 +17,7 @@ export default function FeeSummaryView({ summary }: { summary: FeeSummary }) {
         {cards.map(([label, value, color]) => (
           <Card key={label} padded={false} className="p-3">
             <dt className="text-xs text-ink-muted">{label}</dt>
-            <dd className={`mt-1 text-lg font-semibold tabular-nums ${color}`}>{formatWon(value)}</dd>
+            <dd className={`mt-1 text-lg font-semibold tabular-nums ${color}`}><CountUp value={value} /></dd>
           </Card>
         ))}
       </dl>

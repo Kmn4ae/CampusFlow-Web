@@ -6,6 +6,7 @@ import { notify } from "../../components/Toast";
 import { BankPdfError, parseKbPdf } from "../../lib/api";
 import { importBankRows, linkBankRow, listBankRows, NOT_CONTINUOUS, unlinkBankRow } from "../../lib/db/bank";
 import { cancelTransaction, listCategories, listTransactions, loadFeeData, saveDraft, setPaymentLinks, submitTransaction } from "../../lib/db/ledger";
+import { allowMotion } from "../../test/motion";
 import { makeCtx } from "../../test/orgFixtures";
 import type { BankRow, ParsedBankRow } from "../../types/bank";
 import type { Category, FeeData, Transaction } from "../../types/ledger";
@@ -317,6 +318,23 @@ describe("가져오기", () => {
     await userEvent.click(screen.getByRole("button", { name: "PDF 읽기" }));
     await userEvent.click(await screen.findByRole("button", { name: "1건 가져오기" }));
     unmount(); // another department was chosen / the screen was left
+    await act(async () => reject(new Error(`가져온 내역이 ${NOT_CONTINUOUS}(빠진 기간이 있을 수 있습니다)`)));
+    expect(confirm).not.toHaveBeenCalled();
+    expect(importBankRows).toHaveBeenCalledTimes(1);
+  });
+
+  it("패널이 접히는 중에 첫 저장이 거절돼도 확인 창을 띄우지 않는다", async () => {
+    allowMotion();
+    vi.mocked(parseKbPdf).mockResolvedValue([parsed("2026-06-16 10:00:00", 0, 300000, 1300000)]);
+    let reject!: (e: Error) => void;
+    vi.mocked(importBankRows).mockReturnValue(new Promise((_, r) => (reject = r)));
+    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
+    await openImport();
+    await upload();
+    await userEvent.click(screen.getByRole("button", { name: "PDF 읽기" }));
+    await userEvent.click(await screen.findByRole("button", { name: "1건 가져오기" }));
+    fireEvent.click(screen.getByRole("button", { name: "가져오기 닫기" }));
+    expect(document.querySelector("[inert] [aria-label='KB PDF 가져오기']")).not.toBeNull(); // still on screen, folding
     await act(async () => reject(new Error(`가져온 내역이 ${NOT_CONTINUOUS}(빠진 기간이 있을 수 있습니다)`)));
     expect(confirm).not.toHaveBeenCalled();
     expect(importBankRows).toHaveBeenCalledTimes(1);

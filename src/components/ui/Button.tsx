@@ -14,7 +14,7 @@ const SIZE: Record<ButtonSize, string> = { sm: "h-8 px-3 text-xs", md: "h-10 px-
 
 /** The look alone, for a link that should read as a button: `<Link className={buttonClass("primary")}>`. */
 export const buttonClass = (variant: ButtonVariant = "secondary", size: ButtonSize = "md") =>
-  `focus-ring inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${VARIANT[variant]} ${SIZE[size]}`;
+  `focus-ring press inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg font-medium disabled:cursor-not-allowed disabled:opacity-50 ${VARIANT[variant]} ${SIZE[size]}`;
 
 /** `loading` disables the button and adds a spinner; its name stays the same. `className` is for margin and width only. */
 export default function Button({

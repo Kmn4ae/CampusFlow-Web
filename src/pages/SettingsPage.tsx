@@ -1,5 +1,5 @@
 import { GripVertical } from "lucide-react";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useState, type DragEvent, type FormEvent } from "react";
 import { Navigate, useLocation } from "react-router";
 import OfficersPanel from "../components/OfficersPanel";
 import { notify } from "../components/Toast";
@@ -14,6 +14,7 @@ import { Table, Td, Th } from "../components/ui/Table";
 import Tabs from "../components/ui/Tabs";
 import { ledgerErrorMessage, listCategories, listEvents, reorderCategories, requestChange } from "../lib/db/ledger";
 import { isBlankReason, permissionLabel } from "../lib/ledgerFormat";
+import { middleY, useFlipList, useSlideIn } from "../lib/motion";
 import type { Category, ChangeRequestKind, LedgerEvent } from "../types/ledger";
 import { REQUESTED } from "../components/FeeTabs";
 import type { OrgContextValue } from "../types/org";
@@ -77,12 +78,31 @@ function ItemList(props: {
   const [name, setName] = useState("");
   const [dragged, setDragged] = useState<number | null>(null);
   const canDrag = props.writable && !props.busy && props.onReorder != null;
-  // The dragged item takes the drop target's place; the rest keep their order.
-  const drop = (target: number) => {
-    if (!canDrag || dragged == null || dragged === target) return;
-    const ids = props.items.map((i) => i.id).filter((id) => id !== dragged);
-    ids.splice(props.items.findIndex((i) => i.id === target), 0, dragged);
-    props.onReorder?.(ids);
+  // The order a drop would give now: the rows make way while the item is dragged. null = the saved order.
+  const [preview, setPreview] = useState<number[] | null>(null);
+  const items = preview ? [...props.items].sort((a, b) => preview.indexOf(a.id) - preview.indexOf(b.id)) : props.items;
+  const list = useFlipList<HTMLUListElement>(items.map((i) => i.id).join());
+  // The dragged item takes the place of the row under the mouse once the mouse has passed that row's middle: rows of
+  // unequal height would otherwise swap back and forth under a mouse that stands still.
+  const over = (e: DragEvent<HTMLLIElement>, target: number) => {
+    if (!canDrag || dragged == null) return;
+    const ids = items.map((i) => i.id);
+    const from = ids.indexOf(dragged);
+    const to = ids.indexOf(target);
+    const middle = middleY(e.currentTarget);
+    if (from === to || (from < to ? e.clientY < middle : e.clientY > middle)) return;
+    ids.splice(from, 1);
+    ids.splice(to, 0, dragged);
+    setPreview(ids);
+  };
+  const drop = () => {
+    if (canDrag && preview && preview.some((id, at) => id !== props.items[at]?.id)) props.onReorder?.(preview);
+    letGo();
+  };
+  // Also after a drop outside the list or Esc: the rows glide back to the saved order
+  const letGo = () => {
+    setDragged(null);
+    setPreview(null);
   };
   const submit = async (e: FormEvent) => {
     e.preventDefault();
@@ -91,27 +111,31 @@ function ItemList(props: {
   return (
     <Card as="section" aria-label={props.title} className="space-y-3">
       <h3 className="text-base font-semibold text-ink">{props.title}</h3>
-      <ul className="divide-y divide-slate-200 text-sm">
-        {props.items.map((i) => {
+      <ul
+        ref={list}
+        className="divide-y divide-slate-200 text-sm"
+        // Dropped on the list, not on a row: while the rows glide there are gaps between them
+        onDragOver={(e) => canDrag && dragged != null && e.preventDefault()}
+        onDrop={(e) => {
+          e.preventDefault();
+          drop();
+        }}
+      >
+        {items.map((i) => {
           // 학생회비·행사 참가비·환불 hold the student links: the DB refuses to hide them
           const builtIn = !!(i.student_fee || i.event_fee || i.student_refund);
           const locked = builtIn && !i.hidden;
           return (
             <li
               key={i.id}
-              className="flex items-center gap-2 py-2"
+              className={`flex items-center gap-2 py-2 ${preview && dragged === i.id ? "bg-brand-soft" : ""}`}
               draggable={canDrag}
               onDragStart={(e) => {
                 e.dataTransfer?.setData("text/plain", String(i.id)); // Firefox starts a drag only with data set
                 setDragged(i.id);
               }}
-              onDragOver={(e) => canDrag && dragged != null && e.preventDefault()}
-              onDrop={(e) => {
-                e.preventDefault();
-                drop(i.id);
-                setDragged(null);
-              }}
-              onDragEnd={() => setDragged(null)}
+              onDragOver={(e) => over(e, i.id)}
+              onDragEnd={letGo}
             >
               {canDrag && <GripVertical className="hidden h-4 w-4 shrink-0 cursor-grab text-slate-400 md:block" aria-hidden />}
               <div className="min-w-0 flex-1">
@@ -160,6 +184,7 @@ export default function SettingsPage({ ctx }: { ctx: OrgContextValue }) {
   const { organization, roles, year } = ctx;
   const location = useLocation();
   const [tab, setTab] = useState<Tab>(location.hash === "#officers" ? "officers" : "basic");
+  const panel = useSlideIn<HTMLDivElement>(TABS.findIndex(([id]) => id === tab));
   // Links to /settings#officers (the old 임원 address) open that tab, also when this page is already showing
   useEffect(() => {
     if (location.hash === "#officers") setTab("officers");
@@ -250,7 +275,7 @@ export default function SettingsPage({ ctx }: { ctx: OrgContextValue }) {
       <PageHeader title="설정" />
       <Tabs label="설정" tabs={TABS.map(([id, label]) => ({ id, label }))} value={tab} onChange={setTab} idPrefix="tab-" panelId="settings-panel" />
       {actionError && <Alert tone="danger" role="alert">{actionError}</Alert>}
-      <div role="tabpanel" id="settings-panel" aria-labelledby={`tab-${tab}`} className="space-y-6">
+      <div ref={panel} role="tabpanel" id="settings-panel" aria-labelledby={`tab-${tab}`} className="space-y-6">
         {tab === "basic" && (
           <Card>
             <dl className="grid grid-cols-1 gap-y-2 text-sm sm:grid-cols-[10rem_1fr]">

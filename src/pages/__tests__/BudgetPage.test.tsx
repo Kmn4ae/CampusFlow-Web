@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -7,6 +7,7 @@ import { approveBudget, getBudgetExecution, listBudgetLines, listBudgets, upsert
 import { listClosings } from "../../lib/db/closing";
 import { listCategories, listEvents } from "../../lib/db/ledger";
 import { listYearOfficers } from "../../lib/db/org";
+import { allowMotion } from "../../test/motion";
 import { makeCtx, officer, role, year } from "../../test/orgFixtures";
 import type { Budget, BudgetExecution, BudgetLine, ExecutionLine } from "../../types/budget";
 import type { FiscalYearClosing } from "../../types/closing";
@@ -432,5 +433,63 @@ describe("연도 전환·오류", () => {
     releaseOld();
     await new Promise((r) => setTimeout(r, 10));
     expect(screen.queryByRole("region", { name: "집행률 현황" })?.textContent ?? "").not.toMatch(/식비/);
+  });
+});
+
+describe("줄 삭제 되돌리기", () => {
+  const amounts = () => screen.getAllByLabelText(/^금액/).map((el) => (el as HTMLInputElement).value);
+  const removeLine = (n: number) => userEvent.click(screen.getByRole("button", { name: `${n}번 줄 삭제` }));
+  const action = () => vi.mocked(notify).mock.lastCall![1]!.action!;
+  const open = async () => {
+    vi.mocked(notify).mockReset();
+    setBudgets(budget(5, 1, "draft"));
+    lines[5] = [bline(1, 5, 1, null, 1000), bline(2, 5, 2, null, 2000), bline(3, 5, 1, 10, 3000)];
+    const view = renderPage(ctxAs("u1"));
+    await openTab("예산 편성");
+    await screen.findByLabelText("금액 3");
+    return view;
+  };
+
+  it("지우면 알리고, 되돌리기를 누르면 고치던 값 그대로 원래 자리에 돌아온다", async () => {
+    await open();
+    await userEvent.type(screen.getByLabelText("금액 2"), "5");
+    await removeLine(2);
+    expect(amounts()).toEqual(["1000", "3000"]);
+    expect(notify).toHaveBeenCalledWith("2번 줄을 지웠습니다.", { action: { label: "되돌리기", onClick: expect.any(Function) } });
+    act(() => action().onClick());
+    expect(amounts()).toEqual(["1000", "20005", "3000"]);
+  });
+
+  it("접히는 동안에도 합계와 저장에서는 이미 빠져 있고, 잇달아 지워도 순서가 섞이지 않는다", async () => {
+    allowMotion();
+    await open();
+    await removeLine(1);
+    await removeLine(1); // what was line 2
+    const folding = [...document.querySelectorAll<HTMLElement>(".fold")];
+    expect(folding.map((f) => [f.inert || f.hasAttribute("inert"), f.querySelector<HTMLInputElement>("[aria-label^=금액]")!.value])).toEqual([[true, "1000"], [true, "2000"], [false, "3000"]]);
+    expect(screen.getByText(/예산 합계/)).toHaveTextContent("예산 합계 3,000원");
+    act(() => action().onClick()); // on the way: the second one turns around
+    await waitFor(() => expect(amounts()).toEqual(["2000", "3000"]));
+  });
+
+  it("처음부터 있던 줄은 펼치지 않고, 새로 넣거나 되돌린 줄만 펼친다", async () => {
+    await open();
+    const unfolds = () => [...document.querySelectorAll(".fold")].map((f) => f.classList.contains("fold-in"));
+    expect(unfolds()).toEqual([false, false, false]);
+    await userEvent.click(screen.getByRole("button", { name: "+ 줄 추가" }));
+    expect(unfolds()).toEqual([false, false, false, true]);
+    await removeLine(1);
+    act(() => action().onClick());
+    expect(unfolds()).toEqual([true, false, false, true]);
+  });
+
+  it("편집기가 사라지면 되돌릴 줄도 없으므로 알림을 거둔다", async () => {
+    const dismiss = vi.fn();
+    const view = await open();
+    vi.mocked(notify).mockReturnValue(dismiss);
+    await removeLine(1);
+    expect(dismiss).not.toHaveBeenCalled();
+    view.unmount();
+    expect(dismiss).toHaveBeenCalledOnce();
   });
 });

@@ -1,11 +1,12 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, NavLink, Outlet, useLocation } from "react-router";
-import { Bell, Menu, LogOut, User, X } from "lucide-react";
+import { Bell, LogOut, User, X } from "lucide-react";
 import { useDepositReview } from "../hooks/useDeposits";
 import { useEvidenceNeeded } from "../hooks/useEvidenceNeeded";
 import { useFrozenYear } from "../hooks/useFrozenYear";
 import { LEDGER_CHANGED, myInbox, myRequestInbox } from "../lib/db/ledger";
 import { permissionLabel } from "../lib/ledgerFormat";
+import { usePresence } from "../lib/motion";
 import Toast from "./Toast";
 import Alert from "./ui/Alert";
 import Badge from "./ui/Badge";
@@ -32,6 +33,18 @@ const NAV = [
 
 const iconButton = "focus-ring shrink-0 rounded-lg p-2 text-ink-muted transition-colors hover:bg-surface-muted hover:text-ink";
 const count = "rounded-full bg-danger px-1.5 text-xs font-medium tabular-nums text-white";
+
+/** Three lines that turn into an X while the menu is open (lucide's Menu, drawn here so that its lines can move). */
+function MenuIcon({ open }: { open: boolean }) {
+  const line = "origin-center transition-[transform,opacity] duration-200 ease-glide [transform-box:fill-box]";
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" className="h-4 w-4" aria-hidden>
+      <path d="M4 5h16" className={line} style={{ transform: open ? "translateY(7px) rotate(45deg)" : "none" }} />
+      <path d="M4 12h16" className={`${line} ${open ? "opacity-0" : ""}`} />
+      <path d="M4 19h16" className={line} style={{ transform: open ? "translateY(-7px) rotate(-45deg)" : "none" }} />
+    </svg>
+  );
+}
 
 export default function Layout({
   ctx,
@@ -96,6 +109,7 @@ export default function Layout({
   const backdrop = useRef<HTMLDivElement>(null);
   const closer = useRef<HTMLButtonElement>(null);
   const drawerOpen = panel === "notifications";
+  const dimmed = usePresence(drawerOpen); // the backdrop fades out before it goes
   useEffect(() => setPanel(null), [pathname, yearId]);
   useEffect(() => {
     if (!panel) return;
@@ -137,7 +151,7 @@ export default function Layout({
             onClick={() => setMenuOpen((v) => !v)}
             className="focus-ring flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg px-2 py-1.5 text-sm font-medium text-ink-muted hover:bg-surface-muted md:hidden"
           >
-            <Menu className="h-4 w-4" aria-hidden /> 메뉴
+            <MenuIcon open={menuOpen} /> 메뉴
           </button>
           <h1 className="text-lg font-semibold tracking-tight text-ink">
             <Link
@@ -233,56 +247,64 @@ export default function Layout({
       </header>
       <div className="md:flex">
         {/* The page itself scrolls (printing needs that); the sidebar fills the window next to it and scrolls on its own */}
+        {/* A phone unfolds it from the top bar. Closed it is invisible, which also keeps it from the keyboard and screen
+            readers, and it can turn around half way: only the target changes, the browser goes there from where it is */}
         <aside
           id="sidebar"
-          className={`${menuOpen ? "block" : "hidden"} w-full space-y-5 border-b border-slate-200/80 bg-card p-4 md:sticky md:top-14 md:block md:h-[calc(100dvh-3.5rem)] md:w-60 md:shrink-0 md:overflow-y-auto md:border-b-0 md:border-r print:hidden`}
+          className={`w-full border-slate-200/80 bg-card max-md:grid max-md:transition-[grid-template-rows,visibility] max-md:duration-200 max-md:ease-glide md:sticky md:top-14 md:h-[calc(100dvh-3.5rem)] md:w-60 md:shrink-0 md:overflow-y-auto md:border-r print:hidden ${
+            menuOpen ? "max-md:grid-rows-[1fr]" : "max-md:invisible max-md:grid-rows-[0fr]"
+          }`}
         >
-          <div className="space-y-3">
-            {organizations.length > 1 ? (
-              <FormField label="학과">
-                <Select value={organization?.id ?? ""} onChange={(e) => ctx.selectOrganization(Number(e.target.value))}>
-                  {organizations.map((o) => (
-                    <option key={o.id} value={o.id}>
-                      {o.name}
-                    </option>
-                  ))}
-                </Select>
-              </FormField>
-            ) : (
-              <p className="text-sm font-semibold text-ink">{organization?.name}</p>
-            )}
-            <FormField label="회계연도">
-              <Select value={year?.id ?? ""} onChange={(e) => ctx.selectYear(Number(e.target.value))}>
-                {years.map((y) => (
-                  <option key={y.id} value={y.id}>
-                    {y.year}년도{y.cabinet_name && ` · ${y.cabinet_name}`}
-                  </option>
+          <div className="max-md:min-h-0 max-md:overflow-hidden">
+            <div className="space-y-5 border-slate-200/80 p-4 max-md:border-b">
+              <div className="space-y-3">
+                {organizations.length > 1 ? (
+                  <FormField label="학과">
+                    <Select value={organization?.id ?? ""} onChange={(e) => ctx.selectOrganization(Number(e.target.value))}>
+                      {organizations.map((o) => (
+                        <option key={o.id} value={o.id}>
+                          {o.name}
+                        </option>
+                      ))}
+                    </Select>
+                  </FormField>
+                ) : (
+                  <p className="text-sm font-semibold text-ink">{organization?.name}</p>
+                )}
+                <FormField label="회계연도">
+                  <Select value={year?.id ?? ""} onChange={(e) => ctx.selectYear(Number(e.target.value))}>
+                    {years.map((y) => (
+                      <option key={y.id} value={y.id}>
+                        {y.year}년도{y.cabinet_name && ` · ${y.cabinet_name}`}
+                      </option>
+                    ))}
+                  </Select>
+                </FormField>
+              </div>
+              <nav className="flex flex-col">
+                {NAV.filter((n) => !n.roster || ctx.canReadRoster).map(({ to, label, end, sub }) => (
+                  <NavLink
+                    key={to}
+                    to={to}
+                    end={end}
+                    onClick={() => setMenuOpen(false)}
+                    className={({ isActive }) =>
+                      `focus-ring flex items-center text-sm transition-colors ${sub ? "ml-4 rounded-r-lg border-l border-slate-200 py-1.5 pl-4 pr-3" : "my-0.5 rounded-lg px-3 py-2 font-medium"} ${
+                        !isActive
+                          ? "text-ink-muted hover:bg-surface-muted hover:text-ink"
+                          : to === "/ledger" && inSub
+                            ? "text-brand" // the open screen is the one below
+                            : "bg-brand-soft font-medium text-brand"
+                      }`
+                    }
+                  >
+                    {label}
+                    {to === "/inbox" && pending > 0 && <span className={`ml-2 ${count}`}>{pending}</span>}
+                  </NavLink>
                 ))}
-              </Select>
-            </FormField>
+              </nav>
+            </div>
           </div>
-          <nav className="flex flex-col">
-            {NAV.filter((n) => !n.roster || ctx.canReadRoster).map(({ to, label, end, sub }) => (
-              <NavLink
-                key={to}
-                to={to}
-                end={end}
-                onClick={() => setMenuOpen(false)}
-                className={({ isActive }) =>
-                  `focus-ring flex items-center text-sm transition-colors ${sub ? "ml-4 rounded-r-lg border-l border-slate-200 py-1.5 pl-4 pr-3" : "my-0.5 rounded-lg px-3 py-2 font-medium"} ${
-                    !isActive
-                      ? "text-ink-muted hover:bg-surface-muted hover:text-ink"
-                      : to === "/ledger" && inSub
-                        ? "text-brand" // the open screen is the one below
-                        : "bg-brand-soft font-medium text-brand"
-                  }`
-                }
-              >
-                {label}
-                {to === "/inbox" && pending > 0 && <span className={`ml-2 ${count}`}>{pending}</span>}
-              </NavLink>
-            ))}
-          </nav>
         </aside>
         <main className="min-w-0 flex-1 px-4 py-6 md:px-6 print:p-0">
           {frozen && pathname !== "/ledger/closing" && (
@@ -299,7 +321,15 @@ export default function Layout({
         </main>
       </div>
       {/* Below the top bar, so the bell and the profile stay within reach */}
-      {drawerOpen && <div ref={backdrop} onClick={closeDrawer} className="fixed inset-x-0 bottom-0 top-14 z-20 bg-ink/30 print:hidden" />}
+      {dimmed && (
+        <div
+          ref={backdrop}
+          onClick={closeDrawer}
+          className={`fixed inset-x-0 bottom-0 top-14 z-20 bg-ink/30 transition-opacity duration-200 print:hidden ${
+            drawerOpen ? "starting:opacity-0" : "pointer-events-none opacity-0"
+          }`}
+        />
+      )}
       <aside
         ref={drawer}
         id="notifications"
@@ -307,7 +337,7 @@ export default function Layout({
         aria-hidden={!drawerOpen}
         inert={!drawerOpen}
         onClick={(e) => (e.target as Element).closest("a") && setPanel(null)} // also when the link is this very page
-        className={`fixed bottom-0 right-0 top-14 z-20 w-96 max-w-[calc(100%-3rem)] overflow-y-auto border-l border-slate-200/80 bg-card p-4 transition-transform duration-200 ease-out print:hidden ${
+        className={`fixed bottom-0 right-0 top-14 z-20 w-96 max-w-[calc(100%-3rem)] overflow-y-auto border-l border-slate-200/80 bg-card p-4 transition-transform duration-200 ease-glide print:hidden ${
           drawerOpen ? "translate-x-0 shadow-lg" : "pointer-events-none translate-x-full"
         }`}
       >

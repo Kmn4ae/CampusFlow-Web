@@ -1,4 +1,5 @@
 import { useState, type FormEvent } from "react";
+import { followLight } from "../lib/motion";
 import Alert from "./ui/Alert";
 import BrandMark from "./ui/BrandMark";
 import Button from "./ui/Button";
@@ -48,7 +49,7 @@ export default function LoginView({
 
   return (
     <main className="flex min-h-screen items-center justify-center bg-surface p-4">
-      <Card className="w-full max-w-sm sm:p-8">
+      <Card className="spotlight w-full max-w-sm sm:p-8" onPointerMove={followLight}>
         <form onSubmit={submit} className="space-y-5">
           <div className="flex flex-col items-center gap-3 text-center">
             <BrandMark className="h-11 w-11 text-2xl" />

@@ -5,6 +5,7 @@ import Alert from "../components/ui/Alert";
 import Badge from "../components/ui/Badge";
 import { buttonClass } from "../components/ui/Button";
 import Card from "../components/ui/Card";
+import Collapse from "../components/ui/Collapse";
 import PageHeader from "../components/ui/PageHeader";
 import BalanceSummary from "../components/BalanceSummary";
 import { useDepositReview } from "../hooks/useDeposits";
@@ -134,9 +135,9 @@ export default function DashboardPage({ ctx }: { ctx: OrgContextValue }) {
         {ledger && (
           <>
             <BalanceSummary totals={ledger.totals} selected={metric} onSelect={(m) => setMetric((cur) => (cur === m ? null : m))} />
-            {metric && (
-              <LedgerDetail metric={metric} entries={ledger.entries} categories={ledger.categories} totals={ledger.totals} year={year} />
-            )}
+            <Collapse open={metric != null} gap="0.75rem">
+              {metric && <LedgerDetail metric={metric} entries={ledger.entries} categories={ledger.categories} totals={ledger.totals} year={year} />}
+            </Collapse>
           </>
         )}
       </section>

@@ -1,3 +1,4 @@
+import { ChevronDown } from "lucide-react";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { Link } from "react-router";
 import DepositPanel from "../components/DepositPanel";
@@ -5,6 +6,7 @@ import { notify } from "../components/Toast";
 import Alert from "../components/ui/Alert";
 import Button from "../components/ui/Button";
 import Card from "../components/ui/Card";
+import Collapse from "../components/ui/Collapse";
 import EmptyState from "../components/ui/EmptyState";
 import FileDropzone from "../components/ui/FileDropzone";
 import FormField from "../components/ui/FormField";
@@ -41,13 +43,8 @@ function ImportPanel({ ctx, onImported }: { ctx: OrgContextValue; onImported(): 
   const [rows, setRows] = useState<ParsedBankRow[] | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const active = useRef(true); // false once this panel is gone (another department, another screen)
-  useEffect(() => {
-    active.current = true;
-    return () => {
-      active.current = false;
-    };
-  }, []);
+  // null once this panel is gone (another department, another screen), inside an `inert` box from the moment it is closed
+  const panel = useRef<HTMLDivElement>(null);
 
   const pick = (f: File | null) => {
     setFile(f);
@@ -82,7 +79,7 @@ function ImportPanel({ ctx, onImported }: { ctx: OrgContextValue; onImported(): 
       } catch (e) {
         const message = errorText(e);
         if (!message.includes(NOT_CONTINUOUS)) throw e;
-        if (!active.current) return; // gone while the first save ran: no question, no second save
+        if (!panel.current || panel.current.closest("[inert]")) return; // closed while the first save ran: no question, no second save
         const where = ctx.organization?.name ?? "이 학과";
         if (!window.confirm(`[${where}] ${message}\n\n그래도 가져올까요? 빠진 기간의 거래는 나중에 따로 가져와야 합니다.`)) return;
         result = await importBankRows(orgId, rows, true);
@@ -100,7 +97,7 @@ function ImportPanel({ ctx, onImported }: { ctx: OrgContextValue; onImported(): 
 
   const s = rows && rows.length > 0 ? summarize(rows) : null;
   return (
-    <div className="space-y-3">
+    <div ref={panel} className="space-y-3">
       <p className="text-sm text-ink-muted">
         KB국민은행에서 받은 거래내역 PDF를 올립니다. 파일은 읽기만 하고 저장하지 않으며, 계좌번호는 가져오지 않습니다.
       </p>
@@ -382,11 +379,12 @@ export default function BankPage({ ctx }: { ctx: OrgContextValue }) {
               }}
             >
               {importing ? "가져오기 닫기" : "+ KB PDF 가져오기"}
+              <ChevronDown className={`h-4 w-4 transition-transform duration-200 ease-glide ${importing ? "rotate-180" : ""}`} aria-hidden />
             </Button>
           )
         }
       />
-      {importing && !ctx.readOnlyReason && (
+      <Collapse open={importing && !ctx.readOnlyReason}>
         <section aria-label="KB PDF 가져오기" className="space-y-3">
           <h3 className="text-base font-semibold text-ink">KB PDF 가져오기</h3>
           <ImportPanel
@@ -397,7 +395,7 @@ export default function BankPage({ ctx }: { ctx: OrgContextValue }) {
             })(opened.current)}
           />
         </section>
-      )}
+      </Collapse>
       <DepositPanel ctx={ctx} matches={deposits} onChanged={() => setTick((t) => t + 1)} />
       <MatchTab ctx={ctx} tick={tick} onChanged={() => setTick((t) => t + 1)} />
     </div>
