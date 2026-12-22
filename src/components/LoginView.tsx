@@ -72,7 +72,7 @@ export default function LoginView({
               Google로 로그인
             </Button>
           </div>
-          <p className="break-keep text-center text-xs text-balance text-ink-subtle">계정은 운영자가 만들어 드립니다. 계정이 없으면 운영자에게 요청해 주세요.</p>
+          <p className="text-center text-xs text-ink-subtle">계정이 없으면 운영자에게 요청해 주세요.</p>
         </form>
       </Card>
     </main>

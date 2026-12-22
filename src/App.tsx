@@ -35,7 +35,8 @@ function Spinner() {
   );
 }
 
-/** Inside the Layout, so the menu stays while a screen's chunk loads. */
+/** Inside the Layout, so the menu stays while the first screen's chunk loads. Moving on from a screen keeps that one up
+ * until the next is there (the router navigates in a transition), so this text is not shown then. */
 function Screen() {
   return (
     <Suspense

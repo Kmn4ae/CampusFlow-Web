@@ -1,7 +1,7 @@
-import { render, screen } from "@testing-library/react";
+import { act, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
-import { MemoryRouter, Outlet, useLocation } from "react-router";
+import { Link, MemoryRouter, Outlet, useLocation } from "react-router";
 import { describe, expect, it, vi } from "vitest";
 import { makeCtx } from "../test/orgFixtures";
 import App from "../App";
@@ -21,6 +21,7 @@ vi.mock("../components/Layout", () => ({
   default: () => (
     <>
       <p>틀</p>
+      <Link to="/ledger/closing">느린 화면</Link>
       <Outlet />
     </>
   ),
@@ -48,6 +49,16 @@ vi.mock("../pages/BankPage", () => ({
 vi.mock("../pages/FeesPage", () => stub("회비 설정"));
 vi.mock("../pages/BudgetPage", () => stub("예산"));
 vi.mock("../pages/EventsPage", () => stub("행사"));
+// Its chunk arrives only when the test says so
+const slow = vi.hoisted(() => {
+  let open = () => {};
+  const arrived = new Promise<void>((done) => (open = done));
+  return { arrived, open: () => open() };
+});
+vi.mock("../pages/ClosingWizardPage", async () => {
+  await slow.arrived;
+  return stub("연도 마감");
+});
 vi.mock("../pages/SettlementPage", () => {
   throw new Error("Failed to fetch dynamically imported module");
 });
@@ -112,6 +123,18 @@ describe("화면을 따로 내려받는 동안과 실패", () => {
     expect(screen.getByText("불러오는 중…")).toBeInTheDocument();
     expect(await screen.findByText("화면:행사")).toBeInTheDocument();
     expect(screen.queryByText("불러오는 중…")).toBeNull();
+  });
+
+  it("다른 화면으로 옮길 때는 새 화면을 받을 때까지 보던 화면을 그대로 둔다", async () => {
+    at("/ledger");
+    await screen.findByText("화면:장부");
+    await userEvent.click(screen.getByRole("link", { name: "느린 화면" }));
+    await act(() => new Promise((r) => setTimeout(r, 50)));
+    expect(screen.getByText("화면:장부")).toBeInTheDocument();
+    expect(screen.queryByText("불러오는 중…")).toBeNull();
+    act(() => slow.open());
+    expect(await screen.findByText("화면:연도 마감")).toBeInTheDocument();
+    expect(screen.queryByText("화면:장부")).toBeNull();
   });
 
   it("받지 못하면(배포로 바뀐 파일) 흰 화면이 아니라 새로고침 안내가 나온다", async () => {

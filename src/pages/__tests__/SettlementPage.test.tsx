@@ -103,6 +103,12 @@ describe("SettlementPage", () => {
     expect(screen.getByRole("button", { name: "엑셀 내려받기" })).toBeDisabled();
   });
 
+  it("출력물은 화면 글꼴·글자색이 아니라 인쇄용 글꼴과 검정으로 보인다", async () => {
+    renderPage();
+    const sheet = await screen.findByRole("article");
+    expect(sheet.parentElement).toHaveClass("font-sheet", "text-black");
+  });
+
   it("인쇄 버튼은 브라우저 인쇄를 연다", async () => {
     renderPage();
     await screen.findByRole("heading", { name: /수지결산서/ });
