@@ -7,7 +7,7 @@ receipts and export them to Excel.
 ## Setup
 
 ```bash
-cp .env.example .env   # fill in VITE_SUPABASE_PUBLISHABLE_KEY (never a secret/service_role key)
+cp .env.example .env   # fill in VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY (never a secret/service_role key)
 npm install
 npm run dev            # http://localhost:5173, proxies /api and /health to the API
 ```

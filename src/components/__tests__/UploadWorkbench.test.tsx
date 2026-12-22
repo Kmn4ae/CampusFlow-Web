@@ -2,7 +2,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import UploadWorkbench from "../UploadWorkbench";
-import { batchReceipts, heicToJpeg, ocrReceipt } from "../../lib/api";
+import { batchReceipts, confirmReceipt, heicToJpeg, ocrReceipt } from "../../lib/api";
 import type { BatchFileOutcome, ReceiptOut } from "../../types/receipt";
 
 vi.mock("../../lib/api", () => ({
@@ -139,6 +139,46 @@ describe("UploadWorkbench", () => {
     await userEvent.click(screen.getByRole("button", { name: "a.png 제거" }));
     await userEvent.click(screen.getByRole("button", { name: "b.png" }));
     expect(merchantInput()).toHaveValue("B가게수정");
+  });
+
+  const save = async () => {
+    await userEvent.click(screen.getAllByRole("button", { name: "확정 저장" }).find((el) => !el.closest("[hidden]"))!);
+    return vi.mocked(confirmReceipt).mock.calls.at(-1)![0];
+  };
+  const visible = (label: string) => screen.getAllByLabelText(label).find((el) => !el.closest("[hidden]"))!;
+
+  it("sends the ocr_token from OCR with confirm, unchanged after editing amount, merchant and date", async () => {
+    vi.mocked(confirmReceipt).mockResolvedValue(null);
+    vi.mocked(ocrReceipt).mockResolvedValue({ ...receipt("한가게"), ocr_token: "payload.sig" });
+    render(<UploadWorkbench />);
+    pick(png("a.png"));
+    await userEvent.click(screen.getByRole("button", { name: "인식 시작" }));
+    for (const [label, value] of [["상호", "고친가게"], ["총액", "999"], ["거래일", "2026-05-01"]]) {
+      const input = await screen.findByLabelText(label);
+      await userEvent.clear(input);
+      await userEvent.type(input, value);
+    }
+    const sent = await save();
+    expect(sent.ocr_token).toBe("payload.sig");
+    expect(sent.receipt).toMatchObject({ merchant_name: "고친가게", total_amount: 999, transaction_date: "2026-05-01" });
+    expect(sent.receipt).not.toHaveProperty("ocr_token"); // top level only, where the server reads it
+  });
+
+  it("each batch result sends its own ocr_token", async () => {
+    vi.mocked(confirmReceipt).mockResolvedValue(null);
+    vi.mocked(batchReceipts).mockResolvedValue([
+      outcome({ receipt: { ...receipt("A가게"), ocr_token: "token-a" } }),
+      outcome({ status: "duplicate", receipt: { ...receipt("B가게"), ocr_token: "token-b", duplicate_of_id: 3 } }),
+    ]);
+    render(<UploadWorkbench />);
+    pick(png("a.png"), png("b.png"));
+    await userEvent.click(screen.getByRole("button", { name: "인식 시작" }));
+    await screen.findByText("중복");
+    await userEvent.click(screen.getByRole("button", { name: "b.png" }));
+    expect(visible("상호")).toHaveValue("B가게");
+    expect((await save()).ocr_token).toBe("token-b");
+    await userEvent.click(screen.getByRole("button", { name: "a.png" }));
+    expect((await save()).ocr_token).toBe("token-a");
   });
 
   it("1 file with auto-save uses batchReceipts", async () => {
