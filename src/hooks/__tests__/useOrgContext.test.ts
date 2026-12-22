@@ -171,6 +171,15 @@ describe("useOrgContext", () => {
     expect(result.current.loading).toBe(false);
   });
 
+  it("a new user's failed first load is an error, not a failed reload of the previous user", async () => {
+    vi.mocked(loadOrgData).mockResolvedValueOnce(data as never);
+    const { result, rerender } = renderHook(({ id }) => useOrgContext(id), { initialProps: { id: "a" } });
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    vi.mocked(loadOrgData).mockRejectedValueOnce(new Error("실패"));
+    rerender({ id: "b" });
+    await waitFor(() => expect(result.current.error).toBe("실패"));
+  });
+
   it("shows loading again when the user changes", async () => {
     vi.mocked(loadOrgData).mockResolvedValueOnce(data as never);
     const { result, rerender } = renderHook(({ id }) => useOrgContext(id), { initialProps: { id: "a" } });

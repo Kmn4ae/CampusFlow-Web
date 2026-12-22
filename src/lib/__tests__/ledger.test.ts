@@ -20,6 +20,7 @@ import {
   importRoster,
   requestStudentNames,
   listFeeEntries,
+  listRefundEntries,
   setPaymentLinks,
   updateStudent,
 } from "../db/ledger";
@@ -120,6 +121,12 @@ describe("writes", () => {
     await expect(listFeeEntries(1, 4)).resolves.toEqual([{ id: 1 }, { id: 2 }]);
     const eqs = calls[0].ops.filter(([op]) => op === "eq").map(([, a]) => a);
     expect(eqs).toEqual([["org_id", 1], ["kind", "income"], ["category_id", 4]]);
+    expect(calls[0].ops).toContainEqual(["select", ["id, amount", { count: "exact" }]]);
+  });
+
+  it("listRefundEntries reads only id and amount", async () => {
+    await listRefundEntries(1, 8);
+    expect(calls[0].ops).toContainEqual(["select", ["id, amount", { count: "exact" }]]);
   });
 
   it("sends updated_at back as the exact string the DB returned", async () => {
@@ -310,6 +317,9 @@ describe("5-1 행사 참가비 db", () => {
   it("명단을 읽을 수 있으면 참가자·연결·승인된 장부를 읽는다", async () => {
     await loadEventData(1, 2, true);
     expect(new Set(calls.map((c) => c.table))).toEqual(new Set(["event_fees", "event_participants", "event_payments", "ledger_entries"]));
+    const ledger = calls.find((c) => c.table === "ledger_entries")!.ops;
+    expect(ledger).toContainEqual(["select", ["id", { count: "exact" }]]);
+    expect(ledger).toContainEqual(["eq", ["fiscal_year_id", 2]]);
   });
 
   it("RPC 인자 이름: p_event_id/p_rows, p_id, p_transaction_id/p_links(참가자·금액만, 빈 배열은 그대로)", async () => {

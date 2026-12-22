@@ -4,14 +4,13 @@ import { Link, useNavigate } from "react-router";
 import BalanceSummary from "../components/BalanceSummary";
 import { useDepositReview } from "../hooks/useDeposits";
 import { useEvidenceNeeded } from "../hooks/useEvidenceNeeded";
-import { listCategories, listEvents, listLedgerEntries, listTransactions } from "../lib/db/ledger";
+import { listCategories, listEvents, listTransactions } from "../lib/db/ledger";
 import { KIND_LABELS, STATUS_LABELS, formatWon, ledgerTotals } from "../lib/ledgerFormat";
 import type { Category, LedgerEvent, Transaction } from "../types/ledger";
 import type { OrgContextValue } from "../types/org";
 
 interface Loaded {
   rows: Transaction[];
-  entries: Transaction[];
   categories: Category[];
   events: LedgerEvent[];
 }
@@ -39,8 +38,8 @@ export default function LedgerListPage({ ctx }: { ctx: OrgContextValue }) {
     let stale = false;
     setData(null);
     setError(null);
-    Promise.all([listTransactions(yearId), listLedgerEntries(yearId), listCategories(orgId), listEvents(yearId)]).then(
-      ([rows, entries, categories, events]) => !stale && setData({ rows, entries, categories, events }),
+    Promise.all([listTransactions(yearId), listCategories(orgId), listEvents(yearId)]).then(
+      ([rows, categories, events]) => !stale && setData({ rows, categories, events }),
       () => !stale && setError("장부를 불러오지 못했습니다."),
     );
     return () => {
@@ -58,6 +57,8 @@ export default function LedgerListPage({ ctx }: { ctx: OrgContextValue }) {
     (t) => (!kind || t.kind === kind) && (!categoryId || t.category_id === Number(categoryId)) &&
       (!eventId || t.event_id === Number(eventId)) && (!status || t.status === status),
   );
+  // The rows that count in the balance, the same condition as the ledger_entries view
+  const entries = data.rows.filter((t) => t.status === "approved" && t.action === "record");
   const select = "rounded border border-slate-300 px-2 py-1 text-sm";
 
   return (
@@ -101,7 +102,7 @@ export default function LedgerListPage({ ctx }: { ctx: OrgContextValue }) {
           )}
         </div>
       </div>
-      <BalanceSummary totals={ledgerTotals(data.entries)} />
+      <BalanceSummary totals={ledgerTotals(entries)} />
       <div className="flex flex-wrap gap-2">
         <select aria-label="종류" className={select} value={kind} onChange={(e) => setKind(e.target.value)}>
           <option value="">종류 전체</option>

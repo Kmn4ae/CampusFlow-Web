@@ -1,6 +1,6 @@
 import { supabase } from "../supabase";
-import { fetchAll, listLedgerEntries, write } from "./ledger";
-import type { EventFee, EventLink, EventParticipant, EventPayment, ParticipantInput } from "../../types/ledger";
+import { fetchAll, write } from "./ledger";
+import type { EventFee, EventLink, EventParticipant, EventPayment, ParticipantInput, Transaction } from "../../types/ledger";
 
 // 5-1 행사 참가비. Fees are read by every officer of the organization; participants and payment links only by
 // roster readers (RLS), so nothing of them is requested without that access.
@@ -51,7 +51,14 @@ export interface EventData {
 export async function loadEventData(orgId: number, yearId: number, roster: boolean): Promise<EventData> {
   const fees = await listEventFees(yearId);
   if (!roster) return { fees, participants: [], payments: [], approvedIds: new Set() };
-  const [participants, payments, entries] = await Promise.all([listEventParticipants(yearId), listEventPayments(orgId), listLedgerEntries(yearId)]);
+  const [participants, payments, entries] = await Promise.all([
+    listEventParticipants(yearId),
+    listEventPayments(orgId),
+    // only the ids are needed: which rows of the year are approved records
+    fetchAll<Pick<Transaction, "id">>((from, to) =>
+      supabase.from("ledger_entries").select("id", { count: "exact" }).eq("fiscal_year_id", yearId).order("id").range(from, to),
+    ),
+  ]);
   return { fees, participants, payments, approvedIds: new Set(entries.map((e) => e.id)) };
 }
 

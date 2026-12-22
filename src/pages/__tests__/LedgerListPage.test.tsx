@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { countEvidenceNeeded, listBankRows } from "../../lib/db/bank";
-import { listCategories, listEvents, listLedgerEntries, listTransactions, loadFeeData } from "../../lib/db/ledger";
+import { listCategories, listEvents, listTransactions, loadFeeData } from "../../lib/db/ledger";
 import { makeCtx } from "../../test/orgFixtures";
 import type { BankRow } from "../../types/bank";
 import type { Category, Transaction } from "../../types/ledger";
@@ -45,10 +45,21 @@ beforeEach(() => {
     tx(2, {}),
     tx(3, { status: "draft", prior_year_correction: true, duplicate_suspect: true, evidence_path: "u1/evidence/a.jpg" }),
   ]);
-  vi.mocked(listLedgerEntries).mockResolvedValue([tx(1, { kind: "income", category_id: 1, amount: 5000 })]);
 });
 
 describe("LedgerListPage", () => {
+  it("잔액에는 승인된 record 행만 들어간다(승인된 void·미승인 행 제외)", async () => {
+    vi.mocked(listTransactions).mockResolvedValue([
+      tx(1, { kind: "income", category_id: 1, amount: 50000 }),
+      tx(2, { amount: 7000 }),
+      tx(3, { action: "void", amount: 300 }),
+      tx(4, { status: "approving", amount: 11 }),
+    ]);
+    renderPage();
+    await screen.findByRole("table", { name: "거래 목록" });
+    expect(screen.getByText("현재 잔액").parentElement).toHaveTextContent("43,000원");
+  });
+
   it("행사 열을 보여주고 행사로 거른다", async () => {
     const user = userEvent.setup();
     vi.mocked(listTransactions).mockResolvedValue([tx(1, { event_id: 5 }), tx(2, {})]);
