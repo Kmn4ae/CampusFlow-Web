@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import {
   cancelTransaction,
@@ -31,6 +31,14 @@ import { kstDate, kstText } from "../lib/bank";
 import { ENTRY_TYPE_LABELS, REFUND_REASON_LABELS } from "../lib/refund";
 import { notify } from "../components/Toast";
 import EvidenceView from "../components/EvidenceView";
+import Alert from "../components/ui/Alert";
+import Badge from "../components/ui/Badge";
+import Button from "../components/ui/Button";
+import Card from "../components/ui/Card";
+import FormField from "../components/ui/FormField";
+import PageHeader from "../components/ui/PageHeader";
+import Textarea from "../components/ui/Textarea";
+import { STATUS_TONES } from "../components/statusTones";
 import type {
   AuditLogEntry,
   Category,
@@ -97,6 +105,7 @@ export default function TransactionDetailPage({ ctx }: { ctx: OrgContextValue })
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [tick, setTick] = useState(0);
+  const duplicateId = useId();
 
   useEffect(() => {
     if (orgId == null) return;
@@ -135,17 +144,17 @@ export default function TransactionDetailPage({ ctx }: { ctx: OrgContextValue })
     setActionError(null);
   }, [id]);
 
-  if (error) return <p role="alert" className="text-red-600">{error}</p>;
-  if (detail === undefined) return <p className="text-slate-500">불러오는 중…</p>;
-  if (detail === null) return <p role="alert" className="text-red-600">거래를 찾을 수 없습니다.</p>;
+  if (error) return <Alert tone="danger" role="alert">{error}</Alert>;
+  if (detail === undefined) return <p className="text-sm text-ink-muted">불러오는 중…</p>;
+  if (detail === null) return <Alert tone="danger" role="alert">거래를 찾을 수 없습니다.</Alert>;
 
   const { tx, signoffs, history, revisions, names } = detail;
   // The record is opened by id, so it may belong to another organization or year than the one selected above
   if (tx.org_id !== orgId || tx.fiscal_year_id !== ctx.year?.id) {
     return (
       <div className="space-y-2">
-        <p role="alert" className="text-red-600">선택한 조직·연도의 거래가 아닙니다.</p>
-        <Link className="text-sm text-blue-600 underline" to="/ledger">장부 목록으로 돌아가기</Link>
+        <Alert tone="danger" role="alert">선택한 조직·연도의 거래가 아닙니다.</Alert>
+        <Link className="focus-ring rounded text-sm text-brand underline" to="/ledger">장부 목록으로 돌아가기</Link>
       </div>
     );
   }
@@ -210,145 +219,164 @@ export default function TransactionDetailPage({ ctx }: { ctx: OrgContextValue })
     if (tx.decided_at) rows.push(["승인일", day(tx.decided_at)]);
   }
 
+  // Moving on to another row (no change to this one) is kept apart from what is done to this row
+  const movesOn = (a: TransactionAction) => a === "revise";
+  const stateActions = actions.filter((a) => !movesOn(a));
+  // A rejected row has to be corrected before it is submitted again
+  const primary = tx.status === "rejected" && actions.includes("edit") ? "edit" : stateActions.find((a) => a === "submit" || a === "confirm" || a === "approve" || a === "audit");
+  const copyable = !ctx.readOnlyReason && tx.kind !== "carryover" && tx.action === "record";
+  const actionButton = (a: TransactionAction) => (
+    <Button
+      key={a}
+      variant={a === "reject" || a === "void" ? "danger" : a === primary ? "primary" : "secondary"}
+      disabled={busy || ((a === "reject" || a === "void") && isBlankReason(reason))}
+      onClick={() => void run(a)}
+    >
+      {ACTION_LABELS[a]}
+    </Button>
+  );
+  const heading = "text-base font-semibold text-ink";
+  const amountColor = tx.kind === "expense" ? "text-expense" : tx.kind === "income" ? "text-income" : "text-ink";
+  const link = "focus-ring rounded text-sm text-brand underline";
+
   return (
-    <div className="space-y-5">
-      <Link to="/ledger" className="inline-block text-sm text-slate-600 underline">← 장부</Link>
-      <h2 className="text-xl font-semibold text-slate-900">
-        거래 상세
-        {tx.action === "void" && <span className="ml-2 text-sm text-slate-500">(취소 요청)</span>}
-        {tx.prior_year_correction && (
-          <span className="ml-2 rounded bg-amber-100 px-1.5 text-xs text-amber-800">전년도 정정</span>
+    <div className="max-w-3xl space-y-6 break-words break-keep">
+      <PageHeader
+        back={{ to: "/ledger", label: "장부" }}
+        title="거래 상세"
+        badge={
+          <>
+            {tx.action === "void" && <Badge>(취소 요청)</Badge>}
+            {tx.prior_year_correction && <Badge tone="warning">전년도 정정</Badge>}
+          </>
+        }
+      />
+      <Card className="space-y-3">
+        <dl className="grid grid-cols-[5rem_1fr] gap-x-3 gap-y-1.5 text-sm">
+          {rows.map(([k, v]) => (
+            <div key={k} className="contents">
+              <dt className="text-ink-muted">{k}</dt>
+              <dd className={`min-w-0 break-words tabular-nums ${k === "금액" ? `font-semibold ${amountColor}` : "text-ink"}`}>
+                {k === "상태" ? <Badge tone={STATUS_TONES[tx.status]}>{v}</Badge> : v}
+              </dd>
+            </div>
+          ))}
+        </dl>
+        {tx.rejected_reason && <Alert tone="danger">반려 사유: {tx.rejected_reason}</Alert>}
+        {tx.evidence_total != null && tx.evidence_total !== tx.amount && (
+          <p role="status" className="text-sm text-warning">
+            영수증 합계 {formatWon(tx.evidence_total)}과 거래 금액 {formatWon(tx.amount)}이 다릅니다.
+          </p>
         )}
-      </h2>
-      <dl className="grid max-w-lg grid-cols-[6rem_1fr] gap-y-1 text-sm">
-        {rows.map(([k, v]) => (
-          <div key={k} className="contents">
-            <dt className="text-slate-500">{k}</dt>
-            <dd>{v}</dd>
-          </div>
-        ))}
-      </dl>
-      {tx.rejected_reason && <p className="text-sm text-red-600">반려 사유: {tx.rejected_reason}</p>}
+      </Card>
       {tx.duplicate_suspect && (
-        <div role="alert" className="max-w-lg space-y-1 rounded border border-red-200 bg-red-50 p-3 text-sm text-red-800">
-          <p className="font-medium">중복 의심: 장부에 같은 증빙이 이미 있습니다.</p>
-          <p>작성자가 중복 의심을 해제해야 최종 승인할 수 있습니다.</p>
-          {canClear && (
-            <label className="flex items-center gap-2">
-              <input type="checkbox" checked={false} disabled={busy} onChange={() => void clear()} />
-              중복이 아님을 확인합니다
-            </label>
-          )}
-        </div>
+        <Alert tone="danger" role="alert">
+          <div className="space-y-1">
+            <p className="font-medium">중복 의심: 장부에 같은 증빙이 이미 있습니다.</p>
+            <p>작성자가 중복 의심을 해제해야 최종 승인할 수 있습니다.</p>
+            {canClear && (
+              <label className="flex items-center gap-2">
+                <input type="checkbox" id={duplicateId} name={duplicateId} className="h-4 w-4 accent-brand" checked={false} disabled={busy} onChange={() => void clear()} />
+                중복이 아님을 확인합니다
+              </label>
+            )}
+          </div>
+        </Alert>
       )}
       {tx.evidence_path && (
-        <section className="space-y-1">
-          <h3 className="font-medium text-slate-900">증빙</h3>
+        <Card as="section" className="space-y-2">
+          <h3 className={heading}>증빙</h3>
           <EvidenceView path={tx.evidence_path} />
-        </section>
+        </Card>
       )}
-      {refundError && <p role="alert" className="text-sm text-red-600">환불 정보를 불러오지 못했습니다.</p>}
+      {refundError && <Alert tone="danger" role="alert">환불 정보를 불러오지 못했습니다.</Alert>}
       {refundInfo && tx.action === "record" && (refundInfo.refund || refundInfo.evidences.length > 0) && (
         <RefundSection info={refundInfo} amount={tx.amount} />
       )}
-      {tx.evidence_total != null && tx.evidence_total !== tx.amount && (
-        <p role="status" className="text-sm text-amber-700">
-          영수증 합계 {formatWon(tx.evidence_total)}과 거래 금액 {formatWon(tx.amount)}이 다릅니다.
-        </p>
-      )}
       {/* A void row (취소 요청) never has links: "없습니다" there would read as if the original had none */}
       {links && tx.action === "record" && (links.links.length > 0 || categories.some((c) => c.id === tx.category_id && c.student_fee)) && (
-        <section className="max-w-lg space-y-1 text-sm">
-          <h3 className="font-medium text-slate-900">연결된 학생</h3>
+        <Card as="section" className="space-y-2 text-sm">
+          <h3 className={heading}>연결된 학생</h3>
           {links.links.length === 0 ? (
-            <p className="text-slate-500">연결된 학생이 없습니다.</p>
+            <p className="text-ink-muted">연결된 학생이 없습니다.</p>
           ) : (
-            <ul className="divide-y divide-slate-100 rounded border border-slate-200">
+            <ul className="divide-y divide-slate-200/80">
               {links.links.map((l) => {
                 const s = links.students.get(l.student_id);
                 return (
-                  <li key={l.id} className="flex justify-between px-2 py-1">
+                  <li key={l.id} className="flex justify-between gap-3 py-1.5">
                     <span>{s ? `${s.student_no} ${s.name}` : `학생 #${l.student_id}`}</span>
-                    <span>{formatWon(l.amount)}</span>
+                    <span className="whitespace-nowrap tabular-nums">{formatWon(l.amount)}</span>
                   </li>
                 );
               })}
             </ul>
           )}
           {links.links.length > 0 && (
-            <p className="text-xs text-slate-600">
+            <p className="text-xs tabular-nums text-ink-muted">
               합계 {formatWon(links.links.reduce((a, l) => a + l.amount, 0))} · 미연결{" "}
               {formatWon(tx.amount - links.links.reduce((a, l) => a + l.amount, 0))}
             </p>
           )}
-        </section>
+        </Card>
       )}
       {eventLinks && tx.action === "record" && (eventLinks.links.length > 0 || categories.some((c) => c.id === tx.category_id && c.event_fee)) && (
-        <section className="max-w-lg space-y-1 text-sm">
-          <h3 className="font-medium text-slate-900">연결된 참가자</h3>
+        <Card as="section" className="space-y-2 text-sm">
+          <h3 className={heading}>연결된 참가자</h3>
           {eventLinks.links.length === 0 ? (
-            <p className="text-slate-500">연결된 참가자가 없습니다.</p>
+            <p className="text-ink-muted">연결된 참가자가 없습니다.</p>
           ) : (
-            <ul className="divide-y divide-slate-100 rounded border border-slate-200">
+            <ul className="divide-y divide-slate-200/80">
               {eventLinks.links.map((l) => (
-                <li key={l.id} className="flex justify-between px-2 py-1">
+                <li key={l.id} className="flex justify-between gap-3 py-1.5">
                   <span>{eventLinks.labels.get(l.participant_id) || `참가자 #${l.participant_id}`}</span>
-                  <span>{formatWon(l.amount)}</span>
+                  <span className="whitespace-nowrap tabular-nums">{formatWon(l.amount)}</span>
                 </li>
               ))}
             </ul>
           )}
           {eventLinks.links.length > 0 && (
-            <p className="text-xs text-slate-600">
+            <p className="text-xs tabular-nums text-ink-muted">
               합계 {formatWon(eventLinks.links.reduce((a, l) => a + l.amount, 0))} · 미연결{" "}
               {formatWon(tx.amount - eventLinks.links.reduce((a, l) => a + l.amount, 0))}
             </p>
           )}
+        </Card>
+      )}
+      {actionError && <Alert tone="danger" role="alert">{actionError}</Alert>}
+      {(stateActions.length > 0 || needsReason) && (
+        <Card as="section" aria-label="이 거래 처리" className="space-y-3">
+          <h3 className={heading}>이 거래 처리</h3>
+          {needsReason && (
+            <FormField label="사유" help={actions.includes("reject") ? "반려할 때만 필요합니다. 사유를 적어야 반려할 수 있습니다." : "사유를 적어야 취소를 요청할 수 있습니다."}>
+              <Textarea value={reason} onChange={(e) => setReason(e.target.value)} />
+            </FormField>
+          )}
+          <div className="flex flex-wrap gap-2">{stateActions.map(actionButton)}</div>
+        </Card>
+      )}
+      {(copyable || actions.some(movesOn) || tx.replaces_id != null || revisions.length > 0) && (
+        <section aria-label="이어서 하는 작업" className="space-y-2">
+          <h3 className={heading}>이어서 하는 작업</h3>
+          <div className="flex flex-wrap items-center gap-2">
+            {actions.filter(movesOn).map(actionButton)}
+            {copyable && <Button onClick={() => navigate(`/ledger/new?like=${tx.id}`)}>같은 항목·행사로 하나 더</Button>}
+          </div>
+          {(tx.replaces_id != null || revisions.length > 0) && (
+            <p className="flex flex-wrap gap-3">
+              {tx.replaces_id != null && <Link className={link} to={`/ledger/${tx.replaces_id}`}>원본 보기</Link>}
+              {revisions.map((r) => (
+                <Link key={r.id} className={link} to={`/ledger/${r.id}`}>
+                  수정본 #{r.id} ({STATUS_LABELS[r.status]})
+                </Link>
+              ))}
+            </p>
+          )}
         </section>
       )}
-      {(tx.replaces_id != null || revisions.length > 0) && (
-        <p className="space-x-3 text-sm">
-          {tx.replaces_id != null && (
-            <Link className="text-blue-600 underline" to={`/ledger/${tx.replaces_id}`}>원본 보기</Link>
-          )}
-          {revisions.map((r) => (
-            <Link key={r.id} className="text-blue-600 underline" to={`/ledger/${r.id}`}>
-              수정본 #{r.id} ({STATUS_LABELS[r.status]})
-            </Link>
-          ))}
-        </p>
-      )}
-      {needsReason && (
-        <label className="block max-w-lg text-sm">
-          사유
-          <textarea className="w-full rounded border border-slate-300 px-2 py-1" value={reason} onChange={(e) => setReason(e.target.value)} />
-        </label>
-      )}
-      {actionError && <p role="alert" className="text-sm text-red-600">{actionError}</p>}
-      <div className="flex flex-wrap gap-2">
-        {!ctx.readOnlyReason && tx.kind !== "carryover" && tx.action === "record" && (
-          <button
-            type="button"
-            onClick={() => navigate(`/ledger/new?like=${tx.id}`)}
-            className="rounded border border-slate-300 px-3 py-1.5 text-sm"
-          >
-            같은 항목·행사로 하나 더
-          </button>
-        )}
-        {actions.map((a) => (
-          <button
-            key={a}
-            type="button"
-            disabled={busy || ((a === "reject" || a === "void") && isBlankReason(reason))}
-            onClick={() => void run(a)}
-            className="rounded border border-slate-300 px-3 py-1.5 text-sm disabled:opacity-50"
-          >
-            {ACTION_LABELS[a]}
-          </button>
-        ))}
-      </div>
-      <section>
-        <h3 className="mb-1 font-medium text-slate-900">서명 이력</h3>
+      <Card as="section" className="space-y-2">
+        <h3 className={heading}>서명 이력</h3>
+        {signoffs.length === 0 && <p className="text-sm text-ink-muted">아직 서명이 없습니다.</p>}
         <ul className="space-y-1 text-sm">
           {signoffs.map((s) => (
             <li key={s.id}>
@@ -357,9 +385,9 @@ export default function TransactionDetailPage({ ctx }: { ctx: OrgContextValue })
             </li>
           ))}
         </ul>
-      </section>
-      <section>
-        <h3 className="mb-1 font-medium text-slate-900">변경 이력</h3>
+      </Card>
+      <Card as="section" className="space-y-2">
+        <h3 className={heading}>변경 이력</h3>
         <ul className="space-y-2 text-sm">
           {refundInfo?.history.map((h) => (
             <li key={`l${h.id}`}>
@@ -369,7 +397,7 @@ export default function TransactionDetailPage({ ctx }: { ctx: OrgContextValue })
           {history.map((h) => (
             <li key={h.id}>
               {kstText(h.created_at)} · {who(h.actor)}
-              <ul className="ml-4 list-disc">
+              <ul className="ml-4 list-disc break-words">
                 {auditChanges(h, catNames, eventNames).map((c) => (
                   <li key={c.field}>
                     {c.label}: {c.before || "없음"} → {c.after || "없음"}
@@ -379,7 +407,7 @@ export default function TransactionDetailPage({ ctx }: { ctx: OrgContextValue })
             </li>
           ))}
         </ul>
-      </section>
+      </Card>
     </div>
   );
 }
@@ -390,28 +418,28 @@ function RefundSection({ info, amount }: { info: Awaited<ReturnType<typeof loadR
   const snap = refund?.applied_rule_snapshot ?? {};
   const adjustment = typeof snap.reason === "string" ? snap.reason : "";
   return (
-    <section aria-label="학생 환불" className="max-w-lg space-y-2 text-sm">
+    <Card as="section" aria-label="학생 환불" className="space-y-2 text-sm">
       {refund && (
         <>
-          <h3 className="font-medium text-slate-900">학생 환불</h3>
-          <dl className="grid grid-cols-[8rem_1fr] gap-y-1">
-            <dt className="text-slate-500">환불받는 학생</dt>
+          <h3 className="text-base font-semibold text-ink">학생 환불</h3>
+          <dl className="grid grid-cols-[7rem_1fr] gap-x-3 gap-y-1 tabular-nums">
+            <dt className="text-ink-muted">환불받는 학생</dt>
             <dd>{student ? `${student.student_no} ${student.name} (${ENTRY_TYPE_LABELS[student.entry_type]})` : `학생 #${refund.student_id}`}</dd>
-            <dt className="text-slate-500">사유</dt>
+            <dt className="text-ink-muted">사유</dt>
             <dd>{REFUND_REASON_LABELS[refund.reason]}</dd>
-            <dt className="text-slate-500">등록한 학기 수</dt>
+            <dt className="text-ink-muted">등록한 학기 수</dt>
             <dd>{refund.consumed_semesters}</dd>
-            <dt className="text-slate-500">환불율</dt>
+            <dt className="text-ink-muted">환불율</dt>
             <dd>{Math.round(Number(refund.applied_rate) * 1000) / 10}%</dd>
-            <dt className="text-slate-500">뺀 개인 물품</dt>
+            <dt className="text-ink-muted">뺀 개인 물품</dt>
             <dd>{refund.deducted_items.length === 0 ? "없음" : refund.deducted_items.map((i) => `${i.name} ${i.qty}개(${formatWon(i.unit_cost)})`).join(", ")}</dd>
-            <dt className="text-slate-500">계산 금액</dt>
+            <dt className="text-ink-muted">계산 금액</dt>
             <dd>{formatWon(refund.calculated_amount)}</dd>
-            <dt className="text-slate-500">실제 지급</dt>
+            <dt className="text-ink-muted">실제 지급</dt>
             <dd>{formatWon(amount)}</dd>
             {amount !== refund.calculated_amount && (
               <>
-                <dt className="text-slate-500">조정 사유</dt>
+                <dt className="text-ink-muted">조정 사유</dt>
                 <dd>{adjustment || "(없음)"}</dd>
               </>
             )}
@@ -420,7 +448,7 @@ function RefundSection({ info, amount }: { info: Awaited<ReturnType<typeof loadR
       )}
       {evidences.length > 0 && (
         <div className="space-y-2">
-          <h3 className="font-medium text-slate-900">추가 증빙 ({evidences.length})</h3>
+          <h3 className="text-base font-semibold text-ink">추가 증빙 ({evidences.length})</h3>
           <ul className="space-y-2">
             {evidences.map((e) => (
               <li key={e.id} className="space-y-1">
@@ -431,6 +459,6 @@ function RefundSection({ info, amount }: { info: Awaited<ReturnType<typeof loadR
           </ul>
         </div>
       )}
-    </section>
+    </Card>
   );
 }

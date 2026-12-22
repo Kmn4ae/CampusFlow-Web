@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { evidenceUrl, isPdf } from "../lib/db/ledger";
+import Alert from "./ui/Alert";
 
 /** An attached evidence file: image preview or PDF link through a short-lived signed URL. */
 export default function EvidenceView({ path }: { path: string }) {
@@ -27,15 +28,15 @@ export default function EvidenceView({ path }: { path: string }) {
     };
   }, [path]);
 
-  if (failed) return <p role="alert" className="text-sm text-red-600">증빙을 불러오지 못했습니다.</p>;
-  if (!url) return <p className="text-sm text-slate-500">증빙을 불러오는 중…</p>;
+  if (failed) return <Alert tone="danger" role="alert">증빙을 불러오지 못했습니다.</Alert>;
+  if (!url) return <p className="text-sm text-ink-muted">증빙을 불러오는 중…</p>;
   return isPdf(path) ? (
-    <a href={url} target="_blank" rel="noreferrer" className="text-sm text-blue-600 underline">
+    <a href={url} target="_blank" rel="noreferrer" className="focus-ring rounded text-sm text-brand underline">
       증빙 PDF 열기
     </a>
   ) : (
-    <a href={url} target="_blank" rel="noreferrer" className="block w-fit">
-      <img src={url} alt="증빙" className="max-h-80 rounded border border-slate-200" />
+    <a href={url} target="_blank" rel="noreferrer" className="focus-ring block w-fit rounded">
+      <img src={url} alt="증빙" className="max-h-80 max-w-full rounded-lg border border-slate-200/80" />
     </a>
   );
 }

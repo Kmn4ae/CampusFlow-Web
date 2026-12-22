@@ -216,6 +216,14 @@ describe("TransactionFormPage", () => {
     expect(saveDraft).toHaveBeenCalledWith(expect.objectContaining({ replaces_id: 7, event_id: 6 }));
   });
 
+  it("반려된 거래를 고칠 때 반려 사유를 보여 준다", async () => {
+    vi.mocked(loadTransactionDetail).mockResolvedValue({
+      tx: { ...approved, status: "rejected", rejected_reason: "금액 오류" }, actions: ["edit"], signoffs: [], history: [], revisions: [], names: new Map(), isAuthor: true,
+    });
+    renderPage(makeCtx(), "/ledger/7/edit");
+    expect(await screen.findByText("반려 사유: 금액 오류")).toBeInTheDocument();
+  });
+
   it("저장된 숨긴 행사·항목은 다른 값을 골랐다가도 다시 고를 수 있다", async () => {
     const user = userEvent.setup();
     vi.mocked(listCategories).mockResolvedValue([...cats, { ...cats[0], id: 3, name: "옛 항목", hidden: true }]);
@@ -1174,6 +1182,16 @@ describe("학생 환불 (5-2)", () => {
     expect(link).toMatchObject({ reason: "overpayment", applied_rate: 1, calculated_amount: 50000, deducted_items: [] });
   });
 
+  it("증빙이 없는 환불은 제출 버튼에만 이유를 단다", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await openRefund(user);
+    await semesters(user, "1");
+    expect(screen.getByRole("button", { name: "임시저장" })).toBeEnabled(); // a draft needs no evidence
+    expect(screen.getByRole("button", { name: "저장 후 제출" })).toHaveAccessibleDescription("증빙을 붙여야 제출할 수 있습니다. 임시저장은 할 수 있습니다.");
+    expect(screen.getByRole("button", { name: "임시저장" })).not.toHaveAttribute("aria-describedby");
+  });
+
   it("환불에는 위쪽 일반 증빙 칸이 없다(학적 서류가 지난 임원에게 열리지 않도록 추가 증빙으로만 받는다)", async () => {
     const user = userEvent.setup();
     renderPage();
@@ -1405,5 +1423,23 @@ describe("예산 Soft Warning", () => {
     await user.type(screen.getByLabelText("금액"), "5500");
     expect(await screen.findByText(/예산 초과 주의/)).toHaveTextContent("이 수정으로 늘어나는 금액");
     expect(screen.getByText(/예산 초과 주의/)).toHaveTextContent("500원을 넘습니다");
+  });
+
+  it("버튼이 꺼진 이유를 버튼에 이어 보여주고, 켜지면 없앤다", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByLabelText("금액");
+    const draft = screen.getByRole("button", { name: "임시저장" });
+    const submit = screen.getByRole("button", { name: "저장 후 제출" });
+    expect(draft).toHaveAccessibleDescription("항목을 골라야 저장할 수 있습니다.");
+    await user.selectOptions(screen.getByLabelText("항목"), "2");
+    expect(draft).toHaveAccessibleDescription("금액을 바르게 적어야 저장할 수 있습니다.");
+    await user.type(screen.getByLabelText("금액"), "1000");
+    expect(submit).toHaveAccessibleDescription("적요를 적어야 저장할 수 있습니다.");
+    await user.type(screen.getByLabelText("적요"), "간식");
+    expect(draft).toBeEnabled();
+    expect(submit).toBeEnabled();
+    expect(draft).not.toHaveAttribute("aria-describedby");
+    expect(submit).not.toHaveAttribute("aria-describedby");
   });
 });

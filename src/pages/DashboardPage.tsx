@@ -1,5 +1,11 @@
 import { useEffect, useState } from "react";
+import { CheckCircle2, ChevronRight, CircleAlert } from "lucide-react";
 import { Link } from "react-router";
+import Alert from "../components/ui/Alert";
+import Badge from "../components/ui/Badge";
+import { buttonClass } from "../components/ui/Button";
+import Card from "../components/ui/Card";
+import PageHeader from "../components/ui/PageHeader";
 import BalanceSummary from "../components/BalanceSummary";
 import { useDepositReview } from "../hooks/useDeposits";
 import { useEvidenceNeeded } from "../hooks/useEvidenceNeeded";
@@ -91,86 +97,94 @@ export default function DashboardPage({ ctx }: { ctx: OrgContextValue }) {
     };
   }, [yearId, priorId, ctx.userId]);
 
-  if (!organization || !year) return <p className="text-slate-500">선택된 학과 또는 회계연도가 없습니다.</p>;
+  if (!organization || !year) return <p className="text-sm text-ink-muted">선택된 학과 또는 회계연도가 없습니다.</p>;
   const exec = budget && budget.yearId === year.id ? budget.exec : null;
 
+  // What needs doing first; a count of zero stays a link, only quieter
+  const todos: { to: string; text: string; open: boolean }[] = [];
+  if (prior && handover?.yearId === year.id) {
+    todos.push({ to: "/ledger/closing", text: `${year.year}년도 인수인계 확인 필요 (${prior.year}년도 마감)`, open: true });
+  }
+  if (ledger) todos.push({ to: "/inbox", text: `승인 요청 대기 ${ledger.inbox}건`, open: ledger.inbox > 0 });
+  if (roster && evidence != null) todos.push({ to: "/ledger/bank", text: `증빙 필요 ${evidence}건`, open: evidence > 0 });
+  if (roster && deposits != null && deposits > 0) todos.push({ to: "/ledger/bank", text: `입금 확인 필요 ${deposits}건`, open: true });
+  if (roster && alerts) {
+    todos.push({
+      to: "/students",
+      text: `학생 명단 특이사항 · 미납 ${alerts.unpaid}명 · 금액 불일치 ${alerts.mismatch}명 · 상태 확인 필요 ${alerts.unknown}명`,
+      open: alerts.unpaid + alerts.mismatch + alerts.unknown > 0,
+    });
+  }
+  todos.sort((a, b) => Number(b.open) - Number(a.open));
+
   return (
-    <div className="space-y-6">
-      <section>
-        <h2 className="text-xl font-semibold text-slate-900">{organization.name}</h2>
-        <p className="mt-1 text-sm text-slate-600">
-          {year.year}년도{year.cabinet_name && ` · ${year.cabinet_name}`}
-        </p>
-        <p className="text-sm text-slate-600">
-          {year.starts_on} ~ {year.ends_on}
-        </p>
-        <span className="mt-2 inline-block rounded bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-700">
-          {readOnlyReason ? READ_ONLY_LABELS[readOnlyReason] : STATUS_LABELS[year.status]}
-        </span>
-      </section>
-      <section>
-        {ledgerError && <p role="alert" className="text-sm text-red-600">장부 정보를 불러오지 못했습니다.</p>}
+    <div className="space-y-6 break-words break-keep">
+      <PageHeader
+        title={organization.name}
+        badge={<Badge tone={readOnlyReason ? "neutral" : "brand"}>{readOnlyReason ? READ_ONLY_LABELS[readOnlyReason] : STATUS_LABELS[year.status]}</Badge>}
+        subtitle={
+          <>
+            <span className="block">{year.year}년도{year.cabinet_name && ` · ${year.cabinet_name}`}</span>
+            <span className="block tabular-nums">{year.starts_on} ~ {year.ends_on}</span>
+          </>
+        }
+      />
+      <section className="space-y-3">
+        {ledgerError && <Alert tone="danger" role="alert">장부 정보를 불러오지 못했습니다.</Alert>}
         {ledger && (
-          <div className="space-y-3">
+          <>
             <BalanceSummary totals={ledger.totals} selected={metric} onSelect={(m) => setMetric((cur) => (cur === m ? null : m))} />
             {metric && (
               <LedgerDetail metric={metric} entries={ledger.entries} categories={ledger.categories} totals={ledger.totals} year={year} />
             )}
-          </div>
+          </>
         )}
       </section>
       {exec && (
-        <section aria-label="예산 집행" className="space-y-2 text-sm">
-          <p>
-            <span className="font-medium text-slate-900">예산 집행 · 확정 집행률 {percentText(exec.summary.execution_rate_pct)}</span>
-            <span className="text-slate-600">
-              {" "}(예산 {formatWon(exec.summary.planned_krw)} · 확정 {formatWon(exec.summary.confirmed_krw)} · 결재 진행 {formatWon(exec.summary.pending_krw)})
-            </span>{" "}
-            <Link to="/ledger/budget" className="underline">예산 보기</Link>
+        <Card as="section" aria-label="예산 집행" className="space-y-3 text-sm">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-base font-semibold text-ink">예산 집행 · 확정 집행률 {percentText(exec.summary.execution_rate_pct)}</h3>
+            <Link to="/ledger/budget" className={buttonClass("secondary", "sm")}>예산 보기</Link>
+          </div>
+          <p className="tabular-nums text-ink-muted">
+            예산 {formatWon(exec.summary.planned_krw)} · 확정 {formatWon(exec.summary.confirmed_krw)} · 결재 진행 {formatWon(exec.summary.pending_krw)}
           </p>
-          <ul className="space-y-0.5">
+          <ul className="space-y-1">
             {attentionLines(exec).map(({ line, pending }) => (
-              <li key={line.id}>
+              <li key={line.id} className="tabular-nums text-ink">
                 {lineLabel(line)} {percentText(line.execution_rate_pct)}
                 <LevelBadge planned={line.planned_krw} confirmed={line.confirmed_krw} />
-                {pending && <span className="ml-2 text-xs text-red-700">결재 진행 포함 시 초과</span>}
+                {pending && <span className="ml-2 text-xs text-danger">결재 진행 포함 시 초과</span>}
               </li>
             ))}
           </ul>
-        </section>
+        </Card>
       )}
-      <section aria-label="처리할 일" className="space-y-1 text-sm">
-        {prior && handover?.yearId === year.id && (
-          <p>
-            <Link to="/ledger/closing" className="font-medium text-slate-900 underline">
-              {year.year}년도 인수인계 확인 필요 ({prior.year}년도 마감)
-            </Link>
-          </p>
-        )}
-        {ledger && (
-          <p>
-            <Link to="/inbox" className="font-medium text-slate-900 underline">승인 요청 대기 {ledger.inbox}건</Link>
-          </p>
-        )}
-        {roster && evidence != null && (
-          <p>
-            <Link to="/ledger/bank" className="font-medium text-slate-900 underline">증빙 필요 {evidence}건</Link>
-          </p>
-        )}
-        {roster && deposits != null && deposits > 0 && (
-          <p>
-            <Link to="/ledger/bank" className="font-medium text-slate-900 underline">입금 확인 필요 {deposits}건</Link>
-          </p>
-        )}
-        {roster && rosterError && <p role="alert" className="text-red-600">학생 명단 정보를 불러오지 못했습니다.</p>}
-        {roster && alerts && (
-          <p>
-            <Link to="/students" className="font-medium text-slate-900 underline">
-              학생 명단 특이사항 · 미납 {alerts.unpaid}명 · 금액 불일치 {alerts.mismatch}명 · 상태 확인 필요 {alerts.unknown}명
-            </Link>
-          </p>
-        )}
-      </section>
+      {(todos.length > 0 || (roster && rosterError)) && (
+        <Card as="section" aria-label="처리할 일" className="space-y-3 text-sm">
+          <h3 className="text-base font-semibold text-ink">처리할 일</h3>
+          {roster && rosterError && <Alert tone="danger" role="alert">학생 명단 정보를 불러오지 못했습니다.</Alert>}
+          <ul className="space-y-1.5">
+            {todos.map(({ to, text, open }) => {
+              const Icon = open ? CircleAlert : CheckCircle2;
+              return (
+                <li key={text}>
+                  <Link
+                    to={to}
+                    className={`focus-ring flex items-center gap-2 rounded-lg px-3 py-2 hover:bg-surface ${
+                      open ? "font-medium text-ink" : "text-ink-muted"
+                    }`}
+                  >
+                    <Icon className={`h-4 w-4 shrink-0 ${open ? "text-warning" : ""}`} aria-hidden />
+                    <span className="min-w-0 flex-1">{text}</span>
+                    <ChevronRight className="h-4 w-4 shrink-0 text-ink-subtle" aria-hidden />
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+        </Card>
+      )}
     </div>
   );
 }

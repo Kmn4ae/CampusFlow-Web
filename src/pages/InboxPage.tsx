@@ -1,6 +1,12 @@
 import { useEffect, useState } from "react";
 import { Link } from "react-router";
 import RequestsPanel from "../components/RequestsPanel";
+import { STATUS_TONES } from "../components/statusTones";
+import Alert from "../components/ui/Alert";
+import Badge from "../components/ui/Badge";
+import Card from "../components/ui/Card";
+import EmptyState from "../components/ui/EmptyState";
+import PageHeader from "../components/ui/PageHeader";
 import { myInbox } from "../lib/db/ledger";
 import { KIND_LABELS, STATUS_LABELS, formatWon } from "../lib/ledgerFormat";
 import type { Transaction } from "../types/ledger";
@@ -26,37 +32,37 @@ export default function InboxPage({ ctx }: { ctx: OrgContextValue }) {
     };
   }, [yearId]);
 
-  if (!ctx.year) return <p className="text-slate-500">선택된 회계연도가 없습니다.</p>;
+  if (!ctx.year) return <p className="text-sm text-ink-muted">선택된 회계연도가 없습니다.</p>;
 
   return (
-    <div className="space-y-6">
-      <h2 className="text-xl font-semibold text-slate-900">승인 요청</h2>
-      <section aria-label="거래 승인 요청" className="space-y-2">
-        <h3 className="font-medium text-slate-900">거래</h3>
+    <div className="space-y-6 break-words break-keep">
+      <PageHeader title="승인 요청" />
+      <Card as="section" aria-label="거래 승인 요청" className="space-y-2">
+        <h3 className="text-base font-semibold text-ink">거래</h3>
         {error ? (
-          <p role="alert" className="text-red-600">{error}</p>
+          <Alert tone="danger" role="alert">{error}</Alert>
         ) : !rows ? (
-          <p className="text-slate-500">불러오는 중…</p>
+          <p className="text-sm text-ink-muted">불러오는 중…</p>
         ) : rows.length === 0 ? (
-          <p className="text-sm text-slate-500">처리할 거래가 없습니다.</p>
+          <EmptyState title="처리할 거래가 없습니다." />
         ) : (
-          <ul className="divide-y divide-slate-100 rounded-lg border border-slate-200 bg-white text-sm">
+          <ul className="divide-y divide-slate-200/80 text-sm">
             {rows.map((t) => (
               <li key={t.id}>
-                <Link to={`/ledger/${t.id}`} className="flex flex-wrap items-center gap-x-4 px-3 py-2 hover:bg-slate-50">
-                  <span className="text-slate-500">{t.occurred_on}</span>
-                  <span>{KIND_LABELS[t.kind]}</span>
-                  <span className="min-w-0 flex-1 truncate font-medium text-slate-900">{t.summary}</span>
-                  <span>{formatWon(t.amount)}</span>
-                  <span className="text-slate-600">{STATUS_LABELS[t.status]}</span>
+                <Link to={`/ledger/${t.id}`} className="focus-ring flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg px-2 py-2.5 hover:bg-surface">
+                  <span className="tabular-nums text-ink-muted">{t.occurred_on}</span>
+                  <span className="text-ink-muted">{KIND_LABELS[t.kind]}</span>
+                  <span className="flex-1 font-medium text-ink max-sm:order-last max-sm:basis-full sm:min-w-24 sm:truncate">{t.summary}</span>
+                  <span className={`tabular-nums ${t.kind === "expense" ? "text-expense" : t.kind === "income" ? "text-income" : "text-ink"}`}>{formatWon(t.amount)}</span>
+                  <Badge tone={STATUS_TONES[t.status]}>{STATUS_LABELS[t.status]}</Badge>
                 </Link>
               </li>
             ))}
           </ul>
         )}
-      </section>
+      </Card>
       <section aria-label="변경 요청" className="space-y-2">
-        <h3 className="font-medium text-slate-900">변경 요청</h3>
+        <h3 className="text-base font-semibold text-ink">변경 요청</h3>
         <RequestsPanel ctx={ctx} />
       </section>
     </div>

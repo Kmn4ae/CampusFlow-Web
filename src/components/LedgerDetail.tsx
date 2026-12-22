@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { axisTicks, byCategory, monthBars, monthly, type BarRow, type MonthRow } from "../lib/ledgerCharts";
 import { formatWon } from "../lib/ledgerFormat";
+import Card from "./ui/Card";
+import { Table, Td, Th } from "./ui/Table";
 import type { Category, LedgerTotals, Transaction } from "../types/ledger";
 import type { FiscalYear } from "../types/org";
 
@@ -11,20 +13,25 @@ const pct = (share: number) => `${Math.round(share * 100)}%`;
 /** Horizontal bars, widths relative to the largest value; amounts and shares stay readable as text. */
 function Bars({ title, rows, color }: { title: string; rows: BarRow[]; color: string }) {
   const max = Math.max(...rows.map((r) => Math.abs(r.value)), 1);
+  // One column set for the whole chart: a 0원 row keeps its 0% so the amounts stay aligned
+  const shares = rows.some((r) => r.share > 0);
   return (
-    <figure className="space-y-1">
-      <figcaption className="text-sm font-medium text-slate-900">{title}</figcaption>
+    <figure className="space-y-2">
+      <figcaption className="text-sm font-semibold text-ink">{title}</figcaption>
       <ul className="space-y-1">
         {rows.map((r) => (
-          <li key={r.label} className="grid grid-cols-[6rem_1fr_9rem] items-center gap-2 text-xs">
-            <span className="truncate text-slate-600">{r.label}</span>
-            <span className="h-3 rounded bg-slate-100">
+          <li
+            key={r.label}
+            className={`grid items-center gap-2 text-xs ${
+              shares ? "grid-cols-[4.5rem_1fr_6.5rem_2.25rem] sm:grid-cols-[6rem_1fr_7rem_2.5rem]" : "grid-cols-[4.5rem_1fr_6.5rem] sm:grid-cols-[6rem_1fr_7rem]"
+            }`}
+          >
+            <span className="truncate text-ink-muted">{r.label}</span>
+            <span className="h-3 rounded bg-surface-muted">
               <span className={`block h-3 rounded ${color}`} style={{ width: `${(Math.abs(r.value) / max) * 100}%` }} />
             </span>
-            <span className="text-right text-slate-700">
-              {formatWon(r.value)}
-              {r.share > 0 && <span className="ml-1 text-slate-400">{pct(r.share)}</span>}
-            </span>
+            <span className="text-right tabular-nums text-ink">{formatWon(r.value)}</span>
+            {shares && <span className="text-right tabular-nums text-ink-subtle">{pct(r.share)}</span>}
           </li>
         ))}
       </ul>
@@ -50,11 +57,11 @@ function BalanceLine({ rows }: { rows: MonthRow[] }) {
   const last = rows[rows.length - 1];
   return (
     <figure className="space-y-1">
-      <figcaption className="text-sm font-medium text-slate-900">월별 누적 잔액</figcaption>
+      <figcaption className="pb-3 text-sm font-semibold text-ink">월별 누적 잔액</figcaption>
       <div className="relative h-48 pl-24">
         {ticks.map((t) => (
           <div key={t} className="absolute left-0 right-0" style={{ top: `${top(t)}%` }}>
-            <span className="absolute left-0 w-[5.5rem] -translate-y-1/2 text-right text-xs text-slate-500">{formatWon(t)}</span>
+            <span className="absolute left-0 w-[5.5rem] -translate-y-1/2 text-right text-xs tabular-nums text-ink-muted">{formatWon(t)}</span>
             <span className={`absolute left-24 right-0 border-t ${t === 0 ? "border-slate-400" : "border-slate-200"}`} />
           </div>
         ))}
@@ -68,7 +75,7 @@ function BalanceLine({ rows }: { rows: MonthRow[] }) {
           >
             <polyline
               fill="none"
-              stroke="#0f172a"
+              className="stroke-brand"
               strokeWidth="2"
               vectorEffect="non-scaling-stroke"
               points={rows.map((r, i) => `${left(i)},${top(r.balance)}`).join(" ")}
@@ -77,7 +84,7 @@ function BalanceLine({ rows }: { rows: MonthRow[] }) {
           {rows.map((r, i) => (
             <span
               key={r.key}
-              className={`absolute h-2 w-2 -translate-x-1/2 -translate-y-1/2 rounded-full ${at === i ? "bg-slate-900 ring-4 ring-slate-900/20" : "bg-slate-700"}`}
+              className={`absolute h-2 w-2 -translate-x-1/2 -translate-y-1/2 rounded-full ${at === i ? "bg-brand ring-4 ring-brand/20" : "bg-brand"}`}
               style={{ left: `${left(i)}%`, top: `${top(r.balance)}%` }}
             />
           ))}
@@ -91,14 +98,14 @@ function BalanceLine({ rows }: { rows: MonthRow[] }) {
                 onMouseLeave={() => setAt(null)}
                 onFocus={() => setAt(i)}
                 onBlur={() => setAt(null)}
-                className={`flex-1 outline-none ${at === i ? "bg-slate-900/5" : ""}`}
+                className={`flex-1 outline-none ${at === i ? "bg-brand/5" : ""}`}
               />
             ))}
           </ul>
           {at != null && (
             <div
               role="tooltip"
-              className={`pointer-events-none absolute top-1 z-10 whitespace-nowrap rounded-md bg-slate-900 px-2 py-1 text-xs text-white shadow ${
+              className={`pointer-events-none absolute top-1 z-10 whitespace-nowrap rounded-md bg-ink px-2 py-1 text-xs tabular-nums text-white shadow ${
                 at < rows.length / 2 ? "" : "-translate-x-full"
               }`}
               style={{ left: `${left(at)}%` }}
@@ -111,10 +118,11 @@ function BalanceLine({ rows }: { rows: MonthRow[] }) {
           )}
         </div>
       </div>
-      <div className="flex pl-24 text-xs text-slate-500">
+      <div className="flex pl-24 text-xs text-ink-muted">
         {rows.map((r) => (
-          <span key={r.key} className="flex-1 text-center">
-            {r.label}
+          <span key={r.key} className="flex-1 whitespace-nowrap text-center">
+            {r.label.replace("월", "")}
+            <span className="max-sm:hidden">월</span>
           </span>
         ))}
       </div>
@@ -122,7 +130,7 @@ function BalanceLine({ rows }: { rows: MonthRow[] }) {
   );
 }
 
-const Empty = ({ text }: { text: string }) => <p className="text-sm text-slate-500">{text}</p>;
+const Empty = ({ text }: { text: string }) => <p className="text-sm text-ink-muted">{text}</p>;
 
 /** The panel under the dashboard cards for the selected card. entries: ledger_entries of the year (approved). */
 export default function LedgerDetail({
@@ -141,6 +149,7 @@ export default function LedgerDetail({
   const months = monthly(entries, year);
   const names = new Map(categories.map((c) => [c.id, c.name]));
   let body;
+  let summary; // the month table brings its own box, so it sits outside the card
   if (metric === "carryover") {
     const rows = entries.filter((e) => e.kind === "carryover");
     body = (
@@ -148,7 +157,7 @@ export default function LedgerDetail({
         {rows.length === 0 ? (
           <Empty text="승인된 이월금이 없습니다." />
         ) : (
-          <ul className="text-sm">
+          <ul className="space-y-1 text-sm tabular-nums text-ink">
             {rows.map((e) => (
               <li key={e.id}>
                 {e.occurred_on} · {e.summary} · {formatWon(e.amount)}
@@ -158,7 +167,7 @@ export default function LedgerDetail({
         )}
         <Bars
           title="자금 구성"
-          color="bg-slate-700"
+          color="bg-ink-muted"
           rows={[
             { label: "이월금", value: totals.carryover, share: 0 },
             { label: "수입", value: totals.income, share: 0 },
@@ -170,7 +179,7 @@ export default function LedgerDetail({
     );
   } else if (metric === "income" || metric === "expense") {
     const word = metric === "income" ? "수입" : "지출";
-    const color = metric === "income" ? "bg-emerald-600" : "bg-rose-600";
+    const color = metric === "income" ? "bg-income" : "bg-expense";
     const cats = byCategory(entries, metric, names);
     body =
       cats.length === 0 ? (
@@ -182,38 +191,34 @@ export default function LedgerDetail({
         </>
       );
   } else {
-    body =
-      entries.length === 0 ? (
-        <Empty text="승인된 거래가 없습니다." />
-      ) : (
-        <>
-          <BalanceLine rows={months} />
-          <table className="w-full text-xs" aria-label="월별 수입·지출 요약">
-            <thead className="text-slate-500">
-              <tr>
-                <th className="text-left font-normal">월</th>
-                <th className="text-right font-normal">수입</th>
-                <th className="text-right font-normal">지출</th>
-                <th className="text-right font-normal">월말 잔액</th>
-              </tr>
-            </thead>
-            <tbody>
-              {months.map((r) => (
-                <tr key={r.key} className="border-t border-slate-100">
-                  <td>{r.label}</td>
-                  <td className="text-right text-emerald-700">{formatWon(r.income)}</td>
-                  <td className="text-right text-rose-700">{formatWon(r.expense)}</td>
-                  <td className="text-right">{formatWon(r.balance)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </>
-      );
+    body = entries.length === 0 ? <Empty text="승인된 거래가 없습니다." /> : <BalanceLine rows={months} />;
+    summary = entries.length > 0 && (
+      <Table className="[&_td]:px-2 [&_th]:px-2" aria-label="월별 수입·지출 요약">
+        <thead>
+          <tr>
+            <Th>월</Th>
+            <Th numeric>수입</Th>
+            <Th numeric>지출</Th>
+            <Th numeric>월말 잔액</Th>
+          </tr>
+        </thead>
+        <tbody>
+          {months.map((r) => (
+            <tr key={r.key}>
+              <Td className="whitespace-nowrap">{r.label}</Td>
+              <Td numeric className="text-income">{formatWon(r.income)}</Td>
+              <Td numeric className="text-expense">{formatWon(r.expense)}</Td>
+              <Td numeric>{formatWon(r.balance)}</Td>
+            </tr>
+          ))}
+        </tbody>
+      </Table>
+    );
   }
   return (
-    <section aria-label="상세 그래프" className="space-y-4 rounded-lg border border-slate-200 bg-white p-4">
-      {body}
+    <section aria-label="상세 그래프" className="space-y-3">
+      <Card className="space-y-4">{body}</Card>
+      {summary}
     </section>
   );
 }

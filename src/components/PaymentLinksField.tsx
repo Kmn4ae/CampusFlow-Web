@@ -2,6 +2,9 @@ import { useState } from "react";
 import { formatWon, MAX_AMOUNT } from "../lib/ledgerFormat";
 import { checkPaymentAgainstCohort, cohortLabel, remaining, STUDENT_STATUS_LABELS, type StudentFee } from "../lib/fees";
 import type { Student } from "../types/ledger";
+import Button from "./ui/Button";
+import FormField from "./ui/FormField";
+import Input from "./ui/Input";
 
 /** One linked student in the form; amount stays the typed text until saved. */
 export interface LinkDraft {
@@ -49,35 +52,32 @@ export default function PaymentLinksField({
   const q = query.trim();
   const matches = q === "" ? [] : students.filter((s) => !linked.has(s.id) && (s.student_no.startsWith(q) || s.name.includes(q))).slice(0, 10);
   const { error, sum } = checkLinks(links, txAmount);
-  const field = "rounded border border-slate-300 px-2 py-1 text-sm";
 
   return (
-    <fieldset className="space-y-2 rounded border border-slate-200 p-3 text-sm" disabled={disabled}>
-      <legend className="px-1 font-medium">학생 연결</legend>
-      <label className="block">
-        학번·이름 검색
-        <input className={`${field} w-full`} value={query} onChange={(e) => setQuery(e.target.value)} />
-      </label>
+    <fieldset className="min-w-0 space-y-3 border-t border-slate-200/80 pt-3 text-sm" disabled={disabled}>
+      <legend className="pr-2 font-semibold text-ink">학생 연결</legend>
+      <FormField label="학번·이름 검색">
+        <Input value={query} onChange={(e) => setQuery(e.target.value)} />
+      </FormField>
       {matches.length > 0 && (
-        <ul className="divide-y divide-slate-100 rounded border border-slate-200" aria-label="검색 결과">
+        <ul className="divide-y divide-slate-200/80 rounded-lg border border-slate-200/80" aria-label="검색 결과">
           {matches.map((s) => (
             <li key={s.id} className="flex items-center gap-2 px-2 py-1">
-              <span className="flex-1">
+              <span className="min-w-0 flex-1">
                 {s.student_no} {s.name}
-                <span className="ml-1 text-xs text-slate-500">
+                <span className="ml-1 text-xs text-ink-muted">
                   {cohortLabel(s.cohort)} · {STUDENT_STATUS_LABELS[s.status]}
                 </span>
               </span>
-              <button
-                type="button"
-                className="rounded border border-slate-300 px-2 py-0.5 text-xs"
+              <Button
+                size="sm"
                 onClick={() => {
                   onChange([...links, { student_id: s.id, amount: "" }]);
                   setQuery("");
                 }}
               >
                 추가
-              </button>
+              </Button>
             </li>
           ))}
         </ul>
@@ -97,23 +97,25 @@ export default function PaymentLinksField({
             return (
               <li key={l.student_id} className="space-y-0.5">
                 <div className="flex items-center gap-2">
-                  <span className="flex-1">
+                  <span className="min-w-0 flex-1">
                     {label}
-                    {cohortText && <span className="ml-1 text-xs text-slate-500">({cohortText})</span>}
+                    {cohortText && <span className="ml-1 text-xs text-ink-muted">({cohortText})</span>}
                   </span>
-                  <input
-                    aria-label={`${label} 금액`}
-                    inputMode="numeric"
-                    className={`${field} w-32`}
-                    value={l.amount}
-                    onChange={(e) => onChange(links.map((x, j) => (j === i ? { ...x, amount: e.target.value.trim() } : x)))}
-                  />
-                  <button type="button" className="text-xs text-slate-600 underline" onClick={() => onChange(links.filter((_, j) => j !== i))}>
+                  <div className="w-32 shrink-0">
+                    <Input
+                      aria-label={`${label} 금액`}
+                      inputMode="numeric"
+                      className="text-right tabular-nums"
+                      value={l.amount}
+                      onChange={(e) => onChange(links.map((x, j) => (j === i ? { ...x, amount: e.target.value.trim() } : x)))}
+                    />
+                  </div>
+                  <Button variant="ghost" size="sm" onClick={() => onChange(links.filter((_, j) => j !== i))}>
                     빼기
-                  </button>
+                  </Button>
                 </div>
                 {!check && s && (
-                  <p className="text-xs text-slate-500">
+                  <p className="text-xs text-ink-muted">
                     {cohortText} · {reference}
                   </p>
                 )}
@@ -121,12 +123,12 @@ export default function PaymentLinksField({
                   <p
                     className={`text-xs ${
                       check.status === "match"
-                        ? "text-emerald-700"
+                        ? "text-success"
                         : check.status === "short"
-                          ? "text-amber-700"
+                          ? "text-warning"
                           : check.status === "over"
-                            ? "text-rose-700"
-                            : "text-slate-500"
+                            ? "text-danger"
+                            : "text-ink-muted"
                     }`}
                   >
                     {check.due == null
@@ -143,11 +145,11 @@ export default function PaymentLinksField({
           })}
         </ul>
       )}
-      <p className="text-xs text-slate-600">
+      <p className="text-xs tabular-nums text-ink-muted">
         연결 {links.length}명 · {formatWon(sum)}
         {txAmount != null && !error && ` · 미연결 ${formatWon(txAmount - sum)}`}
       </p>
-      {error && links.length > 0 && <p role="alert" className="text-red-600">{error}</p>}
+      {error && links.length > 0 && <p role="alert" className="text-danger">{error}</p>}
     </fieldset>
   );
 }

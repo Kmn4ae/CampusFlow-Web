@@ -1,5 +1,12 @@
 import { useEffect, useMemo, useState } from "react";
 import { notify } from "./Toast";
+import Alert from "./ui/Alert";
+import Badge, { type BadgeTone } from "./ui/Badge";
+import Button from "./ui/Button";
+import EmptyState from "./ui/EmptyState";
+import FormField from "./ui/FormField";
+import Input from "./ui/Input";
+import { Table, Td, Th } from "./ui/Table";
 import {
   cancelRequest,
   ledgerErrorMessage,
@@ -14,7 +21,7 @@ import {
 import { kstDate } from "../lib/bank";
 import { BASIS_LABELS } from "../lib/fees";
 import { REQUEST_ACTION_LABELS, REQUEST_STATUS_LABELS, describeRequest, formatWon, isBlankReason } from "../lib/ledgerFormat";
-import type { ChangeRequest, LegacyBasis, RequestAction } from "../types/ledger";
+import type { ChangeRequest, ChangeRequestStatus, LegacyBasis, RequestAction } from "../types/ledger";
 import type { OrgContextValue } from "../types/org";
 
 interface Loaded {
@@ -25,8 +32,13 @@ interface Loaded {
   actions: Map<number, RequestAction[]>;
 }
 
-const btn = "rounded border border-slate-300 px-2 py-1 text-xs disabled:opacity-50";
-const input = "rounded border border-slate-300 px-2 py-1 text-sm";
+const TONES: Record<ChangeRequestStatus, BadgeTone> = {
+  confirming: "warning",
+  approving: "warning",
+  approved: "success",
+  rejected: "danger",
+  cancelled: "neutral",
+};
 const waiting = (r: ChangeRequest) => r.status === "confirming" || r.status === "approving";
 
 function LegacyDetails({ payload, students }: { payload: Record<string, unknown>; students: Map<number, string> }) {
@@ -36,10 +48,10 @@ function LegacyDetails({ payload, students }: { payload: Record<string, unknown>
   const note = typeof payload.note === "string" && payload.note.trim() ? payload.note.trim() : "";
   if (rows.length === 0 && !note) return null;
   return (
-    <details className="mt-1 text-xs text-slate-700">
-      <summary className="cursor-pointer text-slate-600 underline">명단 상세 보기 ({rows.length}명)</summary>
-      {note && <p className="mt-1 text-slate-600">메모: {note}</p>}
-      <ul className="mt-1 max-h-60 space-y-0.5 overflow-y-auto rounded border border-slate-200 bg-slate-50 p-2">
+    <details className="mt-1 text-xs text-ink">
+      <summary className="focus-ring cursor-pointer rounded text-ink-muted underline">명단 상세 보기 ({rows.length}명)</summary>
+      {note && <p className="mt-1 text-ink-muted">메모: {note}</p>}
+      <ul className="mt-1 max-h-60 space-y-0.5 overflow-y-auto rounded-lg border border-slate-200/80 bg-surface p-2 tabular-nums">
         {rows.map((row, idx) => {
           const sid = Number(row.student_id);
           const who = students.get(sid) ?? `학생 #${sid}`;
@@ -47,7 +59,7 @@ function LegacyDetails({ payload, students }: { payload: Record<string, unknown>
           return (
             <li key={`${sid}-${idx}`} className="flex flex-wrap justify-between gap-2">
               <span>{who}</span>
-              <span className="text-slate-600">
+              <span className="text-ink-muted">
                 {formatWon(Number(row.amount ?? 0))} · {basis}
               </span>
             </li>
@@ -71,37 +83,39 @@ function RequestRow(props: {
   const { r, actions } = props;
   const [reason, setReason] = useState("");
   return (
-    <tr className="border-t border-slate-100 align-top">
-      <td className="py-1">{kstDate(r.created_at)}</td>
-      <td className="py-1">
+    <tr>
+      <Td numeric>{kstDate(r.created_at)}</Td>
+      <Td className="min-w-48">
         {props.text}
         {props.canReadRoster && r.kind === "legacy_payments" && (
           <LegacyDetails payload={r.payload} students={props.students} />
         )}
-      </td>
-      <td className="py-1">{props.author}</td>
-      <td className="py-1">
-        {REQUEST_STATUS_LABELS[r.status]}
-        {r.rejected_reason && <span className="block text-xs text-red-600">반려 사유: {r.rejected_reason}</span>}
-      </td>
-      <td className="py-1">
-        {actions.includes("reject") && (
-          <input aria-label="반려 사유" className={`${input} mr-2`} value={reason} onChange={(e) => setReason(e.target.value)} />
+        {/* Under the text, not in a last column: a phone shows only the first columns */}
+        {actions.length > 0 && (
+          <div className="mt-2 flex flex-wrap items-end gap-2">
+            {actions.includes("reject") && (
+              <FormField label="반려 사유" className="w-52 max-w-full">
+                <Input placeholder="반려할 때만 적습니다" value={reason} onChange={(e) => setReason(e.target.value)} />
+              </FormField>
+            )}
+            {actions.map((a) => (
+              <Button
+                key={a}
+                variant={a === "reject" ? "danger" : "secondary"}
+                disabled={props.busy || (a === "reject" && isBlankReason(reason))}
+                onClick={() => props.run(a, reason)}
+              >
+                {REQUEST_ACTION_LABELS[a]}
+              </Button>
+            ))}
+          </div>
         )}
-        <span className="inline-flex gap-1">
-          {actions.map((a) => (
-            <button
-              key={a}
-              type="button"
-              className={btn}
-              disabled={props.busy || (a === "reject" && isBlankReason(reason))}
-              onClick={() => props.run(a, reason)}
-            >
-              {REQUEST_ACTION_LABELS[a]}
-            </button>
-          ))}
-        </span>
-      </td>
+      </Td>
+      <Td>
+        <Badge tone={TONES[r.status]}>{REQUEST_STATUS_LABELS[r.status]}</Badge>
+        {r.rejected_reason && <span className="mt-1 block min-w-32 text-xs text-danger">반려 사유: {r.rejected_reason}</span>}
+      </Td>
+      <Td className="whitespace-nowrap">{props.author}</Td>
     </tr>
   );
 }
@@ -214,35 +228,33 @@ export default function RequestsPanel({ ctx }: { ctx: OrgContextValue }) {
 
   if (error) {
     return (
-      <div role="alert" className="flex flex-wrap items-center gap-2 text-sm text-red-600">
-        <span>{error}</span>
-        <button type="button" className={btn} onClick={() => setTick((t) => t + 1)}>다시 불러오기</button>
-      </div>
+      <Alert tone="danger" role="alert" action={<Button size="sm" onClick={() => setTick((t) => t + 1)}>다시 불러오기</Button>}>
+        {error}
+      </Alert>
     );
   }
-  if (!data) return <p className="text-slate-500">불러오는 중…</p>;
+  if (!data) return <p className="text-sm text-ink-muted">불러오는 중…</p>;
 
   const shown = all ? data.requests : data.requests.filter(waiting);
   return (
-    <div className="space-y-2">
-      <div className="flex items-center gap-2">
-        <button type="button" className={btn} aria-pressed={all} onClick={() => setAll((v) => !v)}>
+    <div className="space-y-3">
+      <div className="flex flex-wrap items-center gap-2">
+        <Button size="sm" aria-pressed={all} onClick={() => setAll((v) => !v)}>
           {all ? "대기 중만 보기" : "전체 이력 보기"}
-        </button>
-        <span className="text-xs text-slate-500">{all ? "완료·반려·취소된 요청 포함" : "대기 중인 요청"}</span>
+        </Button>
+        <span className="text-xs text-ink-muted">{all ? "완료·반려·취소된 요청 포함" : "대기 중인 요청"}</span>
       </div>
-      {actionError && <p role="alert" className="text-sm text-red-600">{actionError}</p>}
+      {actionError && <Alert tone="danger" role="alert">{actionError}</Alert>}
       {shown.length === 0 ? (
-        <p className="text-sm text-slate-500">{all ? "변경 요청이 없습니다." : "대기 중인 변경 요청이 없습니다."}</p>
+        <EmptyState title={all ? "변경 요청이 없습니다." : "대기 중인 변경 요청이 없습니다."} />
       ) : (
-        <table className="w-full text-left text-sm" aria-label="변경 요청 목록">
-          <thead className="text-slate-500">
+        <Table aria-label="변경 요청 목록">
+          <thead>
             <tr>
-              <th className="py-1">날짜</th>
-              <th className="py-1">내용</th>
-              <th className="py-1">작성자</th>
-              <th className="py-1">상태</th>
-              <th className="py-1" />
+              <Th numeric>날짜</Th>
+              <Th>내용</Th>
+              <Th>상태</Th>
+              <Th>작성자</Th>
             </tr>
           </thead>
           <tbody>
@@ -260,7 +272,7 @@ export default function RequestsPanel({ ctx }: { ctx: OrgContextValue }) {
               />
             ))}
           </tbody>
-        </table>
+        </Table>
       )}
     </div>
   );

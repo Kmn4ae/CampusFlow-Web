@@ -345,4 +345,27 @@ describe("인수인계 확인 안내", () => {
     await act(async () => {});
     expect(link()).toBeNull(); // the line of the earlier visit does not come back
   });
+
+  it("처리할 일은 조치할 것을 위로, 0건은 아래로 흐리게 두되 링크는 남긴다", async () => {
+    vi.mocked(countEvidenceNeeded).mockResolvedValue(3);
+    renderDash();
+    const section = await screen.findByRole("region", { name: "처리할 일" });
+    await within(section).findByRole("link", { name: "증빙 필요 3건" });
+    await within(section).findByRole("link", { name: /학생 명단 특이사항/ });
+    const zero = await within(section).findByRole("link", { name: "승인 요청 대기 0건" });
+    expect(within(section).getAllByRole("link")[0]).toHaveTextContent("증빙 필요 3건");
+    expect(zero).toHaveClass("text-ink-muted");
+    expect(zero).toHaveAttribute("href", "/inbox");
+  });
+
+  it("항목별 그래프는 0원 달에도 0%를 적어 열을 맞추고, 자금 구성에는 비율 열이 없다", async () => {
+    const user = userEvent.setup();
+    vi.mocked(listLedgerEntries).mockResolvedValue([tx(1, "income", 500, { category_id: 1 })]);
+    renderDash();
+    await user.click(await screen.findByRole("button", { name: /수입/ }));
+    const panel = screen.getByRole("region", { name: "상세 그래프" });
+    expect(within(panel).getAllByText("0%")).toHaveLength(11);
+    await user.click(screen.getByRole("button", { name: /이월금/ }));
+    expect(within(screen.getByRole("region", { name: "상세 그래프" })).queryByText(/%/)).not.toBeInTheDocument();
+  });
 });
