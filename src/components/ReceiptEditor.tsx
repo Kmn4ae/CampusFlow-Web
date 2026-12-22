@@ -129,6 +129,7 @@ export default function ReceiptEditor({ receipt, file, onSaved }: Props) {
           update_if_duplicate: updateIfDuplicate,
           learn_catalog_only: false,
           source_filename: file?.name ?? "",
+          ocr_token: receipt.ocr_token, // what the server read; edits above do not change it
         },
         file,
       );
@@ -166,7 +167,7 @@ export default function ReceiptEditor({ receipt, file, onSaved }: Props) {
               <li key={r}>{r}</li>
             ))}
           </ul>
-          <p className="text-xs">수정 후 다시 확정하면 서버가 재검사합니다.</p>
+          <p className="text-xs">수정해도 저장이 거부될 수 있습니다. 거부되면 더 선명한 파일을 올려 주세요.</p>
         </div>
       )}
       {receipt.duplicate_of_id !== null && (

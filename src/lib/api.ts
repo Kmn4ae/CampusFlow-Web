@@ -22,6 +22,9 @@ export const isHeic = (file: File): boolean => /\.(heic|heif)$/i.test(file.name)
 const BASE_URL: string = import.meta.env.VITE_API_BASE_URL ?? "";
 const API = "/api/v1/receipts";
 const FORMAT_REJECTED = "Receipt format rejected:";
+const REJECTED_AT_READ = "Receipt format rejected when the file was read";
+const RESCAN =
+  "인식 정보가 만료(1시간)되었거나 올바르지 않습니다. 목록에서 이 파일을 제거한 뒤 다시 추가해 인식해 주세요.";
 
 export class ApiError extends Error {
   status: number;
@@ -67,8 +70,11 @@ function messageFor(status: number, detail: string): string {
     case 409:
       return hasKorean(detail) ? detail : "이미 저장된 영수증과 충돌합니다.";
     case 413:
-      return "파일이 10MB를 초과합니다.";
+      return "파일 크기가 제한을 초과했습니다(단건 10MB, 일괄 50MB까지).";
     case 422: {
+      if (detail.startsWith(REJECTED_AT_READ)) {
+        return "인식할 때 형식이 거부된 영수증은 내용을 고쳐도 저장할 수 없습니다. 더 선명한 파일을 올려 주세요.";
+      }
       const i = detail.indexOf(FORMAT_REJECTED);
       if (i >= 0) {
         const reasons = detail.slice(i + FORMAT_REJECTED.length).trim();
@@ -76,6 +82,8 @@ function messageFor(status: number, detail: string): string {
       }
       return "요청 형식이 올바르지 않습니다.";
     }
+    case 429:
+      return "요청이 너무 많습니다. 잠시 후 다시 시도해 주세요.";
     case 502:
       return "데이터베이스 연결에 실패했습니다. 잠시 후 다시 시도해 주세요.";
     case 503:
@@ -165,11 +173,17 @@ export function batchReceipts(files: File[], autoSave: boolean): Promise<BatchFi
   return json<BatchFileOutcome[]>(`${API}/batch?auto_save=${autoSave}`, { method: "POST", body: form });
 }
 
-export function confirmReceipt(req: ConfirmReceiptRequest, file?: File | null): Promise<SaveResultOut | null> {
+export async function confirmReceipt(req: ConfirmReceiptRequest, file?: File | null): Promise<SaveResultOut | null> {
   const form = new FormData();
   form.append("payload", JSON.stringify(req));
   if (file) form.append("file", file);
-  return json<SaveResultOut | null>(`${API}/confirm`, { method: "POST", body: form });
+  try {
+    return await json<SaveResultOut | null>(`${API}/confirm`, { method: "POST", body: form });
+  } catch (e) {
+    // A 403 from confirm is the OCR token: expired, or not issued to this user for this file
+    if (e instanceof ApiError && e.status === 403) throw new ApiError(403, RESCAN, e.detail);
+    throw e;
+  }
 }
 
 export function listReceipts(limit: number, offset: number): Promise<ReceiptSummaryOut[]> {

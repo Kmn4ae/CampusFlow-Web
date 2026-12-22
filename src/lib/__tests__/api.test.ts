@@ -200,6 +200,32 @@ describe("error mapping", () => {
     expect((await fail(422, { detail: [{ msg: "field required" }] })).message).toMatch(/형식/);
   });
 
+  it("429 asks to wait, 413 names both size limits", async () => {
+    const limited = await fail(429, { detail: "Too many requests. Try again later." });
+    expect([limited.status, limited.message]).toEqual([429, "요청이 너무 많습니다. 잠시 후 다시 시도해 주세요."]);
+    expect((await fail(413, { detail: "Batch upload exceeds 50 MB total limit." })).message).toBe(
+      "파일 크기가 제한을 초과했습니다(단건 10MB, 일괄 50MB까지).",
+    );
+  });
+
+  it("422 for a receipt rejected when it was read says that editing will not help", async () => {
+    const e = await fail(422, { detail: "Receipt format rejected when the file was read." });
+    expect(e.message).toMatch(/내용을 고쳐도 저장할 수 없습니다/);
+  });
+
+  it("403 from confirm asks to read the receipt again; a 403 elsewhere does not", async () => {
+    const detail = "OCR token is missing, invalid or expired. Read the receipt again.";
+    fetchMock.mockResolvedValue(jsonRes({ detail }, 403));
+    await expect(confirmReceipt({} as ConfirmReceiptRequest)).rejects.toMatchObject({
+      status: 403,
+      detail,
+      message: expect.stringContaining("제거한 뒤 다시 추가해 인식해 주세요"),
+    });
+    fetchMock.mockResolvedValue(jsonRes({ detail: "이미 저장된 영수증입니다." }, 409));
+    await expect(confirmReceipt({} as ConfirmReceiptRequest)).rejects.toMatchObject({ message: "이미 저장된 영수증입니다." }); // only 403 is remapped
+    expect((await fail(403, { detail: "Forbidden" })).message).toBe("요청 처리 중 오류가 발생했습니다. (403)");
+  });
+
   it("502 and network failure", async () => {
     expect((await fail(502, { detail: "db" })).message).toMatch(/데이터베이스/);
     fetchMock.mockRejectedValue(new TypeError("Failed to fetch"));
@@ -254,7 +280,7 @@ describe("heicToJpeg", () => {
     fetchMock.mockResolvedValue(jsonRes({ detail: "Unreadable or corrupt image." }, 400));
     await expect(heicToJpeg(heic)).rejects.toMatchObject({ status: 400, message: "파일을 처리할 수 없습니다. 파일이 손상되었거나 형식이 올바르지 않습니다." });
     fetchMock.mockResolvedValue(jsonRes({ detail: "File exceeds 10 MB." }, 413));
-    await expect(heicToJpeg(heic)).rejects.toMatchObject({ status: 413, message: "파일이 10MB를 초과합니다." });
+    await expect(heicToJpeg(heic)).rejects.toMatchObject({ status: 413, message: "파일 크기가 제한을 초과했습니다(단건 10MB, 일괄 50MB까지)." });
     fetchMock.mockRejectedValue(new TypeError("offline"));
     await expect(heicToJpeg(heic)).rejects.toMatchObject({ status: 0 });
   });
@@ -453,7 +479,7 @@ describe("parseKbPdf", () => {
     fetchMock.mockResolvedValueOnce(jsonRes({ detail: "boom" }, 400));
     await expect(parseKbPdf(pdf, "")).rejects.toMatchObject({ code: "unreadable", line: null });
     fetchMock.mockResolvedValueOnce(jsonRes({ detail: "x" }, 413));
-    await expect(parseKbPdf(pdf, "")).rejects.toMatchObject({ status: 413, message: "파일이 10MB를 초과합니다." });
+    await expect(parseKbPdf(pdf, "")).rejects.toMatchObject({ status: 413, message: "파일 크기가 제한을 초과했습니다(단건 10MB, 일괄 50MB까지)." });
   });
 });
 

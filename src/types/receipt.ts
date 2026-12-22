@@ -61,6 +61,7 @@ export interface ReceiptOut extends ReceiptFields {
   duplicate_of_id: number | null;
   duplicate_reason: string;
   validation: ReceiptValidationOut | null;
+  ocr_token?: string; // signed by the server; send it back unchanged with /receipts/confirm
 }
 
 export interface ConfirmReceiptRequest {
@@ -68,6 +69,8 @@ export interface ConfirmReceiptRequest {
   update_if_duplicate: boolean;
   learn_catalog_only: boolean;
   source_filename: string;
+  ocr_token?: string;
+  edit_reason?: string; // accepted by the server, not stored yet; no input for it
 }
 
 export interface SaveResultOut {
