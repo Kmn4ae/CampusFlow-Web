@@ -1,6 +1,7 @@
 import type { Session } from "@supabase/supabase-js";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { clearDbCache } from "../lib/db/cache";
+import { inviteReturnPath } from "../lib/officers";
 import { supabase } from "../lib/supabase";
 
 const OAUTH_FAILED_NOTICE = "구글 로그인에 실패했습니다. 운영자에게 등록된 계정인지 확인해 주세요.";
@@ -62,7 +63,7 @@ export function useAuth() {
   const signInWithGoogle = useCallback(async (): Promise<string | null> => {
     const { error } = await supabase.auth.signInWithOAuth({
       provider: "google",
-      options: { redirectTo: window.location.origin },
+      options: { redirectTo: window.location.origin + inviteReturnPath(window.location.pathname) },
     });
     return error ? "구글 로그인을 시작할 수 없습니다. 잠시 후 다시 시도해 주세요." : null;
   }, []);

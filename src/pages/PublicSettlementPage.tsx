@@ -2,6 +2,7 @@ import { Loader2 } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useParams } from "react-router";
 import { TABLE, NUM, SHORT, TD, TH } from "../components/print/tableStyle";
+import { useSecretAddress } from "../hooks/useSecretAddress";
 import { getPublicSettlement } from "../lib/db/publicSettlement";
 import { kstDate } from "../lib/bank";
 import { formatWon } from "../lib/ledgerFormat";
@@ -38,20 +39,7 @@ export default function PublicSettlementPage() {
     };
   }, [slug, attempt]);
 
-  // The address carries the secret: keep it out of search engines and out of the Referer of anything this page opens
-  useEffect(() => {
-    const metas = [
-      ["robots", "noindex,nofollow"],
-      ["referrer", "no-referrer"],
-    ].map(([name, content]) => {
-      const m = document.createElement("meta");
-      m.name = name;
-      m.content = content;
-      document.head.appendChild(m);
-      return m;
-    });
-    return () => metas.forEach((m) => m.remove());
-  }, []);
+  useSecretAddress();
 
   const current = loaded?.slug === slug ? loaded.result : null; // a slug that changed never shows the previous one's result
   const data = current && "data" in current ? current.data : null;
