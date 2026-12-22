@@ -433,6 +433,22 @@ describe("StudentsPage", () => {
     expect(screen.getByText("명단.CSV")).toBeInTheDocument();
   });
 
+  it("읽는 중에 다른 형식의 파일을 놓으면 먼저 읽던 파일도 들어오지 않는다", async () => {
+    renderPage();
+    await screen.findByText("김가나");
+    openImport();
+    const box = screen.getByLabelText("엑셀에서 표를 복사해 붙여넣기");
+    const zone = screen.getByText("또는 CSV 파일").closest("label")!;
+    let finish!: (b: ArrayBuffer) => void;
+    const slow = new File(["x"], "명단.csv");
+    slow.arrayBuffer = () => new Promise((r) => (finish = r));
+    fireEvent.drop(zone, { dataTransfer: { files: [slow] } });
+    fireEvent.drop(zone, { dataTransfer: { files: [new File(["x"], "명단.xlsx")] } });
+    await act(async () => finish(new TextEncoder().encode("학번,이름").buffer as ArrayBuffer));
+    expect(box).toHaveValue("");
+    expect(screen.getByRole("alert")).toHaveTextContent("CSV 파일(.csv)만");
+  });
+
   it("빈 명단 안내는 올릴 수 있는 연도에서만 '+ 명단 올리기'를 권한다", async () => {
     vi.mocked(loadFeeData).mockResolvedValue({ students: [], fees: [], payments: [], entries: [], refunds: [], refundEntries: [] });
     renderPage(makeCtx({ readOnlyReason: "closed" }));

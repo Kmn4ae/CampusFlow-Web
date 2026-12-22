@@ -238,7 +238,10 @@ function RosterTab(props: {
             ) : (
               <tr key={s.id} className={DEPARTED.includes(s.status) ? "text-ink-muted" : ""}>
                 <Td className="tabular-nums">{s.student_no}</Td>
-                <Td>{s.name}</Td>
+                <Td>
+                  {s.name}
+                  <span className="block text-xs text-ink-muted sm:hidden">{cohortLabel(s.cohort)} · {ENTRY_TYPE_LABELS[s.entry_type]}</span>
+                </Td>
                 <Td className="max-sm:hidden">{cohortLabel(s.cohort)}</Td>
                 <Td className="max-sm:hidden">{ENTRY_TYPE_LABELS[s.entry_type]}</Td>
                 <Td>

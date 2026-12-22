@@ -102,6 +102,7 @@ export default function TableInput({
 
   // A drop is not filtered by `accept`: an .xlsx would be read as text
   function pickFile(file: File) {
+    reads.current++; // the newest pick wins: a file still being read must not arrive after this one is refused
     if (!file.name.toLowerCase().endsWith(".csv")) return setFileNote("CSV 파일(.csv)만 올릴 수 있습니다. 엑셀에서 파일 형식을 'CSV'로 골라 저장해 주세요.");
     void readFile(file);
   }

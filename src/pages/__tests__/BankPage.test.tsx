@@ -32,6 +32,9 @@ const renderPage = (ctx = makeCtx()) =>
     </MemoryRouter>,
   );
 
+/** The list and the deposit count each read the rows, the count 250ms later: act only after both have, or the calls add up differently on a slow machine. */
+const reads = (n: number) => waitFor(() => expect(listBankRows).toHaveBeenCalledTimes(n));
+
 beforeEach(() => {
   vi.mocked(notify).mockReset();
   vi.mocked(listBankRows).mockReset().mockResolvedValue([]);
@@ -65,12 +68,13 @@ describe("대조", () => {
     vi.mocked(listBankRows).mockResolvedValue([bank(1, {})]);
     vi.mocked(listTransactions).mockResolvedValue([tx(5, { summary: "간식" }), tx(6, { amount: 9000, summary: "다른 금액" })]);
     renderPage();
+    await reads(2);
     await userEvent.click(await screen.findByRole("button", { name: "거래 찾기" }));
     expect(screen.queryByText(/다른 금액/)).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole("button", { name: "간식 연결" }));
     expect(linkBankRow).toHaveBeenCalledWith(1, 5);
     expect(notify).toHaveBeenCalledWith("거래와 연결했습니다.");
-    await waitFor(() => expect(listBankRows).toHaveBeenCalledTimes(2));
+    await reads(4);
   });
 
   it("후보가 없으면 안내하고, 연결 실패는 그 자리에 보인다", async () => {
@@ -140,6 +144,7 @@ describe("가져오기", () => {
   const pdf = new File(["x"], "거래내역.pdf", { type: "application/pdf" });
   const openImport = async () => {
     renderPage();
+    await reads(2);
     await userEvent.click(screen.getByRole("button", { name: "+ KB PDF 가져오기" }));
   };
   const upload = (f = pdf) => userEvent.upload(screen.getByLabelText("거래내역 PDF"), f);
@@ -174,7 +179,7 @@ describe("가져오기", () => {
     // Folded again, and the list is read once more with the new rows
     await waitFor(() => expect(screen.queryByRole("region", { name: "KB PDF 가져오기" })).not.toBeInTheDocument());
     expect(screen.getByRole("button", { name: "+ KB PDF 가져오기" })).toHaveAttribute("aria-expanded", "false");
-    await waitFor(() => expect(listBankRows).toHaveBeenCalledTimes(2));
+    await reads(4);
   });
 
   it("파일을 고른 뒤에도 입력 칸은 그대로이고, 취소하면 비워진다", async () => {
@@ -297,7 +302,7 @@ describe("가져오기", () => {
     await upload(new File(["y"], "다른.pdf", { type: "application/pdf" }));
     await act(async () => finish({ added: 1, skipped: 0 }));
     expect(notify).toHaveBeenCalledWith("1건을 가져왔습니다.");
-    await waitFor(() => expect(listBankRows).toHaveBeenCalledTimes(2)); // the list is refreshed ...
+    await reads(4); // the list is refreshed ...
     expect(screen.getByRole("region", { name: "KB PDF 가져오기" })).toBeInTheDocument(); // ... the new panel stays
     expect(screen.getByText("다른.pdf")).toBeInTheDocument();
   });
