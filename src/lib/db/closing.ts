@@ -1,4 +1,4 @@
-import type { ClosingReadiness, FiscalYearClosing } from "../../types/closing";
+import type { ClosingReadiness, FiscalYearClosing, HandoverAck } from "../../types/closing";
 import { supabase } from "../supabase";
 import { cached } from "./cache";
 import { ledgerErrorMessage, loadNames, write } from "./ledger";
@@ -18,6 +18,25 @@ export function listClosings(yearId: number): Promise<ClosingList> {
     const closings = r.data as FiscalYearClosing[];
     const names = await loadNames(closings.flatMap((c) => [c.requested_by, c.approved_by, c.cancelled_by]));
     return { closings, names };
+  });
+}
+
+export interface HandoverAckList {
+  acks: HandoverAck[]; // in the order they were made
+  names: Map<string, string>; // user_id → name
+}
+
+/** Who confirmed taking over the year of this closing: its officers and the later years' may read it (RLS). */
+export function listHandoverAcknowledgements(closingId: number): Promise<HandoverAckList> {
+  return cached(`handover_acks:${closingId}`, async () => {
+    const r = await supabase
+      .from("handover_acknowledgements")
+      .select("id, user_id, note, acknowledged_at")
+      .eq("closing_id", closingId)
+      .order("id", { ascending: true });
+    if (r.error) throw new Error("인계 확인 현황을 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.");
+    const acks = r.data as HandoverAck[];
+    return { acks, names: await loadNames(acks.map((a) => a.user_id)) };
   });
 }
 
@@ -44,6 +63,11 @@ export async function cancelFiscalYearClose(closingId: number): Promise<void> {
 /** The 학회장 seat (부학회장 when empty), not the requester. Closes the year for good. */
 export async function approveFiscalYearClose(closingId: number): Promise<void> {
   await write<void>("approve_fiscal_year_close", { p_closing_id: closingId });
+}
+
+/** An officer of the next year (pending or open, also while it is frozen), once per person; never undone. */
+export function acknowledgeHandover(closingId: number, note: string): Promise<number> {
+  return write<number>("acknowledge_handover", { p_closing_id: closingId, p_note: note });
 }
 
 /** Creates the next year as 'pending' (or returns it): safe to press twice. A current officer cannot read it afterwards. */

@@ -1,5 +1,5 @@
-import type { ClosingReadiness, FiscalYearClosing } from "../types/closing";
-import type { FiscalYear, Officer } from "../types/org";
+import type { ClosingReadiness, FiscalYearClosing, HandoverAck } from "../types/closing";
+import type { FiscalYear, FiscalYearStatus, Officer } from "../types/org";
 
 /** The phrase typed before the two steps that cannot be undone (closing for good, opening the next year). UI only. */
 export const CONFIRM_PHRASE = "확인했습니다";
@@ -41,6 +41,51 @@ export function closingActors(userId: string, officers: Officer[], closing: Fisc
 /** The year after this one, when the caller can read it (a current officer usually cannot: use prepare_next_fiscal_year). */
 export function nextYearOf(years: FiscalYear[], year: FiscalYear): FiscalYear | null {
   return years.find((y) => y.org_id === year.org_id && y.year === year.year + 1) ?? null;
+}
+
+/** The closed year right before this one: the one its officers take over. */
+export function priorClosedYearOf(years: FiscalYear[], year: FiscalYear): FiscalYear | null {
+  return years.find((y) => y.org_id === year.org_id && y.year === year.year - 1 && y.status === "closed") ?? null;
+}
+
+export const HANDOVER_NOTE_MAX = 300;
+/** Characters as the DB's char_length counts them (an emoji is one), of the trimmed note that is sent. */
+export const handoverNoteLength = (note: string): number => [...note.trim()].length;
+
+export interface HandoverRow {
+  userId: string;
+  fullName: string | null; // null: not in the officer list, look the name up with the confirmations
+  roles: string[];
+  active: boolean; // false: confirmed, then left the year
+  ack: HandoverAck | null;
+}
+
+/** One row per person (the DB takes one confirmation per person, whatever number of seats they hold): the active officers,
+ * then those who confirmed and left. `confirmed` and `total` count the active ones only, so it never reads 4/3. */
+export function handoverProgress(officers: Officer[], acks: HandoverAck[]): { rows: HandoverRow[]; confirmed: number; total: number } {
+  const row = (userId: string, active: boolean): HandoverRow => {
+    const seats = officers.filter((o) => o.membership.user_id === userId && (o.membership.status === "active") === active);
+    return {
+      userId,
+      fullName: seats[0]?.fullName ?? null,
+      roles: [...new Set(seats.map((o) => o.role.name))],
+      active,
+      ack: acks.find((a) => a.user_id === userId) ?? null,
+    };
+  };
+  const activeIds = [...new Set(officers.filter((o) => o.membership.status === "active").map((o) => o.membership.user_id))];
+  const current = activeIds.map((id) => row(id, true));
+  const left = acks.filter((a) => !activeIds.includes(a.user_id)).map((a) => row(a.user_id, false));
+  return { rows: [...current, ...left], confirmed: current.filter((r) => r.ack).length, total: current.length };
+}
+
+/** Whether to offer the confirmation. A freeze of the caller's own year does not matter (the DB allows it too). */
+export function canAcknowledgeHandover(yearStatus: FiscalYearStatus, officers: Officer[], acks: HandoverAck[], userId: string): boolean {
+  return (
+    yearStatus !== "closed" &&
+    officers.some((o) => o.membership.status === "active" && o.membership.user_id === userId) &&
+    !acks.some((a) => a.user_id === userId)
+  );
 }
 
 export interface CheckRow {

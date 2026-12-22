@@ -1,5 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
+  acknowledgeHandover,
+  listHandoverAcknowledgements,
   approveFiscalYearClose,
   cancelFiscalYearClose,
   getReadiness,
@@ -46,6 +48,13 @@ describe("연도 마감 RPC 래퍼", () => {
     await expect(openNextFiscalYear(9)).resolves.toBe(7);
     expect(supabase.rpc).toHaveBeenLastCalledWith("open_next_fiscal_year", { p_next_year_id: 9 });
   });
+  it("인계 확인: 인자 이름이 DB 계약과 같고, 성공하면 확인 현황을 다시 읽는다", async () => {
+    await listHandoverAcknowledgements(5);
+    await expect(acknowledgeHandover(5, "")).resolves.toBe(7);
+    expect(supabase.rpc).toHaveBeenLastCalledWith("acknowledge_handover", { p_closing_id: 5, p_note: "" });
+    await listHandoverAcknowledgements(5);
+    expect(reads.filter((t) => t === "handover_acknowledgements")).toHaveLength(2);
+  });
   it("쓰기가 성공하면 읽기 캐시를 비우고 변경 알림을 보낸다", async () => {
     tables.fiscal_year_closings = { data: [], error: null };
     await listClosings(2);
@@ -85,6 +94,17 @@ describe("조회", () => {
   it("점검 거절(임원 아님)은 DB 메시지를 던진다", async () => {
     vi.mocked(supabase.rpc).mockResolvedValue({ data: null, error: { message: "이 연도 임원만 마감 준비 상태를 볼 수 있습니다" } } as never);
     await expect(getReadiness(2)).rejects.toThrow("이 연도 임원만");
+  });
+  it("인계 확인 현황: 마감 기록별로 캐시하고 이름을 따로 읽으며, 읽기 실패는 빈 목록이 아니라 오류", async () => {
+    tables.handover_acknowledgements = { data: [{ id: 1, user_id: "u1", note: "", acknowledged_at: "" }], error: null };
+    tables.profiles = { data: [{ user_id: "u1", full_name: "가" }], error: null };
+    const r = await listHandoverAcknowledgements(5);
+    expect(r.acks).toHaveLength(1);
+    expect(r.names.get("u1")).toBe("가");
+    await listHandoverAcknowledgements(5);
+    expect(reads.filter((t) => t === "handover_acknowledgements")).toHaveLength(1);
+    tables.handover_acknowledgements = { data: null, error: { message: "x" } };
+    await expect(listHandoverAcknowledgements(6)).rejects.toThrow("인계 확인 현황을 불러오지 못했습니다");
   });
   it("마감 목록: 이름을 따로 읽고, 읽기 실패는 한국어 오류", async () => {
     tables.fiscal_year_closings = { data: [{ id: 1, requested_by: "u1", approved_by: null, cancelled_by: "u2" }], error: null };

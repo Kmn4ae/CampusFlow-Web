@@ -8,7 +8,9 @@ import { rosterAlerts } from "../lib/fees";
 import LedgerDetail, { type Metric } from "../components/LedgerDetail";
 import LevelBadge from "../components/LevelBadge";
 import { attentionLines, lineLabel, percentText } from "../lib/budget";
+import { activeClosing, priorClosedYearOf } from "../lib/closing";
 import { getBudgetExecution } from "../lib/db/budget";
+import { listClosings, listHandoverAcknowledgements } from "../lib/db/closing";
 import { listCategories, listLedgerEntries, myInbox, myRequestInbox } from "../lib/db/ledger";
 import { formatWon, ledgerTotals } from "../lib/ledgerFormat";
 import type { BudgetExecution } from "../types/budget";
@@ -69,6 +71,26 @@ export default function DashboardPage({ ctx }: { ctx: OrgContextValue }) {
     };
   }, [yearId]);
 
+  // 인수인계 확인: the officer of a pending or open year who has not confirmed the closing of the year before. A failed read
+  // says nothing. Kept with its year, like the budget.
+  const prior = year && year.status !== "closed" && ctx.myRoles.length > 0 ? priorClosedYearOf(ctx.years, year) : null;
+  const priorId = prior?.id;
+  const [handover, setHandover] = useState<{ yearId: number } | null>(null);
+  useEffect(() => {
+    setHandover(null);
+    if (yearId == null || priorId == null) return;
+    let stale = false;
+    (async () => {
+      const closing = activeClosing((await listClosings(priorId)).closings);
+      if (closing?.status !== "closed") return;
+      const { acks } = await listHandoverAcknowledgements(closing.id);
+      if (!stale && !acks.some((a) => a.user_id === ctx.userId)) setHandover({ yearId });
+    })().catch(() => undefined);
+    return () => {
+      stale = true;
+    };
+  }, [yearId, priorId, ctx.userId]);
+
   if (!organization || !year) return <p className="text-slate-500">선택된 학과 또는 회계연도가 없습니다.</p>;
   const exec = budget && budget.yearId === year.id ? budget.exec : null;
 
@@ -118,6 +140,13 @@ export default function DashboardPage({ ctx }: { ctx: OrgContextValue }) {
         </section>
       )}
       <section aria-label="처리할 일" className="space-y-1 text-sm">
+        {prior && handover?.yearId === year.id && (
+          <p>
+            <Link to="/ledger/closing" className="font-medium text-slate-900 underline">
+              {year.year}년도 인수인계 확인 필요 ({prior.year}년도 마감)
+            </Link>
+          </p>
+        )}
         {ledger && (
           <p>
             <Link to="/inbox" className="font-medium text-slate-900 underline">승인 요청 대기 {ledger.inbox}건</Link>

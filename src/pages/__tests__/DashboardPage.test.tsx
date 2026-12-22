@@ -1,19 +1,22 @@
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { countEvidenceNeeded, listBankRows } from "../../lib/db/bank";
 import { getBudgetExecution } from "../../lib/db/budget";
+import { listClosings, listHandoverAcknowledgements } from "../../lib/db/closing";
 import type { BudgetExecution, ExecutionLine } from "../../types/budget";
 import { listCategories, listLedgerEntries, listTransactions, loadFeeData, myInbox, myRequestInbox } from "../../lib/db/ledger";
 import type { BankRow } from "../../types/bank";
 import type { Category, ChangeRequest, Student, Transaction } from "../../types/ledger";
-import { makeCtx } from "../../test/orgFixtures";
+import type { FiscalYearClosing, HandoverAck } from "../../types/closing";
+import { makeCtx, year } from "../../test/orgFixtures";
 import DashboardPage from "../DashboardPage";
 
 vi.mock("../../lib/db/ledger");
 vi.mock("../../lib/db/bank");
 vi.mock("../../lib/db/budget");
+vi.mock("../../lib/db/closing");
 
 const tx = (id: number, kind: Transaction["kind"], amount: number, more: Partial<Transaction> = {}) =>
   ({ id, kind, amount, occurred_on: "2026-03-01", category_id: null, summary: "", ...more }) as Transaction;
@@ -25,6 +28,8 @@ const renderDash = (ctx = makeCtx()) =>
   );
 
 beforeEach(() => {
+  vi.mocked(listClosings).mockReset().mockResolvedValue({ closings: [], names: new Map() });
+  vi.mocked(listHandoverAcknowledgements).mockReset().mockResolvedValue({ acks: [], names: new Map() });
   vi.mocked(getBudgetExecution).mockReset().mockResolvedValue(null);
   vi.mocked(loadFeeData).mockReset().mockResolvedValue({ students: [], fees: [], payments: [], entries: [], refunds: [], refundEntries: [] });
   vi.mocked(listLedgerEntries).mockReset().mockResolvedValue([]);
@@ -251,5 +256,87 @@ describe("예산 집행 요약", () => {
     releaseOld();
     expect(await screen.findByRole("region", { name: "예산 집행" })).toHaveTextContent("새연도");
     expect(getBudgetExecution).toHaveBeenLastCalledWith(1);
+  });
+});
+
+describe("인수인계 확인 안내", () => {
+  const closed2026 = year(2, 2026, { status: "closed" });
+  const ctxFor = (status: "pending" | "open" | "closed", over = {}) => {
+    const y = year(3, 2027, { status });
+    return makeCtx({ years: [y, closed2026], year: y, ...over });
+  };
+  const record = (status: FiscalYearClosing["status"]) => ({ closings: [{ id: 5, fiscal_year_id: 2, status } as FiscalYearClosing], names: new Map() });
+  const acks = (...users: string[]) => ({ acks: users.map((user_id, i) => ({ id: i, user_id, note: "", acknowledged_at: "" }) as HandoverAck), names: new Map() });
+  const link = () => screen.queryByRole("link", { name: /인수인계 확인 필요/ });
+  beforeEach(() => {
+    vi.mocked(listClosings).mockResolvedValue(record("closed"));
+  });
+
+  it.each(["pending", "open"] as const)("%s 연도의 임원이 아직 확인하지 않았으면 마감 화면으로 가는 한 줄을 보인다", async (status) => {
+    vi.mocked(listHandoverAcknowledgements).mockResolvedValue(acks("u2")); // someone else did
+    renderDash(ctxFor(status));
+    expect(await screen.findByRole("link", { name: "2027년도 인수인계 확인 필요 (2026년도 마감)" })).toHaveAttribute("href", "/ledger/closing");
+    expect(listClosings).toHaveBeenCalledWith(2);
+    expect(listHandoverAcknowledgements).toHaveBeenCalledWith(5);
+  });
+
+  it("확인했거나 마감 기록이 없으면 보이지 않는다", async () => {
+    vi.mocked(listHandoverAcknowledgements).mockResolvedValue(acks("u1"));
+    const view = renderDash(ctxFor("open"));
+    await waitFor(() => expect(listHandoverAcknowledgements).toHaveBeenCalled());
+    await screen.findByRole("link", { name: /승인 요청 대기/ });
+    expect(link()).toBeNull();
+    view.unmount();
+    vi.mocked(listClosings).mockResolvedValue(record("cancelled"));
+    vi.mocked(listHandoverAcknowledgements).mockClear();
+    renderDash(ctxFor("open"));
+    await screen.findByRole("link", { name: /승인 요청 대기/ });
+    expect(link()).toBeNull();
+    expect(listHandoverAcknowledgements).not.toHaveBeenCalled();
+  });
+
+  it("마감된 연도, 임원이 아닌 사람, 직전 연도가 마감되지 않은 때는 묻지도 않는다", async () => {
+    for (const ctx of [ctxFor("closed"), ctxFor("open", { myRoles: [] }), makeCtx()]) {
+      const view = renderDash(ctx);
+      await screen.findByRole("link", { name: /승인 요청 대기/ });
+      expect(link()).toBeNull();
+      view.unmount();
+    }
+    expect(listClosings).not.toHaveBeenCalled();
+  });
+
+  it("조회가 실패하면 조용히 숨기고 다른 카드는 그대로다", async () => {
+    vi.mocked(listHandoverAcknowledgements).mockRejectedValue(new Error("x"));
+    renderDash(ctxFor("open"));
+    expect(await screen.findByRole("link", { name: "승인 요청 대기 0건" })).toBeInTheDocument();
+    await waitFor(() => expect(listHandoverAcknowledgements).toHaveBeenCalled());
+    expect(link()).toBeNull();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("연도를 바꾸면 바로 사라지고, 늦게 온 이전 연도의 응답은 새 연도에 붙지 않는다", async () => {
+    const ctx = ctxFor("open");
+    const view = renderDash(ctx);
+    await screen.findByRole("link", { name: /인수인계 확인 필요/ });
+    const show = (c: ReturnType<typeof makeCtx>) =>
+      view.rerender(
+        <MemoryRouter>
+          <DashboardPage ctx={c} />
+        </MemoryRouter>,
+      );
+    const y2028 = year(4, 2028);
+    let late!: (v: ReturnType<typeof acks>) => void;
+    vi.mocked(listHandoverAcknowledgements).mockReturnValue(new Promise((r) => (late = r)));
+    const next = makeCtx({ years: [y2028, year(3, 2027, { status: "closed" }), closed2026], year: y2028 });
+    show(next);
+    expect(link()).toBeNull(); // at once, before anything answers
+    await waitFor(() => expect(listHandoverAcknowledgements).toHaveBeenCalledTimes(2));
+    vi.mocked(listHandoverAcknowledgements).mockResolvedValue(acks("u1")); // 2027: confirmed meanwhile
+    show(ctx);
+    await waitFor(() => expect(listHandoverAcknowledgements).toHaveBeenCalledTimes(3));
+    await act(async () => late(acks()));
+    expect(link()).toBeNull();
+    show(next);
+    expect(link()).toBeNull(); // and the late answer was not kept for its own year either
   });
 });
