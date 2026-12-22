@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { notify } from "../components/Toast";
 import { clearDbCache } from "../lib/db/cache";
 import { loadOrgData, type OrgData } from "../lib/db/org";
 import type { FiscalYear, Membership, OrgContextValue, ReadOnlyReason } from "../types/org";
@@ -62,8 +63,14 @@ export function useOrgContext(userId: string): OrgContextValue {
       },
       (e: unknown) => {
         if (!active) return;
-        setError(e instanceof Error ? e.message : "조직 정보를 불러오지 못했습니다.");
         setLoading(false);
+        // A failed reload keeps the screen (and what was typed in it). Without an organization there is no Layout,
+        // so no Toast either: that case keeps the error screen.
+        if (loadedFor.current === userId && data.organizations.length > 0) {
+          notify("최신 정보를 불러오지 못했습니다. 이전 내용이 보일 수 있으니 새로고침해 주세요.");
+          return;
+        }
+        setError(e instanceof Error ? e.message : "조직 정보를 불러오지 못했습니다.");
       },
     );
     return () => {
