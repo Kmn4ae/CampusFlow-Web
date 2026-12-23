@@ -28,7 +28,9 @@ import {
 } from "../../lib/db/refunds";
 import { heicToJpeg, ocrReceipt } from "../../lib/api";
 import { getBudgetExecution } from "../../lib/db/budget";
+import { listClosings } from "../../lib/db/closing";
 import type { BudgetExecution, ExecutionLine } from "../../types/budget";
+import type { FiscalYearClosing } from "../../types/closing";
 import type { ReceiptOut } from "../../types/receipt";
 import { makeCtx, role, year } from "../../test/orgFixtures";
 import type { Category, EventFee, EventParticipant, EventPayment, FeeData, LedgerEvent, Student, StudentPayment, Transaction } from "../../types/ledger";
@@ -39,6 +41,7 @@ vi.mock("../../lib/db/ledger");
 vi.mock("../../lib/db/events");
 vi.mock("../../lib/db/refunds");
 vi.mock("../../lib/db/budget");
+vi.mock("../../lib/db/closing");
 vi.mock("../../lib/api", async (orig) => ({ ...(await orig<typeof import("../../lib/api")>()), ocrReceipt: vi.fn(), heicToJpeg: vi.fn() }));
 vi.mock("../../components/EvidenceView", () => ({ default: ({ path }: { path: string }) => <p>증빙 보기 {path}</p> }));
 vi.mock("../../components/Toast");
@@ -80,6 +83,7 @@ afterEach(() => {
 });
 
 beforeEach(() => {
+  vi.mocked(listClosings).mockReset().mockResolvedValue({ closings: [], names: new Map() });
   vi.mocked(getBudgetExecution).mockReset().mockResolvedValue(null);
   vi.mocked(loadFeeData).mockResolvedValue({ students: [], fees: [], payments: [], entries: [], refunds: [], refundEntries: [] });
   vi.mocked(listPaymentLinks).mockResolvedValue([]);
@@ -124,6 +128,19 @@ describe("TransactionFormPage", () => {
     renderPage();
     expect(await screen.findByRole("link", { name: "← 장부" })).toHaveAttribute("href", "/ledger");
   });
+
+  it.each(["/ledger/new", "/ledger/7/edit", "/ledger/new?refund_student=1"])(
+    "마감 요청 중에는 %s 로 바로 들어와도 폼 대신 안내와 마감 화면 링크만 있다",
+    async (path) => {
+      vi.mocked(listClosings).mockResolvedValue({ closings: [{ id: 5, fiscal_year_id: 2, status: "requested" } as FiscalYearClosing], names: new Map() });
+      renderPage(makeCtx(), path);
+      expect(await screen.findByText("마감 요청 중이라 거래를 작성하거나 수정할 수 없습니다.")).toBeInTheDocument();
+      expect(screen.getByRole("link", { name: "연도 마감 화면" })).toHaveAttribute("href", "/ledger/closing");
+      expect(screen.getByRole("link", { name: "← 장부" })).toHaveAttribute("href", "/ledger");
+      expect(screen.queryByLabelText("금액")).toBeNull();
+      expect(screen.queryByRole("button", { name: "임시저장" })).toBeNull();
+    },
+  );
 
   it("소수 금액은 오류를 보이고 두 버튼을 비활성화한다", async () => {
     const user = userEvent.setup();

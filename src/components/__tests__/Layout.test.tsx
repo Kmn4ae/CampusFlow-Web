@@ -39,6 +39,7 @@ function renderLayout(ctx: OrgContextValue, path = "/") {
       <Routes>
         <Route element={<Layout ctx={ctx} email="me@x.kr" onSignOut={onSignOut} />}>
           <Route index element={<p>대시보드 본문</p>} />
+          <Route path="ledger" element={<p>장부 목록 본문</p>} />
           <Route path="ledger/:id" element={<p>장부 본문</p>} />
           <Route path="settings" element={<p>설정 본문</p>} />
           <Route path="inbox" element={<p>승인 요청 본문</p>} />
@@ -65,34 +66,58 @@ describe("Layout", () => {
     expect(onSignOut).toHaveBeenCalledOnce();
   });
 
-  it("메뉴를 순서대로 보여주고 /ledger/* 에서 장부가 활성이다", () => {
-    renderLayout(makeCtx(), "/ledger/5");
-    const links = within(screen.getByRole("navigation")).getAllByRole("link");
-    expect(links.map((a) => a.textContent)).toEqual([
-      "대시보드", "장부", "은행 대조", "회비 설정", "예산", "행사", "결산", "연도 마감", "학생 명단", "승인 요청", "설정",
-    ]);
-    expect(links.map((a) => a.getAttribute("href"))).toEqual([
-      "/", "/ledger", "/ledger/bank", "/ledger/fees", "/ledger/budget", "/ledger/events", "/ledger/settlement", "/ledger/closing",
-      "/students", "/inbox", "/settings",
-    ]);
-    expect(screen.getByRole("link", { name: "장부" })).toHaveAttribute("aria-current", "page");
-    expect(screen.getByRole("link", { name: "대시보드" })).not.toHaveAttribute("aria-current");
+  it("첫 Tab은 메뉴를 건너뛰고 본문으로 가는 링크다", async () => {
+    renderLayout(makeCtx());
+    await userEvent.tab();
+    const skip = screen.getByRole("link", { name: "본문으로 건너뛰기" });
+    expect(skip).toHaveFocus();
+    expect(document.querySelector(skip.getAttribute("href")!)).toBe(screen.getByRole("main"));
   });
 
-  it("/ledger/bank 처럼 장부 아래 화면에서는 장부와 그 하위 메뉴가 활성이고, 임원은 메뉴에 없다", () => {
-    renderLayout(makeCtx(), "/ledger/bank");
-    const nav = within(screen.getByRole("navigation"));
-    expect(nav.getByRole("link", { name: "장부" })).toHaveAttribute("aria-current", "page");
-    expect(nav.getByRole("link", { name: "은행 대조" })).toHaveAttribute("aria-current", "page");
-    expect(nav.getByRole("link", { name: "예산" })).not.toHaveAttribute("aria-current");
-    expect(nav.queryByRole("link", { name: "임원" })).toBeNull();
+  const menuItems = () => within(screen.getByRole("navigation")).getAllByRole("link");
+
+  it("메뉴를 묶음 순서대로 보여준다", () => {
+    renderLayout(makeCtx());
+    expect(menuItems().map((a) => a.textContent)).toEqual([
+      "대시보드", "승인 요청", "장부", "은행 대조", "예산", "회비 설정", "행사", "학생 명단", "결산", "연도 마감", "설정",
+    ]);
+    expect(menuItems().map((a) => a.getAttribute("href"))).toEqual([
+      "/", "/inbox", "/ledger", "/ledger/bank", "/ledger/budget", "/ledger/fees", "/ledger/events", "/students",
+      "/ledger/settlement", "/ledger/closing", "/settings",
+    ]);
+    const groups = within(screen.getByRole("navigation")).getAllByRole("group");
+    expect(groups.map((g) => g.getAttribute("aria-label"))).toEqual(["자금 · 장부", "회비 · 행사", "결산 · 인수인계"]);
+    expect(within(groups[1]).getAllByRole("link").map((a) => a.textContent)).toEqual(["회비 설정", "행사", "학생 명단"]);
+  });
+
+  it.each([
+    ["/", "대시보드"],
+    ["/ledger", "장부"],
+    ["/ledger/5", "장부"],
+    ["/ledger/new", "장부"],
+    ["/ledger/bank", "은행 대조"],
+    ["/ledger/closing", "연도 마감"],
+    ["/settings", "설정"],
+  ])("%s 에서는 %s 하나만 활성이다", (path, label) => {
+    renderLayout(makeCtx(), path);
+    expect(menuItems().filter((a) => a.getAttribute("aria-current")).map((a) => a.textContent)).toEqual([label]);
   });
 
   it("명단을 읽을 수 없는 지난 임원에게는 학생 명단·은행 대조·회비 설정 메뉴가 없고 증빙 필요를 세지도 않는다", () => {
-    renderLayout(makeCtx({ canReadRoster: false }));
-    const links = within(screen.getByRole("navigation")).getAllByRole("link");
-    expect(links.map((a) => a.textContent)).toEqual(["대시보드", "장부", "예산", "행사", "결산", "연도 마감", "승인 요청", "설정"]);
+    renderLayout(makeCtx({ canReadRoster: false }), "/ledger/bank");
+    expect(menuItems().map((a) => a.textContent)).toEqual(["대시보드", "승인 요청", "장부", "예산", "행사", "결산", "연도 마감", "설정"]);
+    // The address is still the hidden 은행 대조: 장부 must not claim it
+    expect(menuItems().filter((a) => a.getAttribute("aria-current"))).toEqual([]);
     expect(countEvidenceNeeded).not.toHaveBeenCalled();
+  });
+
+  it("은행 대조 메뉴는 증빙 필요와 입금 확인 필요를 합한 건수를 보인다", async () => {
+    vi.mocked(countEvidenceNeeded).mockResolvedValue(4);
+    vi.mocked(listBankRows).mockResolvedValue([{ id: 1, counterparty: "홍길동", remit_memo: "", in_amount: 30000, out_amount: 0, occurred_at: "2026-06-16T01:00:00+00:00", transaction_id: null } as BankRow]);
+    vi.mocked(listTransactions).mockResolvedValue([]);
+    vi.mocked(loadFeeData).mockResolvedValue({ students: [{ id: 1, org_id: 1, name: "홍길동", student_no: "2024000001", status: "enrolled", cohort: 2024, created_at: "", updated_at: "", entry_type: "regular" }], fees: [], payments: [], entries: [], refunds: [], refundEntries: [] });
+    renderLayout(makeCtx());
+    expect(await screen.findByRole("link", { name: /^은행 대조\s*확인할 항목 5건$/ })).toHaveAttribute("href", "/ledger/bank");
   });
 
   it("종 배지는 승인 요청과 증빙 필요의 합이고, 메뉴에는 승인 요청 배지만 있다", async () => {
@@ -192,7 +217,7 @@ describe("Layout", () => {
     ["not_member", "읽기 전용 · 이전 연도 열람"],
   ] as const)("읽기 전용 배지: %s", (reason, text) => {
     renderLayout(makeCtx({ readOnlyReason: reason }));
-    expect(screen.getByText(text)).toBeInTheDocument();
+    expect(screen.getByText("읽기 전용")).toHaveTextContent(text);
   });
 
   it("읽기 전용 사유가 없으면 배지가 없다", () => {
@@ -200,12 +225,29 @@ describe("Layout", () => {
     expect(screen.queryByText(/읽기 전용/)).toBeNull();
   });
 
-  it("모바일 메뉴 토글이 aria-expanded를 바꾼다", async () => {
+  it("모바일 메뉴는 톱 바 아래에 떠서 열리고, 버튼·바깥 누르기·Esc·메뉴 선택으로 닫힌다", async () => {
     renderLayout(makeCtx());
-    const toggle = screen.getByRole("button", { name: /메뉴/ });
+    const toggle = screen.getByRole("button", { name: "메뉴" });
+    // In the flow of the page it would open at the top of the document, out of sight of whoever has scrolled down
+    expect(document.getElementById("sidebar")).toHaveClass("max-md:fixed", "max-md:top-14");
     expect(toggle).toHaveAttribute("aria-expanded", "false");
+    for (const close of [
+      () => userEvent.click(toggle),
+      () => userEvent.click(screen.getByText("대시보드 본문")),
+      () => userEvent.click(document.getElementById("notifications")!.previousElementSibling!),
+      () => userEvent.keyboard("{Escape}"),
+      () => userEvent.click(screen.getByRole("link", { name: "대시보드" })), // the screen it is already on
+    ]) {
+      await userEvent.click(toggle);
+      expect(toggle).toHaveAttribute("aria-expanded", "true");
+      await close();
+      expect(toggle).toHaveAttribute("aria-expanded", "false");
+    }
     await userEvent.click(toggle);
+    await userEvent.selectOptions(screen.getByLabelText("회계연도"), "1"); // using what is inside keeps it
     expect(toggle).toHaveAttribute("aria-expanded", "true");
+    await userEvent.keyboard("{Escape}");
+    expect(toggle).toHaveFocus();
   });
 
   it("톱 바에 로고 하나와 '나의 역할'(겸직이면 모두)을 보여준다", () => {
@@ -220,7 +262,7 @@ describe("Layout", () => {
   it("역할이 없으면 역할 문구 없이 읽기 전용 배지만 보인다", () => {
     renderLayout(makeCtx({ myRoles: [], readOnlyReason: "not_member" }));
     expect(screen.queryByText(/나의 역할/)).toBeNull();
-    expect(screen.getByText("읽기 전용 · 이전 연도 열람")).toBeInTheDocument();
+    expect(screen.getByText("읽기 전용")).toHaveTextContent("읽기 전용 · 이전 연도 열람");
   });
 
   it("로고를 누르면 대시보드로 가고 열린 메뉴·패널을 닫는다", async () => {

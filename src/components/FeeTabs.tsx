@@ -87,9 +87,9 @@ export function FeesTab(props: { students: Student[]; fees: CohortFee[]; writabl
           ))}
         </tbody>
         {missing.length > 0 && (
-          <tbody className="border-t-2 border-slate-300">
+          <tbody className="border-t-2 border-line">
             <tr>
-              <th scope="colgroup" colSpan={props.writable ? 3 : 2} className="bg-surface-muted px-3 py-2 text-xs font-medium text-ink-muted">
+              <th scope="colgroup" colSpan={props.writable ? 3 : 2} className="bg-surface px-3 py-2 text-xs font-medium text-ink-muted">
                 회비 기준이 없는 학번
               </th>
             </tr>

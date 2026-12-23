@@ -129,7 +129,7 @@ export default function PublicSettlementPage() {
 
         <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
           {cards.map(([label, n]) => (
-            <Card key={label} className="print:rounded print:p-3 print:shadow-none">
+            <Card key={label} className="print:rounded print:border-slate-200/80 print:p-3 print:shadow-none">
               <dt className="text-xs text-ink-muted">{label}</dt>
               <dd className="mt-1 text-lg font-semibold tabular-nums">{formatWon(n)}</dd>
             </Card>
@@ -287,7 +287,7 @@ function CategoryTable({ title, rows }: { title: string; rows: PublicCategorySum
                 <Td numeric className={TD}>{formatWon(r.total)}</Td>
               </tr>
             ))}
-            <tr className="bg-surface-muted font-semibold print:bg-slate-50">
+            <tr className="bg-surface/50 font-semibold print:bg-slate-50">
               <Th scope="row" className={HEAD}>
                 합계
               </Th>

@@ -3,8 +3,8 @@ import type { ComponentProps } from "react";
 export type BadgeTone = "neutral" | "brand" | "success" | "warning" | "danger" | "income" | "expense";
 
 const TONE: Record<BadgeTone, string> = {
-  neutral: "bg-surface-muted text-ink-muted",
-  brand: "bg-brand-soft text-brand",
+  neutral: "bg-ink/5 text-ink-muted",
+  brand: "bg-brand-soft text-brand-strong",
   success: "bg-success-soft text-success",
   warning: "bg-warning-soft text-warning",
   danger: "bg-danger-soft text-danger",

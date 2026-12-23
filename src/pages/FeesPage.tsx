@@ -10,7 +10,6 @@ import RefundCalcTab from "../components/RefundCalcTab";
 import { useRosterData } from "../hooks/useRosterData";
 import { listFeePolicies } from "../lib/db/refunds";
 import { feeSummary } from "../lib/fees";
-import { useSlideIn } from "../lib/motion";
 import { currentPolicy } from "../lib/refund";
 import type { FeePolicy } from "../types/ledger";
 import type { OrgContextValue } from "../types/org";
@@ -28,7 +27,6 @@ type Tab = (typeof TABS)[number]["id"];
 export default function FeesPage({ ctx }: { ctx: OrgContextValue }) {
   const yearId = ctx.year?.id;
   const [tab, setTab] = useState<Tab>("fees");
-  const panel = useSlideIn<HTMLDivElement>(TABS.findIndex((t) => t.id === tab));
   const { data, fees, error, loading, busy, actionError, act, reload } = useRosterData(ctx);
   const orgId = ctx.organization?.id;
   const roster = ctx.canReadRoster;
@@ -68,11 +66,11 @@ export default function FeesPage({ ctx }: { ctx: OrgContextValue }) {
 
   return (
     <div className="space-y-6 break-words break-keep">
-      <PageHeader title="회비 설정" back={{ to: "/ledger", label: "장부" }} />
+      <PageHeader title="회비 설정" />
       {data && <FeeSummaryView summary={feeSummary(data.students, fees, data.entries, data.payments)} />}
       <Tabs label="회비 설정" tabs={TABS} value={tab} onChange={setTab} idPrefix="fees-tab-" panelId="fees-panel" />
       {actionError && <Alert tone="danger" role="alert">{actionError}</Alert>}
-      <div ref={panel} role="tabpanel" id="fees-panel" aria-labelledby={`fees-tab-${tab}`} className="space-y-3">
+      <div role="tabpanel" id="fees-panel" aria-labelledby={`fees-tab-${tab}`} className="space-y-3">
         {error && (
           <Alert
             tone="danger"

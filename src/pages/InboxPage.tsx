@@ -46,7 +46,7 @@ export default function InboxPage({ ctx }: { ctx: OrgContextValue }) {
         ) : rows.length === 0 ? (
           <EmptyState title="처리할 거래가 없습니다." />
         ) : (
-          <ul className="divide-y divide-slate-200/80 text-sm">
+          <ul className="divide-y divide-surface-muted text-sm">
             {rows.map((t) => (
               <li key={t.id}>
                 <Link to={`/ledger/${t.id}`} className="focus-ring flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg px-2 py-2.5 hover:bg-surface">

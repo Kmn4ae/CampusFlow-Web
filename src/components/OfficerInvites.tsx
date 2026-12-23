@@ -11,7 +11,7 @@ import { notify } from "./Toast";
 import Alert from "./ui/Alert";
 import Badge, { type BadgeTone } from "./ui/Badge";
 import Button from "./ui/Button";
-import Card from "./ui/Card";
+import Card, { CARD } from "./ui/Card";
 import FormField from "./ui/FormField";
 import Input from "./ui/Input";
 import Select from "./ui/Select";
@@ -25,6 +25,8 @@ const BADGES: Record<InviteState, [string, BadgeTone]> = {
 };
 
 const message = (e: unknown, fallback: string) => (e instanceof Error ? e.message : fallback);
+/** A time that is never broken over two lines. */
+const at = (iso: string | null) => <span className="whitespace-nowrap">{iso && kstText(iso)}</span>;
 
 /** Officer invites of the selected year, and of the year after it (handed over from here). Who may make, cancel and accept is
  * decided by the database; this only offers the buttons. Mounted anew for every year. */
@@ -256,14 +258,14 @@ function InviteSection({
             <p className="text-ink-muted">초대할 수 있는 빈 역할이 없습니다.</p>
           ) : (
             <form
-              className="space-y-3 rounded-xl border border-slate-200/80 bg-card p-4 shadow-xs"
+              className={`space-y-3 p-4 ${CARD}`}
               onSubmit={(e) => {
                 e.preventDefault();
                 submit();
               }}
             >
               <p className="text-ink-muted">
-                받는 사람은 이 이메일로 만든 CampusFlow 계정이 있어야 합니다. 계정이 없으면 운영자에게 먼저 요청해 주세요. 링크는 24시간 동안 한 번만 쓸 수 있습니다.
+                받는 사람은 이 이메일의 Google 계정이나 이미 만든 CampusFlow 계정으로 로그인해 수락합니다. 링크는 24시간 동안 한 번만 쓸 수 있습니다.
               </p>
               {formNote && <p className="text-ink-muted">{formNote}</p>}
               <div className="grid gap-3 sm:grid-cols-[10rem_1fr_auto] sm:items-end">
@@ -300,11 +302,11 @@ function InviteSection({
                         <span className="break-all">{i.target_email}</span>
                       </div>
                       <p className="text-ink-muted">
-                        {who(i.created_by)} · {kstText(i.created_at)} 보냄
-                        {live && ` · ${kstText(i.expires_at)}까지`}
-                        {state === "expired" && ` · ${kstText(i.expires_at)} 만료`}
-                        {state === "accepted" && ` · ${who(i.accepted_by)} · ${i.accepted_at ? kstText(i.accepted_at) : ""} 수락`}
-                        {state === "cancelled" && ` · ${who(i.cancelled_by)} · ${i.cancelled_at ? kstText(i.cancelled_at) : ""} 취소`}
+                        {who(i.created_by)} · {at(i.created_at)} 보냄
+                        {live && <> · {at(i.expires_at)}까지</>}
+                        {state === "expired" && <> · {at(i.expires_at)} 만료</>}
+                        {state === "accepted" && <> · {who(i.accepted_by)} · {at(i.accepted_at)} 수락</>}
+                        {state === "cancelled" && <> · {who(i.cancelled_by)} · {at(i.cancelled_at)} 취소</>}
                       </p>
                       {state === "void" && <p className="text-warning">초대를 보낸 사람의 권한이 바뀌어 쓸 수 없습니다. 취소한 뒤 다시 보내 주세요.</p>}
                       {live && (isManager || i.created_by === userId) && (

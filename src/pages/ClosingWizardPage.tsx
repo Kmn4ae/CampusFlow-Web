@@ -147,7 +147,6 @@ export default function ClosingWizardPage({ ctx }: { ctx: OrgContextValue }) {
     <div className="space-y-6 break-words break-keep">
       <PageHeader
         title={`연도 마감 · ${year.year}년도`}
-        back={{ to: "/ledger", label: "장부" }}
         subtitle="1단계 사전 점검 → 2단계 마감 요청(총무)·확정(학회장) → 3단계 다음 연도 열기"
       />
       {loadError && <Alert tone="danger" role="alert">{loadError}</Alert>}
@@ -282,7 +281,7 @@ function HandoverStatus({
   const { rows, confirmed, total } = handoverProgress(officers, data.acks);
   const length = handoverNoteLength(note);
   return (
-    <div className="space-y-3 border-t border-slate-200 pt-3">
+    <div className="space-y-3 border-t border-surface-muted pt-3">
       <p className="text-sm font-medium text-ink">{year.year}년도 임원 {confirmed}/{total}명 확인 완료</p>
       <ul className="space-y-1.5 text-sm">
         {rows.map((r) => (
@@ -298,7 +297,7 @@ function HandoverStatus({
       </ul>
       {!done && canAcknowledgeHandover(year.status, officers, data.acks, ctx.userId) && (
         <form
-          className="space-y-2 border-t border-slate-200 pt-3"
+          className="space-y-2 border-t border-surface-muted pt-3"
           onSubmit={async (e) => {
             e.preventDefault();
             const ask = `${prior.year}년도 인계를 확인할까요? 이월 잔액은 ${formatWon(closing.closing_balance_krw)}입니다. 한 번만 할 수 있고 되돌릴 수 없습니다.`;
@@ -386,7 +385,7 @@ function OpenPanel({
                 {!r.ok && (
                   <>
                     {" "}
-                    <Link to={placeOf(r)[0]} className="focus-ring whitespace-nowrap rounded text-brand underline">{placeOf(r)[1]}에서 처리</Link>
+                    <Link to={placeOf(r)[0]} className="focus-ring whitespace-nowrap rounded text-brand-strong underline">{placeOf(r)[1]}에서 처리</Link>
                   </>
                 )}
                 <span className="text-xs text-ink-muted"> · {r.code}</span>
@@ -455,7 +454,7 @@ function RequestedPanel({
       <Facts closing={closing} names={names} />
       <HandoverPdf closing={closing} />
       {actors.canApprove ? (
-        <div className="space-y-2 border-t border-slate-200 pt-3">
+        <div className="space-y-2 border-t border-surface-muted pt-3">
           <p className="text-sm text-ink">
             확정하면 이 연도는 <strong>영구히 잠기며 되돌릴 수 없습니다.</strong> 계속하려면 아래에 “{CONFIRM_PHRASE}”를 입력하세요.
           </p>
@@ -478,7 +477,7 @@ function RequestedPanel({
         <p className="text-sm text-ink-muted">학회장(없으면 부학회장)의 확정을 기다리고 있습니다.</p>
       )}
       {actors.canCancel && (
-        <div className="border-t border-slate-200 pt-3">
+        <div className="border-t border-surface-muted pt-3">
           <Button
             disabled={busy}
             onClick={() => void run(() => cancelFiscalYearClose(closing.id), () => "마감 요청을 철회했습니다. 기록 잠금이 풀렸습니다.")}
@@ -520,7 +519,7 @@ function ClosedPanel({
   }, [orgId, nextId, isApproveSeat]);
   const inviteGuide = (
     <p className="text-sm text-ink">
-      차기 임원은 <Link to="/settings#officers" className="focus-ring rounded text-brand underline">설정 › 임원·역할</Link>에서 초대합니다.
+      차기 임원은 <Link to="/settings#officers" className="focus-ring rounded text-brand-strong underline">설정 › 임원·역할</Link>에서 초대합니다.
     </p>
   );
   if (!closing || closing.status !== "closed") {

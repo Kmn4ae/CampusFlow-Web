@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { axisTicks, byCategory, monthBars, monthly, type BarRow, type MonthRow } from "../lib/ledgerCharts";
 import { formatWon } from "../lib/ledgerFormat";
+import { todayKst } from "../lib/publicSettlement";
 import Card from "./ui/Card";
 import { Table, Td, Th } from "./ui/Table";
 import type { Category, LedgerTotals, Transaction } from "../types/ledger";
@@ -62,7 +63,7 @@ function BalanceLine({ rows }: { rows: MonthRow[] }) {
         {ticks.map((t) => (
           <div key={t} className="absolute left-0 right-0" style={{ top: `${top(t)}%` }}>
             <span className="absolute left-0 w-[5.5rem] -translate-y-1/2 text-right text-xs tabular-nums text-ink-muted">{formatWon(t)}</span>
-            <span className={`absolute left-24 right-0 border-t ${t === 0 ? "border-slate-400" : "border-slate-200"}`} />
+            <span className={`absolute left-24 right-0 border-t ${t === 0 ? "border-line-strong" : "border-surface-muted"}`} />
           </div>
         ))}
         <div className="relative h-full">
@@ -146,7 +147,9 @@ export default function LedgerDetail({
   totals: LedgerTotals;
   year: FiscalYear;
 }) {
-  const months = monthly(entries, year);
+  // Up to this month: one that has not come has no 월말 잔액 to show (a transaction dated later still brings its month in)
+  const reached = entries.reduce((day, e) => (e.occurred_on > day ? e.occurred_on : day), todayKst()).slice(0, 7);
+  const months = monthly(entries, year).filter((r, i) => i === 0 || r.key <= reached);
   const names = new Map(categories.map((c) => [c.id, c.name]));
   let body;
   let summary; // the month table brings its own box, so it sits outside the card

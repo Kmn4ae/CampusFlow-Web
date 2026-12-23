@@ -101,7 +101,7 @@ export default function ExtraEvidencesField({
   }
 
   return (
-    <fieldset className="min-w-0 space-y-3 border-t border-slate-200/80 pt-3 text-sm" disabled={disabled}>
+    <fieldset className="min-w-0 space-y-3 border-t border-surface-muted pt-3 text-sm" disabled={disabled}>
       <legend className="pr-2 font-semibold text-ink">추가 증빙 ({drafts.length}/{MAX_EXTRA})</legend>
       {drafts.length > 0 && (
         <ul className="space-y-3" aria-label="추가 증빙 목록">

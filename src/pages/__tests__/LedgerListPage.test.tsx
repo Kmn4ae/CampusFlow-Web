@@ -2,15 +2,15 @@ import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { countEvidenceNeeded, listBankRows } from "../../lib/db/bank";
-import { listCategories, listEvents, listTransactions, loadFeeData } from "../../lib/db/ledger";
+import { listClosings } from "../../lib/db/closing";
+import { listCategories, listEvents, listTransactions } from "../../lib/db/ledger";
 import { makeCtx } from "../../test/orgFixtures";
-import type { BankRow } from "../../types/bank";
+import type { FiscalYearClosing } from "../../types/closing";
 import type { Category, Transaction } from "../../types/ledger";
 import LedgerListPage from "../LedgerListPage";
 
 vi.mock("../../lib/db/ledger");
-vi.mock("../../lib/db/bank");
+vi.mock("../../lib/db/closing");
 
 const cat = (id: number, kind: "income" | "expense", name: string): Category => ({
   id, org_id: 1, kind, name, sort_order: id, hidden: false, created_at: "", student_fee: false, event_fee: false, student_refund: false,
@@ -24,7 +24,7 @@ const tx = (id: number, over: Partial<Transaction>): Transaction => ({
 });
 
 function renderPage(ctx = makeCtx()) {
-  render(
+  return render(
     <MemoryRouter initialEntries={["/ledger"]}>
       <Routes>
         <Route path="/ledger" element={<LedgerListPage ctx={ctx} />} />
@@ -35,9 +35,7 @@ function renderPage(ctx = makeCtx()) {
 }
 
 beforeEach(() => {
-  vi.mocked(countEvidenceNeeded).mockReset().mockResolvedValue(0);
-  vi.mocked(listBankRows).mockReset();
-  vi.mocked(loadFeeData).mockReset();
+  vi.mocked(listClosings).mockReset().mockResolvedValue({ closings: [], names: new Map() });
   vi.mocked(listCategories).mockResolvedValue([cat(1, "income", "회비"), cat(2, "expense", "행사비")]);
   vi.mocked(listEvents).mockResolvedValue([{ id: 5, org_id: 1, fiscal_year_id: 2, name: "MT", hidden: false, created_at: "" }]);
   vi.mocked(listTransactions).mockResolvedValue([
@@ -77,9 +75,11 @@ describe("LedgerListPage", () => {
     renderPage();
     const table = await screen.findByRole("table", { name: "거래 목록" });
     expect(within(table).getAllByRole("row")).toHaveLength(4);
-    expect(within(table).getByText("전년도 정정")).toBeInTheDocument();
-    expect(within(table).getByText("중복 의심")).toBeInTheDocument();
-    expect(within(table).getByText("증빙")).toBeInTheDocument();
+    for (const text of ["임시저장", "전년도 정정", "중복 의심", "증빙"]) {
+      const [phone, wide] = within(table).getAllByText(text); // a phone has no room for the column: it reads them under the summary
+      expect(phone.parentElement).toHaveClass("sm:hidden");
+      expect(wide.closest("td")).toHaveClass("max-sm:hidden");
+    }
 
     await user.selectOptions(screen.getByLabelText("종류"), "expense");
     expect(within(table).getAllByRole("row")).toHaveLength(3);
@@ -87,9 +87,10 @@ describe("LedgerListPage", () => {
     expect(within(table).getAllByRole("row")).toHaveLength(2);
     await user.selectOptions(screen.getByLabelText("항목"), "1");
     expect(screen.getByText("조건에 맞는 거래가 없습니다.")).toBeInTheDocument();
+    expect(screen.queryByRole("table")).toBeNull(); // no column heads over nothing
     await user.selectOptions(screen.getByLabelText("항목"), "");
 
-    await user.click(within(table).getByText("건3"));
+    await user.click(screen.getByText("건3"));
     expect(screen.getByText("상세 화면")).toBeInTheDocument();
   });
 
@@ -123,62 +124,46 @@ describe("LedgerListPage", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("장부를 불러오지 못했습니다.");
   });
 
-  it("작성·은행 대조·회비 설정 버튼을 보여주고, 증빙 필요가 있을 때만 은행 대조에 건수를 단다", async () => {
-    vi.mocked(countEvidenceNeeded).mockResolvedValue(3);
+  it("머리에는 거래 작성만 있다: 다른 화면은 메뉴로 간다", async () => {
     renderPage();
-    expect(await screen.findByRole("link", { name: /은행 대조/ })).toHaveAttribute("href", "/ledger/bank");
-    expect(await screen.findByLabelText("증빙 필요 3건")).toHaveTextContent("3");
-    expect(screen.getByRole("link", { name: "회비 설정" })).toHaveAttribute("href", "/ledger/fees");
+    await screen.findByRole("table", { name: "거래 목록" });
     expect(screen.getByRole("link", { name: "거래 작성" })).toHaveAttribute("href", "/ledger/new");
+    for (const name of ["예산", "행사", "결산", "연도 마감", "은행 대조", "회비 설정"]) {
+      expect(screen.queryByRole("link", { name })).not.toBeInTheDocument();
+    }
   });
 
-  it("예산 버튼은 모든 임원에게 보이고 예산 화면으로 간다", async () => {
-    renderPage(makeCtx({ canReadRoster: false, readOnlyReason: "closed" }));
-    expect(await screen.findByRole("link", { name: "예산" })).toHaveAttribute("href", "/ledger/budget");
-  });
-
-  it("결산 버튼은 명단 권한과 읽기 전용 여부와 상관없이 모든 임원에게 보인다", async () => {
-    renderPage(makeCtx({ canReadRoster: false, readOnlyReason: "closed" }));
-    expect(await screen.findByRole("link", { name: "결산" })).toHaveAttribute("href", "/ledger/settlement");
-  });
-
-  it("연도 마감 버튼은 모든 임원에게 보이고 마감 화면으로 간다", async () => {
-    renderPage(makeCtx({ canReadRoster: false, readOnlyReason: "closed" }));
-    expect(await screen.findByRole("link", { name: "연도 마감" })).toHaveAttribute("href", "/ledger/closing");
-  });
-
-  it("입금 확인 필요가 있으면 은행 대조에 따로 건수를 단다", async () => {
-    vi.mocked(listBankRows).mockResolvedValue([{ id: 1, counterparty: "홍길동", remit_memo: "", in_amount: 30000, out_amount: 0, occurred_at: "2026-06-16T01:00:00+00:00", transaction_id: null } as BankRow]);
-    vi.mocked(loadFeeData).mockResolvedValue({ students: [{ id: 1, org_id: 1, name: "홍길동", student_no: "2024000001", status: "enrolled", cohort: 2024, created_at: "", updated_at: "", entry_type: "regular" }], fees: [], payments: [], entries: [], refunds: [], refundEntries: [] });
-    renderPage();
-    expect(await screen.findByLabelText("입금 확인 필요 1건")).toHaveTextContent("1");
-    expect(screen.queryByLabelText(/증빙 필요/)).not.toBeInTheDocument();
-  });
-
-  it("증빙 필요가 없으면 건수 배지 없이 버튼만 보인다", async () => {
-    renderPage();
-    await screen.findByRole("table", { name: "거래 목록" });
-    expect(screen.getByRole("link", { name: "은행 대조" })).toBeInTheDocument();
-    expect(screen.queryByLabelText(/증빙 필요/)).not.toBeInTheDocument();
-  });
-
-  it("명단을 읽을 수 없으면 은행 대조·회비 설정 버튼이 없고 증빙 필요를 세지도 않는다", async () => {
-    renderPage(makeCtx({ canReadRoster: false }));
-    await screen.findByRole("table", { name: "거래 목록" });
-    expect(screen.queryByRole("link", { name: /은행 대조/ })).not.toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "회비 설정" })).not.toBeInTheDocument();
-    // 참가비 기준은 조직 임원 누구나 읽으므로 행사 화면 진입은 명단 권한과 무관하다
-    expect(screen.getByRole("link", { name: "행사" })).toHaveAttribute("href", "/ledger/events");
-    expect(screen.getByRole("link", { name: "거래 작성" })).toBeInTheDocument();
-    expect(countEvidenceNeeded).not.toHaveBeenCalled();
-  });
-
-  it("읽기 전용 연도에서는 거래 작성만 숨고 은행 대조·회비 설정은 그대로다", async () => {
+  it("읽기 전용 연도에서는 거래 작성이 없다", async () => {
     renderPage(makeCtx({ readOnlyReason: "closed" }));
     await screen.findByRole("table", { name: "거래 목록" });
     expect(screen.queryByRole("link", { name: "거래 작성" })).not.toBeInTheDocument();
-    expect(screen.getByRole("link", { name: /은행 대조/ })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "회비 설정" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "거래 작성" })).not.toBeInTheDocument();
+  });
+
+  it("마감 요청 중이면 거래 작성은 눌리지 않고, 빈 목록도 작성을 권하지 않는다", async () => {
+    vi.mocked(listTransactions).mockResolvedValue([]);
+    const view = renderPage();
+    expect(await screen.findByText("'거래 작성'으로 첫 거래를 적어 주세요.")).toBeInTheDocument();
+    view.unmount();
+    vi.mocked(listClosings).mockResolvedValue({ closings: [{ id: 5, fiscal_year_id: 2, status: "requested" } as FiscalYearClosing], names: new Map() });
+    renderPage();
+    expect(await screen.findByRole("button", { name: "거래 작성" })).toBeDisabled();
+    expect(screen.queryByRole("link", { name: "거래 작성" })).not.toBeInTheDocument();
+    expect(await screen.findByText("아직 거래가 없습니다.")).toBeInTheDocument();
+    expect(screen.queryByText(/첫 거래를 적어/)).not.toBeInTheDocument();
+    expect(listClosings).toHaveBeenLastCalledWith(2);
+  });
+
+  it("읽는 동안에도 제목과 거래 작성은 있고, 목록 자리에는 뼈대를 보인다", async () => {
+    let done!: (rows: Transaction[]) => void;
+    vi.mocked(listTransactions).mockReturnValue(new Promise((r) => (done = r)));
+    renderPage();
+    expect(screen.getByRole("heading", { name: "장부" })).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "거래 작성" })).toBeInTheDocument();
+    expect(screen.getByRole("status")).toHaveTextContent("불러오는 중…");
+    done([tx(1, {})]);
+    expect(await screen.findByRole("table", { name: "거래 목록" })).toBeInTheDocument();
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
   });
 
   it("적요 검색과 기간으로 거르고, 합계는 승인된 record 행의 수입·지출·순액이다", async () => {
@@ -253,8 +238,8 @@ describe("LedgerListPage", () => {
       expect(within(table).getByText(name)).toHaveClass("line-through");
       expect(within(table).getByText(name).closest("tr")).toHaveClass("text-ink-muted");
     }
-    expect(within(table).getByText("수정됨")).toBeInTheDocument();
-    expect(within(table).getByText("취소 승인됨")).toBeInTheDocument();
+    expect(within(table).getAllByText("수정됨")).toHaveLength(2); // the column, and the phone's line
+    expect(within(table).getAllByText("취소 승인됨")).toHaveLength(2);
     expect(within(table).getByText("건3")).not.toHaveClass("line-through");
     expect(within(table).getByText("건3").closest("tr")).toHaveClass("text-ink-muted");
   });

@@ -49,6 +49,8 @@ function messageFor(status: number): string {
       return "파일을 처리할 수 없습니다. 파일이 손상되었거나 형식이 올바르지 않습니다.";
     case 401:
       return "세션이 만료되었습니다. 다시 로그인해 주세요.";
+    case 403:
+      return "현직 임원 권한이 필요합니다. 소속과 역할을 확인해 주세요.";
     case 413:
       return "파일이 10MB를 초과합니다.";
     case 422:
@@ -56,7 +58,7 @@ function messageFor(status: number): string {
     case 429:
       return "요청이 너무 많습니다. 잠시 후 다시 시도해 주세요.";
     case 502:
-      return "데이터베이스 연결에 실패했습니다. 잠시 후 다시 시도해 주세요.";
+      return "서버에 연결하지 못했습니다. 잠시 후 다시 시도해 주세요.";
     case 503:
       return "인증 서비스를 사용할 수 없습니다. 잠시 후 다시 시도해 주세요.";
     default:

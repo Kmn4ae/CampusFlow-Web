@@ -376,7 +376,7 @@ describe("TransactionDetailPage", () => {
     vi.mocked(loadTransactionDetail).mockResolvedValue({ ...d, tx: { ...d.tx, status: "rejected", rejected_reason: "금액 오류" } });
     renderPage();
     const state = await screen.findByRole("region", { name: "이 거래 처리" });
-    expect(within(state).getByRole("button", { name: "수정" })).toHaveClass("bg-brand");
-    expect(within(state).getByRole("button", { name: "제출" })).not.toHaveClass("bg-brand");
+    expect(within(state).getByRole("button", { name: "수정" })).toHaveClass("bg-brand-strong");
+    expect(within(state).getByRole("button", { name: "제출" })).not.toHaveClass("bg-brand-strong");
   });
 });

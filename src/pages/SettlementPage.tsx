@@ -16,7 +16,6 @@ import { exportSettlementExcel, exportSettlementPdf } from "../lib/api";
 import { listBankRows } from "../lib/db/bank";
 import { evidenceUrls, listCategories, listEvents, listLedgerEntries } from "../lib/db/ledger";
 import { listYearOfficers } from "../lib/db/org";
-import { useSlideIn } from "../lib/motion";
 import { buildReport, evidenceSheet, periodError, reconcile } from "../lib/settlement";
 import type { BankRow } from "../types/bank";
 import type { Category, LedgerEvent, Transaction } from "../types/ledger";
@@ -64,7 +63,6 @@ export default function SettlementPage({ ctx }: { ctx: OrgContextValue }) {
   const roster = ctx.canReadRoster;
   const mode: SettlementMode = roster ? chosenMode : "public"; // a chosen 내부용 does not outlive the right to it (another organization)
   const tab: Tab = chosenTab === "bank" && !roster ? "report" : chosenTab; // the right can go (another organization): never keep showing bank rows
-  const controls = useSlideIn<HTMLDivElement>(Object.keys(TAB_LABELS).indexOf(tab)); // never the sheets: they are what is printed
   const problem = year ? periodError(period, year) : "회계연도를 고르세요.";
   const ok = year != null && problem == null;
 
@@ -188,7 +186,7 @@ export default function SettlementPage({ ctx }: { ctx: OrgContextValue }) {
   return (
     <div className="space-y-6">
       <div className="space-y-6 break-words break-keep print:hidden">
-        <PageHeader title="결산" back={{ to: "/ledger", label: "장부" }} />
+        <PageHeader title="결산" />
         <Card className="flex flex-wrap items-end gap-3">
           <FormField label="시작일" className="w-40">
             <Input type="date" value={period.from} min={year.starts_on} max={year.ends_on} onChange={(e) => setPeriod({ from: e.target.value })} />
@@ -202,71 +200,69 @@ export default function SettlementPage({ ctx }: { ctx: OrgContextValue }) {
         {loadError && tab !== "public" && <Alert tone="danger" role="alert">{loadError}</Alert>}
         <Tabs label="결산 종류" tabs={tabs.map((t) => ({ id: t, label: TAB_LABELS[t] }))} value={tab} onChange={setTab} idPrefix="settlement-tab-" />
 
-        <div ref={controls} className="space-y-6">
-          {tab === "public" && <PublicSnapshotsPanel ctx={ctx} period={period} periodProblem={problem} />}
-          {tab === "excel" && (
-            <Card className="space-y-4 text-sm">
-              <fieldset className="space-y-2">
-                <legend className="font-medium">종류</legend>
-                <div className="flex gap-4">
-                  {radio("mode", "public", "공개용")}
-                  {radio("mode", "internal", "내부용", !roster)}
-                </div>
-                <p className="text-ink-muted">
-                  공개용은 학생 개인정보가 없습니다. 내부용은 학생별 납부·환불까지 담으며, 명단을 볼 수 있는 임원만 받을 수 있습니다.
-                </p>
-              </fieldset>
-              <Button variant="primary" disabled={!ok || busy} onClick={download}>
-                {busy ? "만드는 중…" : "엑셀 내려받기"}
-              </Button>
-              {downloadError && <p role="alert" className="text-danger">{downloadError}</p>}
-            </Card>
-          )}
-          {tab !== "excel" && tab !== "public" && (
-            <Card className="space-y-3 text-sm">
-              <div className="flex flex-wrap items-center gap-3">
-                <Button variant="primary" disabled={!printable} onClick={() => window.print()}>
-                  인쇄
-                </Button>
-                {/* Set apart from 인쇄: the choice is for the PDF, the sheet below is always the public one */}
-                {tab === "report" && (
-                  <fieldset className="border-slate-200 sm:ml-2 sm:border-l sm:pl-5">
-                    <legend className="contents">
-                      <span className="mr-3 font-medium text-ink-muted">PDF 종류</span>
-                    </legend>
-                    <span className="inline-flex gap-3">
-                      {radio("pdf-mode", "public", "공개용")}
-                      {radio("pdf-mode", "internal", "내부용", !roster)}
-                    </span>
-                  </fieldset>
-                )}
-                <PdfDownloadButton
-                  key={tab}
-                  label="공식 PDF 내려받기"
-                  scope={`${orgId}:${year.id}`}
-                  disabled={!ok || (tab === "evidence" && !evidence)}
-                  download={() => exportSettlementPdf(pdfRequest(tab))}
-                />
-                {tab === "bank" && (
-                  <label className="inline-flex items-center gap-1.5">
-                    <input type="checkbox" id={`${fieldId}-names`} name="with-counterparty" className="focus-ring accent-brand" checked={withNames} onChange={(e) => setWithNames(e.target.checked)} /> 보낸분/받는분 포함
-                  </label>
-                )}
+        {tab === "public" && <PublicSnapshotsPanel ctx={ctx} period={period} periodProblem={problem} />}
+        {tab === "excel" && (
+          <Card className="space-y-4 text-sm">
+            <fieldset className="space-y-2">
+              <legend className="font-medium">종류</legend>
+              <div className="flex gap-4">
+                {radio("mode", "public", "공개용")}
+                {radio("mode", "internal", "내부용", !roster)}
               </div>
-              {/* Chrome's own header and footer (the address, the date) are a print-dialog setting the page cannot switch off */}
-              <p className="text-ink-muted">인쇄 창에서 '머리글 및 바닥글'을 끄면 주소가 찍히지 않습니다.</p>
-              {tab === "report" && <p className="text-ink-muted">학생 돈(학생회비·환불·행사 참가비)의 거래처·적요는 항목 이름으로 가립니다.</p>}
-              {tab === "evidence" && (
-                <p className="text-ink-muted">
-                  승인된 일반 지출의 증빙만 4장씩 인쇄합니다. 영수증에 카드번호나 계좌 명의가 보이면 '빼기'를 체크하세요.
-                </p>
+              <p className="text-ink-muted">
+                공개용은 학생 개인정보가 없습니다. 내부용은 학생별 납부·환불까지 담으며, 명단을 볼 수 있는 임원만 받을 수 있습니다.
+              </p>
+            </fieldset>
+            <Button variant="primary" disabled={!ok || busy} onClick={download}>
+              {busy ? "만드는 중…" : "엑셀 내려받기"}
+            </Button>
+            {downloadError && <p role="alert" className="text-danger">{downloadError}</p>}
+          </Card>
+        )}
+        {tab !== "excel" && tab !== "public" && (
+          <Card className="space-y-3 text-sm">
+            <div className="flex flex-wrap items-center gap-3">
+              <Button variant="primary" disabled={!printable} onClick={() => window.print()}>
+                인쇄
+              </Button>
+              {/* Set apart from 인쇄: the choice is for the PDF, the sheet below is always the public one */}
+              {tab === "report" && (
+                <fieldset className="border-surface-muted sm:ml-2 sm:border-l sm:pl-5">
+                  <legend className="contents">
+                    <span className="mr-3 font-medium text-ink-muted">PDF 종류</span>
+                  </legend>
+                  <span className="inline-flex gap-3">
+                    {radio("pdf-mode", "public", "공개용")}
+                    {radio("pdf-mode", "internal", "내부용", !roster)}
+                  </span>
+                </fieldset>
               )}
-            </Card>
-          )}
-          {tab === "evidence" && urlError && <Alert tone="danger" role="alert">{urlError}</Alert>}
-          {tab === "bank" && bankError && <Alert tone="danger" role="alert">{bankError}</Alert>}
-          {tab !== "excel" && tab !== "public" && !loadError && ok && !ready && <p className="text-sm text-ink-muted">불러오는 중…</p>}
-        </div>
+              <PdfDownloadButton
+                key={tab}
+                label="공식 PDF 내려받기"
+                scope={`${orgId}:${year.id}`}
+                disabled={!ok || (tab === "evidence" && !evidence)}
+                download={() => exportSettlementPdf(pdfRequest(tab))}
+              />
+              {tab === "bank" && (
+                <label className="inline-flex items-center gap-1.5">
+                  <input type="checkbox" id={`${fieldId}-names`} name="with-counterparty" className="focus-ring accent-brand" checked={withNames} onChange={(e) => setWithNames(e.target.checked)} /> 보낸분/받는분 포함
+                </label>
+              )}
+            </div>
+            {/* Chrome's own header and footer (the address, the date) are a print-dialog setting the page cannot switch off */}
+            <p className="text-ink-muted">인쇄 창에서 '머리글 및 바닥글'을 끄면 주소가 찍히지 않습니다.</p>
+            {tab === "report" && <p className="text-ink-muted">학생 돈(학생회비·환불·행사 참가비)의 거래처·적요는 항목 이름으로 가립니다.</p>}
+            {tab === "evidence" && (
+              <p className="text-ink-muted">
+                승인된 일반 지출의 증빙만 4장씩 인쇄합니다. 영수증에 카드번호나 계좌 명의가 보이면 '빼기'를 체크하세요.
+              </p>
+            )}
+          </Card>
+        )}
+        {tab === "evidence" && urlError && <Alert tone="danger" role="alert">{urlError}</Alert>}
+        {tab === "bank" && bankError && <Alert tone="danger" role="alert">{bankError}</Alert>}
+        {tab !== "excel" && tab !== "public" && !loadError && ok && !ready && <p className="text-sm text-ink-muted">불러오는 중…</p>}
       </div>
 
       {/* The sheets keep the font and the black they are printed with, so the preview breaks lines where the paper does */}

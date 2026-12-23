@@ -1,6 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { Lock } from "lucide-react";
 import BudgetNotice from "../components/BudgetNotice";
-import { useNavigate, useParams, useSearchParams } from "react-router";
+import { Link, useNavigate, useParams, useSearchParams } from "react-router";
 import {
   DUPLICATE_EVIDENCE,
   attachEvidence,
@@ -32,8 +33,9 @@ import { notify } from "../components/Toast";
 import EvidenceView from "../components/EvidenceView";
 import Alert from "../components/ui/Alert";
 import Badge from "../components/ui/Badge";
-import Button from "../components/ui/Button";
+import Button, { buttonClass } from "../components/ui/Button";
 import Card from "../components/ui/Card";
+import EmptyState from "../components/ui/EmptyState";
 import FileDropzone from "../components/ui/FileDropzone";
 import FormField from "../components/ui/FormField";
 import Input from "../components/ui/Input";
@@ -45,6 +47,7 @@ import EventPaymentsField from "../components/EventPaymentsField";
 import ExtraEvidencesField, { draftKey, planEvidenceSync, type ExtraDraft } from "../components/ExtraEvidencesField";
 import RefundCalculator from "../components/RefundCalculator";
 import StudentPicker from "../components/StudentPicker";
+import { useFrozenYear } from "../hooks/useFrozenYear";
 import { checkPaymentAgainstCohort, countedRefunds, studentFees } from "../lib/fees";
 import {
   INITIAL_CALC,
@@ -103,6 +106,7 @@ export default function TransactionFormPage({ ctx }: { ctx: OrgContextValue }) {
   const [data, setData] = useState<Loaded | null>(null);
   const [error, setError] = useState<string | null>(null);
   const roster = ctx.canReadRoster;
+  const frozen = useFrozenYear(ctx); // read once on the way in: a request made meanwhile must not take what is being typed
 
   useEffect(() => {
     if (yearId == null || orgId == null) return;
@@ -134,6 +138,21 @@ export default function TransactionFormPage({ ctx }: { ctx: OrgContextValue }) {
 
   if (!year) return <p className="text-sm text-ink-muted">선택된 회계연도가 없습니다.</p>;
   if (readOnlyReason) return <p className="text-sm text-ink-muted">읽기 전용 연도에서는 거래를 작성할 수 없습니다.</p>;
+  if (frozen) {
+    return (
+      <div className="max-w-2xl space-y-6 break-keep">
+        <PageHeader back={{ to: "/ledger", label: "장부" }} title={editing ? "거래 수정" : "거래 작성"} />
+        <Card>
+          <EmptyState
+            icon={Lock}
+            title="마감 요청 중이라 거래를 작성하거나 수정할 수 없습니다."
+            description="요청을 철회하면 다시 쓸 수 있습니다."
+            action={<Link to="/ledger/closing" className={buttonClass()}>연도 마감 화면</Link>}
+          />
+        </Card>
+      </div>
+    );
+  }
   if (error) return <Alert tone="danger" role="alert">{error}</Alert>;
   if (!data) return <p className="text-sm text-ink-muted">불러오는 중…</p>;
   if (srcId != null && !data.src) return <Alert tone="danger" role="alert">거래를 찾을 수 없습니다.</Alert>;
@@ -638,7 +657,7 @@ function TransactionForm({ ctx, year, data, editing }: { ctx: OrgContextValue; y
             <PaymentLinksField students={fee.students} fees={fees} links={links} txAmount={amountResult.value} disabled={busy} onChange={setLinks} />
           )}
           {isRefund && (
-            <fieldset className="min-w-0 space-y-3 border-t border-slate-200/80 pt-3" disabled={busy}>
+            <fieldset className="min-w-0 space-y-3 border-t border-surface-muted pt-3" disabled={busy}>
               <legend className="pr-2 font-semibold text-ink">학생 환불</legend>
               {!roster || !fee ? (
                 <p role="alert" className="text-warning">학생 환불은 학생 명단을 볼 수 있는 임원만 작성할 수 있습니다.</p>
@@ -827,13 +846,13 @@ function SubmitDialog(props: {
   const off = props.rows.filter((r) => r.badge).length;
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-      <div role="dialog" aria-modal="true" aria-labelledby="fee-submit-title" className="max-h-[90dvh] w-full max-w-md space-y-3 overflow-y-auto rounded-xl bg-card p-4 text-sm text-ink shadow-lg">
+      <div role="dialog" aria-modal="true" aria-labelledby="fee-submit-title" className="max-h-[90dvh] w-full max-w-md space-y-3 overflow-y-auto rounded-2xl bg-card p-4 text-sm text-ink shadow-lg">
         <h3 id="fee-submit-title" className="text-base font-semibold text-ink">{props.title}</h3>
         <p className="tabular-nums">
           {props.date} · {formatWon(props.amount)}
         </p>
         {props.rows.length > 0 ? (
-          <ul aria-label={props.listLabel} className="max-h-60 space-y-1 overflow-y-auto rounded-lg border border-slate-200/80 p-2 text-ink-muted">
+          <ul aria-label={props.listLabel} className="max-h-60 space-y-1 overflow-y-auto rounded-lg border border-surface-muted p-2 text-ink-muted">
             {props.rows.map((r) => (
               <li key={r.key} className="flex justify-between gap-2">
                 <span>{r.label}</span>

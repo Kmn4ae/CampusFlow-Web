@@ -84,7 +84,7 @@ describe("이 연도 초대", () => {
     expect(listOfficerInvites).toHaveBeenCalledWith(1);
     expect(options(THIS)).toEqual(["서기"]);
     expect(r.getByText("보낸 초대가 없습니다.")).toBeInTheDocument();
-    expect(r.getByText(/받는 사람은 이 이메일로 만든 CampusFlow 계정/)).toBeInTheDocument();
+    expect(r.getByText(/받는 사람은 이 이메일의 Google 계정이나 이미 만든 CampusFlow 계정으로 로그인해 수락합니다/)).toBeInTheDocument();
     expect(r.queryByText(/인계 대기/)).toBeNull();
     expect(r.getByRole("button", { name: "초대 링크 만들기" })).toBeDisabled();
     expect(listYearOfficers).not.toHaveBeenCalled();

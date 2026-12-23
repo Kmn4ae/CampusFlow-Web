@@ -54,13 +54,13 @@ export default function PaymentLinksField({
   const { error, sum } = checkLinks(links, txAmount);
 
   return (
-    <fieldset className="min-w-0 space-y-3 border-t border-slate-200/80 pt-3 text-sm" disabled={disabled}>
+    <fieldset className="min-w-0 space-y-3 border-t border-surface-muted pt-3 text-sm" disabled={disabled}>
       <legend className="pr-2 font-semibold text-ink">학생 연결</legend>
       <FormField label="학번·이름 검색">
         <Input value={query} onChange={(e) => setQuery(e.target.value)} />
       </FormField>
       {matches.length > 0 && (
-        <ul className="divide-y divide-slate-200/80 rounded-lg border border-slate-200/80" aria-label="검색 결과">
+        <ul className="divide-y divide-surface-muted rounded-lg border border-surface-muted" aria-label="검색 결과">
           {matches.map((s) => (
             <li key={s.id} className="flex items-center gap-2 px-2 py-1">
               <span className="min-w-0 flex-1">

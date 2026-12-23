@@ -148,8 +148,13 @@ describe("error mapping", () => {
 
   it("422 and an unlisted status get a general message; the server's own text stays in detail", async () => {
     expect((await fail(422, { detail: [{ msg: "field required" }] })).message).toMatch(/형식/);
-    const e = await fail(403, { detail: "Forbidden" });
-    expect([e.status, e.message, e.detail]).toEqual([403, "요청 처리 중 오류가 발생했습니다. (403)", "Forbidden"]);
+    const e = await fail(500, { detail: "Internal" });
+    expect([e.status, e.message, e.detail]).toEqual([500, "요청 처리 중 오류가 발생했습니다. (500)", "Internal"]);
+  });
+
+  it("403 names the officer role that is missing", async () => {
+    const e = await fail(403, { detail: "Active officer membership required" });
+    expect([e.status, e.message]).toEqual([403, "현직 임원 권한이 필요합니다. 소속과 역할을 확인해 주세요."]);
   });
 
   it("429 asks to wait, 413 names the size limit", async () => {
@@ -159,7 +164,7 @@ describe("error mapping", () => {
   });
 
   it("502 and network failure", async () => {
-    expect((await fail(502, { detail: "db" })).message).toMatch(/데이터베이스/);
+    expect((await fail(502, { detail: "db" })).message).toBe("서버에 연결하지 못했습니다. 잠시 후 다시 시도해 주세요.");
     fetchMock.mockRejectedValue(new TypeError("Failed to fetch"));
     const e = await ocrReceipt(pdf).then(
       () => new ApiError(-1, "no error thrown"),
@@ -270,7 +275,7 @@ describe("exportSettlementExcel", () => {
   it("other errors keep the usual messages, and a file is dropped when the account changed meanwhile", async () => {
     const dl = stubDownload();
     fetchMock.mockResolvedValue(jsonRes({ detail: "x" }, 502));
-    await expect(exportSettlementExcel(7, period, "public")).rejects.toMatchObject({ status: 502, message: expect.stringContaining("데이터베이스") });
+    await expect(exportSettlementExcel(7, period, "public")).rejects.toMatchObject({ status: 502, message: expect.stringContaining("서버에 연결하지") });
     auth.getSession.mockResolvedValueOnce({ data: { session: { access_token: "tok1", user: { id: "a" } } } } as never);
     auth.getSession.mockResolvedValue({ data: { session: { access_token: "tok1", user: { id: "b" } } } } as never);
     fetchMock.mockResolvedValue(new Response(new Blob(["x"]), { status: 200 }));
@@ -336,7 +341,7 @@ describe("exportSettlementPdf", () => {
   it("other errors keep the usual messages, and a file is dropped when the account changed meanwhile", async () => {
     const dl = stubDownload();
     fetchMock.mockResolvedValue(jsonRes({ detail: "x" }, 502));
-    await expect(exportSettlementPdf(req)).rejects.toMatchObject({ status: 502, message: expect.stringContaining("데이터베이스") });
+    await expect(exportSettlementPdf(req)).rejects.toMatchObject({ status: 502, message: expect.stringContaining("서버에 연결하지") });
     auth.getSession.mockResolvedValueOnce({ data: { session: { access_token: "tok1", user: { id: "a" } } } } as never);
     auth.getSession.mockResolvedValue({ data: { session: { access_token: "tok1", user: { id: "b" } } } } as never);
     fetchMock.mockResolvedValue(new Response(new Blob(["x"]), { status: 200 }));

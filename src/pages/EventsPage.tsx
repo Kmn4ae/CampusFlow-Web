@@ -75,7 +75,7 @@ export default function EventsPage({ ctx }: { ctx: OrgContextValue }) {
 
   return (
     <div className="space-y-6 break-words break-keep">
-      <PageHeader title="행사 참가비" back={{ to: "/ledger", label: "장부" }} />
+      <PageHeader title="행사 참가비" />
       {rd.actionError && <Alert tone="danger" role="alert">{rd.actionError}</Alert>}
       {ev.error && (
         <Alert tone="danger" role="alert" action={<Button size="sm" disabled={ev.loading} onClick={ev.reload}>다시 불러오기</Button>}>
@@ -93,7 +93,7 @@ export default function EventsPage({ ctx }: { ctx: OrgContextValue }) {
           title="이 연도에 행사가 없습니다."
           description={
             <>
-              <Link to="/settings" className="focus-ring rounded text-brand underline">설정</Link>의 항목·행사에서 행사를 추가해 주세요.
+              <Link to="/settings" className="focus-ring rounded text-brand-strong underline">설정</Link>의 항목·행사에서 행사를 추가해 주세요.
             </>
           }
         />
@@ -275,7 +275,7 @@ function Participants(props: {
             <Input value={query} disabled={busy} onChange={(e) => setQuery(e.target.value)} />
           </FormField>
           {matches.length > 0 && (
-            <ul className="divide-y divide-slate-200/80 rounded-lg border border-slate-200/80" aria-label="학생 검색 결과">
+            <ul className="divide-y divide-surface-muted rounded-lg border border-surface-muted" aria-label="학생 검색 결과">
               {matches.map((s) => (
                 <li key={s.id} className="flex items-center gap-2 px-3 py-1.5">
                   <span className="min-w-0 flex-1">

@@ -31,12 +31,12 @@ export default function EvidenceView({ path }: { path: string }) {
   if (failed) return <Alert tone="danger" role="alert">증빙을 불러오지 못했습니다.</Alert>;
   if (!url) return <p className="text-sm text-ink-muted">증빙을 불러오는 중…</p>;
   return isPdf(path) ? (
-    <a href={url} target="_blank" rel="noreferrer" className="focus-ring rounded text-sm text-brand underline">
+    <a href={url} target="_blank" rel="noreferrer" className="focus-ring rounded text-sm text-brand-strong underline">
       증빙 PDF 열기
     </a>
   ) : (
     <a href={url} target="_blank" rel="noreferrer" className="focus-ring block w-fit rounded">
-      <img src={url} alt="증빙" className="max-h-80 max-w-full rounded-lg border border-slate-200/80" />
+      <img src={url} alt="증빙" className="max-h-80 max-w-full rounded-lg border border-surface-muted" />
     </a>
   );
 }

@@ -1,28 +1,34 @@
 @import "tailwindcss";
 
 /* Design tokens (light only). Tailwind's own colors stay as they are: the printed sheets use them.
-   Contrast on white is at least 4.5:1 for every text color; on surface-muted use ink or ink-muted, not ink-subtle. */
+   Contrast (tokens.test.ts holds it): every text color is at least 4.5:1 on a card, and on surface all but ink-subtle.
+   On surface-muted only ink, ink-muted, warning and danger are. brand is 3.7:1 on white, so it is for icons, rings and
+   charts only: words, and fills under white words, take brand-strong. */
 @theme {
   --font-sans: "Pretendard Variable", Pretendard, ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji";
   /* The printed settlement sheets keep the font they were laid out with (Tailwind's default stack) */
   --font-sheet: ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
 
-  --color-surface: #f8fafc;
-  --color-surface-muted: #f1f5f9;
+  --color-surface: #f2f4f6;
+  --color-surface-muted: #e5e8eb;
   --color-card: #ffffff;
+  /* Outlines: around a button or a chip, and (strong, 3:1 on white) around a field */
+  --color-line: #d1d6db;
+  --color-line-strong: #8b95a1;
 
-  --color-ink: #0f172a;
-  --color-ink-muted: #475569;
-  --color-ink-subtle: #64748b;
+  --color-ink: #191f28;
+  --color-ink-muted: #4e5968;
+  --color-ink-subtle: #6b7684;
 
-  --color-brand: #4338ca;
-  --color-brand-strong: #3730a3;
-  --color-brand-soft: #eef2ff;
+  --color-brand: #3182f6;
+  --color-brand-strong: #1b64da;
+  --color-brand-deep: #1957c2; /* a filled button under the mouse */
+  --color-brand-soft: #e8f3ff;
 
   --color-income: #0f766e;
   --color-income-soft: #f0fdfa;
-  --color-expense: #be123c;
-  --color-expense-soft: #fff1f2;
+  --color-expense: #c92a2a;
+  --color-expense-soft: #fff5f5;
   --color-success: #047857;
   --color-success-soft: #ecfdf5;
   --color-warning: #92400e;
@@ -31,8 +37,7 @@
   --color-danger-strong: #991b1b;
   --color-danger-soft: #fef2f2;
 
-  /* Motion: a press springs back, everything else glides to a stop. The hooks are in lib/motion.ts. */
-  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  /* Motion glides to a stop. The hooks are in lib/motion.ts. */
   --ease-glide: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
@@ -44,23 +49,22 @@
   }
 }
 
-/* A button gives way under the press and springs back */
+/* A button gives way a little under the press */
 @utility press {
   position: relative;
   transition:
     color 150ms,
     background-color 150ms,
     border-color 150ms,
-    clip-path 250ms var(--ease-glide),
-    scale 250ms var(--ease-spring);
+    scale 120ms ease-out;
   &:active:not(:disabled) {
-    scale: 0.97;
+    scale: 0.985;
   }
-  /* The room it gave up still takes the click: a press at the very edge must not slip off */
+  /* The room it gave up still takes the click: a press at the very edge must not slip off (1px: the border) */
   &:active:not(:disabled)::after {
     content: "";
     position: absolute;
-    inset: -4%;
+    inset: calc(-1% - 1px);
   }
 }
 
@@ -101,40 +105,6 @@
   }
 }
 
-/* A faint light under the mouse (followLight sets --mx and --my) */
-@property --glow {
-  syntax: "<percentage>";
-  inherits: false;
-  initial-value: 0%;
-}
-@utility spotlight {
-  @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
-    background-image: radial-gradient(14rem circle at var(--mx, 50%) var(--my, 50%), color-mix(in srgb, var(--color-brand) var(--glow), transparent), transparent);
-    transition:
-      --glow 250ms,
-      border-color 150ms;
-    &:hover {
-      --glow: 6%;
-    }
-  }
-}
-
-/* An icon button that shows its words under the mouse or the focus. It is only clipped: its box, its text and its
-   neighbors stay where they are. A touch screen and a narrow window (lg) show the words all the time. */
-@utility unfurl {
-  @media (hover: hover) and (pointer: fine) and (width >= 64rem) {
-    flex-direction: row-reverse;
-    clip-path: inset(0 0 0 calc(100% - 3rem) round 0.5rem);
-    & > svg {
-      margin-left: 0.625rem; /* no letter peeks out beside the icon */
-    }
-    &:hover,
-    &:focus-visible {
-      clip-path: inset(-4px round 0.5rem); /* the focus ring is drawn outside the box */
-    }
-  }
-}
-
 /* Paper and people who asked for less motion get the end state at once. noMotion() does the same for the hooks. */
 @media print, (prefers-reduced-motion: reduce) {
   *,
@@ -145,7 +115,13 @@
   }
 }
 
+/* What is printed keeps the font and the colors it was laid out with (the page color shows on paper too) */
 @media print {
+  :root {
+    --color-surface: #f8fafc;
+    --color-ink: #0f172a;
+    --color-ink-muted: #475569;
+  }
   html {
     font-family: var(--font-sheet);
   }

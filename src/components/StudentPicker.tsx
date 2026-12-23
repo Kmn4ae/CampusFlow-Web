@@ -42,7 +42,7 @@ export default function StudentPicker({
         <Input value={query} disabled={disabled} onChange={(e) => setQuery(e.target.value)} />
       </FormField>
       {matches.length > 0 && (
-        <ul className="divide-y divide-slate-200/80 rounded-lg border border-slate-200/80 bg-card" aria-label="검색 결과">
+        <ul className="divide-y divide-surface-muted rounded-lg border border-surface-muted bg-card" aria-label="검색 결과">
           {matches.map((s) => (
             <li key={s.id} className="flex items-center gap-2 px-3 py-1.5">
               <span className="min-w-0 flex-1">

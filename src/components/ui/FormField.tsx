@@ -26,7 +26,7 @@ export function useControl(props: ControlProps) {
 
 /** The look shared by the three controls. 16px text on a phone, or iOS zooms into the field. */
 export const CONTROL =
-  "focus-ring block w-full rounded-lg border border-slate-400 bg-white px-3 text-base text-ink placeholder:text-ink-subtle disabled:cursor-not-allowed disabled:border-slate-300 disabled:bg-surface-muted disabled:text-ink-muted aria-invalid:border-danger sm:text-sm";
+  "focus-ring block w-full rounded-lg border border-line-strong bg-white px-3 text-base text-ink placeholder:text-ink-subtle disabled:cursor-not-allowed disabled:border-line disabled:bg-surface-muted disabled:text-ink-muted aria-invalid:border-danger sm:text-sm";
 
 /** A label, exactly one control, and its help and error, tied together by id. The `*` and the texts stay outside the label
  * so the control's name is the label alone. Give the id here, not to the control. */
@@ -58,7 +58,7 @@ export default function FormField({
       </div>
       <Field value={{ id, describedBy, invalid: !!error, required }}>{children}</Field>
       {error && <p id={`${id}-error`} role="alert" className="text-sm text-danger">{error}</p>}
-      {help && <p id={`${id}-help`} className="text-xs text-ink-subtle">{help}</p>}
+      {help && <p id={`${id}-help`} className="text-xs text-ink-muted">{help}</p>}
     </div>
   );
 }

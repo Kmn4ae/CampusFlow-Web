@@ -1,7 +1,7 @@
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { countEvidenceNeeded, listBankRows } from "../../lib/db/bank";
 import { getBudgetExecution } from "../../lib/db/budget";
 import { listClosings, listHandoverAcknowledgements } from "../../lib/db/closing";
@@ -43,6 +43,8 @@ beforeEach(() => {
     { id: 2, name: "식비" } as Category,
   ]);
 });
+
+afterEach(() => vi.useRealTimers());
 
 describe("DashboardPage", () => {
   it("잔액 카드와 승인 요청 대기 건수 링크를 보여준다", async () => {
@@ -92,7 +94,7 @@ describe("DashboardPage", () => {
     ]);
     const user = userEvent.setup();
     renderDash();
-    const card = await screen.findByRole("button", { name: /수입/ });
+    const card = await screen.findByRole("button", { name: "총 수입 500원" });
     expect(card).toHaveAttribute("aria-pressed", "false");
     await user.click(card);
     expect(card).toHaveAttribute("aria-pressed", "true");
@@ -107,10 +109,10 @@ describe("DashboardPage", () => {
   it("다른 카드를 누르면 그 카드의 그래프로 바뀌고, 데이터가 없으면 안내한다", async () => {
     const user = userEvent.setup();
     renderDash();
-    await user.click(await screen.findByRole("button", { name: /지출/ }));
+    await user.click(await screen.findByRole("button", { name: /총 지출/ }));
     expect(screen.getByText("승인된 지출이 없습니다.")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: /현재 잔액/ }));
-    expect(screen.getByRole("button", { name: /지출/ })).toHaveAttribute("aria-pressed", "false");
+    await user.click(screen.getByRole("button", { name: "현재 잔액 0원" }));
+    expect(screen.getByRole("button", { name: /총 지출/ })).toHaveAttribute("aria-pressed", "false");
     expect(screen.getByText("승인된 거래가 없습니다.")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: /이월금/ }));
     expect(screen.getByText("승인된 이월금이 없습니다.")).toBeInTheDocument();
@@ -118,6 +120,7 @@ describe("DashboardPage", () => {
   });
 
   it("현재 잔액 카드는 누적 잔액 선 그래프와 월별 요약을 보여준다", async () => {
+    vi.setSystemTime("2027-02-10T00:00:00Z"); // the last month of the year has come
     vi.mocked(listLedgerEntries).mockResolvedValue([tx(1, "carryover", 1000), tx(2, "expense", 300, { occurred_on: "2026-04-10" })]);
     const user = userEvent.setup();
     renderDash();
@@ -134,6 +137,84 @@ describe("DashboardPage", () => {
     await user.unhover(months[1]);
     expect(screen.queryByRole("tooltip")).toBeNull();
     expect(screen.getByRole("table", { name: "월별 수입·지출 요약" })).toBeInTheDocument();
+  });
+
+  it.each([
+    ["한국 시각으로 이번 달까지", "2026-06-30T15:30:00Z", "2026-04-10", "7월", 5],
+    ["앞선 날짜로 적힌 거래가 있으면 그 달까지", "2026-06-30T15:30:00Z", "2026-09-02", "9월", 7],
+    ["시작 전인 연도는 전년도 정정만 있어도 첫 달은", "2026-01-05T00:00:00Z", "2025-12-20", "3월", 1],
+    ["지난 연도는 끝까지", "2028-01-05T00:00:00Z", "2026-04-10", "2월", 12],
+  ])("오지 않은 달의 월말 잔액은 말하지 않는다: %s", async (_, now, spentOn, last, count) => {
+    vi.setSystemTime(now);
+    vi.mocked(listLedgerEntries).mockResolvedValue([tx(1, "carryover", 1000, { occurred_on: spentOn }), tx(2, "expense", 300, { occurred_on: spentOn })]);
+    renderDash();
+    await userEvent.click(await screen.findByRole("button", { name: /현재 잔액/ }));
+    expect(screen.getByRole("img", { name: `월별 누적 잔액 추이, ${last} 말 700원` })).toBeInTheDocument();
+    expect(within(screen.getByRole("list", { name: "월별 금액" })).getAllByRole("listitem")).toHaveLength(count);
+    expect(within(screen.getByRole("table", { name: "월별 수입·지출 요약" })).getAllByRole("row")).toHaveLength(count + 1);
+  });
+
+  it("최근 승인 거래는 이월금을 뺀 수입·지출 5건을 거래일이 늦은 순(같은 날은 나중에 적은 순)으로 보인다", async () => {
+    const entries = [
+      tx(1, "carryover", 9000, { summary: "이월", occurred_on: "2026-12-31" }), // the latest date, and still not in it
+      tx(2, "income", 500, { summary: "회비", category_id: 1, occurred_on: "2026-05-01" }),
+      tx(3, "expense", 100, { summary: "가장 오래된 지출", occurred_on: "2026-03-02" }),
+      tx(4, "expense", 200, { summary: "간식", category_id: 2, occurred_on: "2026-05-01" }),
+      tx(5, "expense", 300, { summary: "버스", occurred_on: "2026-04-10" }),
+      tx(6, "income", 700, { summary: "후원", occurred_on: "2026-04-20" }),
+      tx(7, "expense", 400, { summary: "인쇄", occurred_on: "2026-06-30" }),
+    ];
+    const order = entries.map((t) => t.id);
+    vi.mocked(listLedgerEntries).mockResolvedValue(entries);
+    renderDash();
+    const section = await screen.findByRole("region", { name: "최근 승인 거래" });
+    const rows = within(within(section).getByRole("list")).getAllByRole("link");
+    expect(rows.map((a) => a.getAttribute("href"))).toEqual(["/ledger/7", "/ledger/4", "/ledger/2", "/ledger/6", "/ledger/5"]);
+    expect(rows[1]).toHaveTextContent("간식2026-05-01 · 식비−200원");
+    expect(rows[2]).toHaveTextContent("회비2026-05-01 · 학생회비+500원");
+    expect(rows[0]).toHaveTextContent("인쇄2026-06-30−400원"); // no category, no stray separator
+    expect(within(section).getByRole("link", { name: "장부 전체 보기" })).toHaveAttribute("href", "/ledger");
+    expect(entries.map((t) => t.id)).toEqual(order); // the charts read the same rows
+    expect(listLedgerEntries).toHaveBeenCalledTimes(1);
+  });
+
+  it("이월금만 있는 연도는 최근 거래가 없다고 알린다", async () => {
+    vi.mocked(listLedgerEntries).mockResolvedValue([tx(1, "carryover", 9000)]);
+    renderDash();
+    const section = await screen.findByRole("region", { name: "최근 승인 거래" });
+    expect(section).toHaveTextContent("승인된 수입·지출이 아직 없습니다.");
+    expect(within(section).queryByRole("list")).toBeNull();
+  });
+
+  it("잔액 카드에서 바로 작성하고 장부로 간다; 읽기 전용이면 작성이 없고, 마감 요청 중이면 눌리지 않는다", async () => {
+    renderDash();
+    const actions = async () => within(await screen.findByRole("group", { name: "잔액 요약" }));
+    expect((await actions()).getByRole("link", { name: "거래 작성" })).toHaveAttribute("href", "/ledger/new");
+    expect((await actions()).getByRole("link", { name: "장부 보기" })).toHaveAttribute("href", "/ledger");
+    cleanup();
+    renderDash(makeCtx({ readOnlyReason: "closed" }));
+    expect((await actions()).getByRole("link", { name: "장부 보기" })).toBeInTheDocument();
+    expect(screen.queryByText("거래 작성")).toBeNull();
+    cleanup();
+    vi.mocked(listClosings).mockResolvedValue({ closings: [{ id: 5, fiscal_year_id: 2, status: "requested" } as FiscalYearClosing], names: new Map() });
+    renderDash();
+    expect((await actions()).getByRole("button", { name: "거래 작성" })).toBeDisabled();
+    expect(screen.queryByRole("link", { name: "거래 작성" })).toBeNull();
+    expect(screen.getByText("마감 요청 중")).toBeInTheDocument(); // the title does not go on saying 진행 중
+    expect(screen.queryByText("진행 중")).toBeNull();
+  });
+
+  it("장부를 읽는 동안은 뼈대만 보이고, 실패하면 오류로 바뀐다", async () => {
+    let fail!: (e: Error) => void;
+    vi.mocked(listLedgerEntries).mockReturnValue(new Promise((_, no) => (fail = no)));
+    renderDash();
+    expect(screen.getByRole("status")).toHaveTextContent("불러오는 중…");
+    expect(screen.getByRole("heading", { name: "컴퓨터학과" })).toBeInTheDocument();
+    expect(screen.queryByRole("group", { name: "잔액 요약" })).toBeNull();
+    fail(new Error("x"));
+    expect(await screen.findByRole("alert")).toHaveTextContent("장부 정보를 불러오지 못했습니다.");
+    expect(screen.queryByRole("status")).toBeNull();
+    expect(screen.queryByRole("region", { name: "최근 승인 거래" })).toBeNull();
   });
 
   it("명단을 읽을 수 있으면 학생 명단 특이사항을 인원수로만 보여주고(금액 카드 없음), 아니면 명단을 부르지도 않는다", async () => {
@@ -227,15 +308,33 @@ describe("예산 집행 요약", () => {
     expect(getBudgetExecution).toHaveBeenCalledWith(2);
   });
 
+  it.each([
+    ["확정에 이어 결재 진행까지", { planned_krw: 3000, confirmed_krw: 1200, pending_krw: 300 }, ["50%", "40%"], false],
+    ["예산을 넘으면 끝까지만, 위험색으로", { planned_krw: 1000, confirmed_krw: 1500, pending_krw: 200 }, ["100%", "100%"], true],
+    ["결재 진행이 음수(정정)여도 0 아래로 가지 않게", { planned_krw: 1000, confirmed_krw: 100, pending_krw: -400 }, ["0%", "10%"], false],
+    ["예산이 0원이면 막대 없이", { planned_krw: 0, confirmed_krw: 500, pending_krw: 0 }, [], false],
+  ])("막대는 %s 그린다", async (_, amounts, widths, over) => {
+    const e = exec([]);
+    vi.mocked(getBudgetExecution).mockResolvedValue({ ...e, summary: { ...e.summary, ...amounts } });
+    renderDash();
+    const section = await screen.findByRole("region", { name: "예산 집행" });
+    const bars = [...section.querySelectorAll<HTMLElement>("[style]")];
+    expect(bars.map((b) => b.style.width)).toEqual(widths);
+    expect(bars.some((b) => b.classList.contains("bg-danger"))).toBe(over);
+  });
+
   it("승인된 예산이 없거나 읽지 못하면 카드가 없고 다른 내용은 그대로다", async () => {
     renderDash();
     expect(await screen.findByText("컴퓨터학과")).toBeInTheDocument();
     await waitFor(() => expect(getBudgetExecution).toHaveBeenCalled());
     expect(screen.queryByRole("region", { name: "예산 집행" })).toBeNull();
+    const placeholder = () => document.querySelector(".animate-pulse");
+    await waitFor(() => expect(placeholder()).toBeNull()); // the card's place does not go on pulsing
     cleanup();
     vi.mocked(getBudgetExecution).mockRejectedValue(new Error("x"));
     renderDash();
     expect(await screen.findByText("컴퓨터학과")).toBeInTheDocument();
+    await waitFor(() => expect(placeholder()).toBeNull());
     expect(screen.queryByRole("region", { name: "예산 집행" })).toBeNull();
     expect(screen.queryByRole("alert")).toBeNull();
   });
@@ -303,9 +402,12 @@ describe("인수인계 확인 안내", () => {
       const view = renderDash(ctx);
       await screen.findByRole("link", { name: /승인 요청 대기/ });
       expect(link()).toBeNull();
+      // The year on screen is asked about too (is it frozen?): only the year before must not be
+      expect(listClosings).not.toHaveBeenCalledWith(ctx.years.find((y) => y.year === ctx.year!.year - 1)!.id);
+      vi.mocked(listClosings).mockClear();
       view.unmount();
     }
-    expect(listClosings).not.toHaveBeenCalled();
+    expect(listHandoverAcknowledgements).not.toHaveBeenCalled();
   });
 
   it("조회가 실패하면 조용히 숨기고 다른 카드는 그대로다", async () => {
@@ -359,6 +461,7 @@ describe("인수인계 확인 안내", () => {
   });
 
   it("항목별 그래프는 0원 달에도 0%를 적어 열을 맞추고, 자금 구성에는 비율 열이 없다", async () => {
+    vi.setSystemTime("2027-02-10T00:00:00Z"); // twelve months to show
     const user = userEvent.setup();
     vi.mocked(listLedgerEntries).mockResolvedValue([tx(1, "income", 500, { category_id: 1 })]);
     renderDash();

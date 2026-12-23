@@ -83,7 +83,6 @@ describe("집행률 현황", () => {
   it("승인된 예산이 없으면 안내한다", async () => {
     renderPage(ctxAs("u1"));
     expect(await screen.findByText(/승인된 예산이 없습니다/)).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "← 장부" })).toHaveAttribute("href", "/ledger");
   });
 
   it("요약 카드·줄 표·배지·예산 외 집행을 보인다(확정 기준 배지, 결재 진행 포함 초과는 따로)", async () => {

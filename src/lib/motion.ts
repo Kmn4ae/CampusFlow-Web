@@ -1,6 +1,6 @@
-import { useEffect, useLayoutEffect, useRef, useState, type PointerEvent } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 
-// Every motion that needs JavaScript. What CSS can do alone (press, fold, spotlight, unfurl) is in index.css.
+// Every motion that needs JavaScript. What CSS can do alone (press, fold) is in index.css.
 
 /** The length of a routine transition; the same 200ms as in index.css. */
 const MS = 200;
@@ -86,26 +86,4 @@ export function useFlipList<T extends HTMLElement>(order: string) {
     last.current = { order, tops };
   });
   return list;
-}
-
-/** Tab panels: the content comes in from the side of the tab that was chosen. Put the ref on what holds the content. */
-export function useSlideIn<T extends HTMLElement>(index: number) {
-  const panel = useRef<T>(null);
-  const last = useRef(index);
-  useLayoutEffect(() => {
-    const side = Math.sign(index - last.current);
-    last.current = index;
-    if (side === 0 || noMotion()) return;
-    // 12px: less than the page's own padding, so the page never gets a sideways scroll
-    panel.current?.animate([{ opacity: 0, transform: `translateX(${side * 12}px)` }, { opacity: 1, transform: "none" }], { duration: MS, easing: GLIDE });
-  }, [index]);
-  return panel;
-}
-
-/** onPointerMove of a `spotlight` element: the light follows the mouse. */
-export function followLight(e: PointerEvent<HTMLElement>) {
-  if (e.pointerType !== "mouse") return;
-  const box = e.currentTarget.getBoundingClientRect();
-  e.currentTarget.style.setProperty("--mx", `${e.clientX - box.left}px`);
-  e.currentTarget.style.setProperty("--my", `${e.clientY - box.top}px`);
 }
