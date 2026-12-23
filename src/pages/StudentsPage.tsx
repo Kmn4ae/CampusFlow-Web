@@ -1,4 +1,4 @@
-import { Check, ListFilter } from "lucide-react";
+import { Check, ChevronDown, ListFilter } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { PREVIEW_MAX, Problems, PreviewList, REQUESTED, type Act } from "../components/FeeTabs";
 import TableInput, { type ColumnSpec } from "../components/TableInput";
@@ -6,6 +6,7 @@ import Alert from "../components/ui/Alert";
 import Badge, { type BadgeTone } from "../components/ui/Badge";
 import Button from "../components/ui/Button";
 import Card from "../components/ui/Card";
+import Collapse from "../components/ui/Collapse";
 import EmptyState from "../components/ui/EmptyState";
 import FormField from "../components/ui/FormField";
 import Input from "../components/ui/Input";
@@ -63,6 +64,7 @@ export default function StudentsPage({ ctx }: { ctx: OrgContextValue }) {
               onClick={() => setImporting((v) => !v)}
             >
               {importing ? "명단 올리기 닫기" : "+ 명단 올리기"}
+              <ChevronDown className={`h-4 w-4 transition-transform duration-200 ease-glide ${importing ? "rotate-180" : ""}`} aria-hidden />
             </Button>
           )
         }
@@ -78,9 +80,9 @@ export default function StudentsPage({ ctx }: { ctx: OrgContextValue }) {
         </Alert>
       )}
       {!error && !data && <p className="text-sm text-ink-muted">불러오는 중…</p>}
-      {data && writable && importing && (
-        <ImportTab students={data.students} orgId={orgId!} busy={locked} act={act} onDone={() => setImporting(false)} />
-      )}
+      <Collapse open={data != null && writable && importing}>
+        {data && <ImportTab students={data.students} orgId={orgId!} busy={locked} act={act} onDone={() => setImporting(false)} />}
+      </Collapse>
       {data && <RosterTab students={data.students} fees={fees} writable={writable} busy={locked} act={act} yearId={yearId} />}
     </div>
   );

@@ -1,10 +1,12 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import LevelBadge from "../components/LevelBadge";
 import { notify } from "../components/Toast";
 import Alert from "../components/ui/Alert";
 import Badge, { type BadgeTone } from "../components/ui/Badge";
 import Button from "../components/ui/Button";
 import Card from "../components/ui/Card";
+import Collapse from "../components/ui/Collapse";
+import CountUp from "../components/ui/CountUp";
 import EmptyState from "../components/ui/EmptyState";
 import FormField from "../components/ui/FormField";
 import Input from "../components/ui/Input";
@@ -32,6 +34,7 @@ import { approveBudget, getBudgetExecution, listBudgetLines, listBudgets, upsert
 import { listCategories, listEvents } from "../lib/db/ledger";
 import { listYearOfficers } from "../lib/db/org";
 import { formatWon } from "../lib/ledgerFormat";
+import { noMotion, useSlideIn } from "../lib/motion";
 import type { Budget, BudgetExecution, BudgetLine, EditLine } from "../types/budget";
 import type { Category, LedgerEvent } from "../types/ledger";
 import type { Officer, OrgContextValue } from "../types/org";
@@ -48,7 +51,8 @@ interface Loaded {
   draftLines: BudgetLine[]; // the lines of the draft, when there is one
 }
 
-type Tab = "exec" | "edit" | "history";
+const TAB_ORDER = ["exec", "edit", "history"] as const;
+type Tab = (typeof TAB_ORDER)[number];
 const STATUS_TONES: Record<Budget["status"], BadgeTone> = { draft: "warning", approved: "success", superseded: "neutral" };
 const loading = <p className="text-sm text-ink-muted">불러오는 중…</p>;
 
@@ -61,6 +65,7 @@ export default function BudgetPage({ ctx }: { ctx: OrgContextValue }) {
   const [tick, setTick] = useState(0);
   // Kept here, not in a section: a save reads everything again and the open tab must survive that
   const [chosenTab, setTab] = useState<Tab>("exec");
+  const panel = useSlideIn<HTMLDivElement>(TAB_ORDER.indexOf(chosenTab));
   const frozen = useFrozenYear(ctx, tick);
 
   useEffect(() => {
@@ -111,7 +116,7 @@ export default function BudgetPage({ ctx }: { ctx: OrgContextValue }) {
         </Alert>
       )}
       {!data && !error && loading}
-      <div role="tabpanel" id="budget-panel" aria-labelledby={`budget-tab-${tab}`}>
+      <div ref={panel} role="tabpanel" id="budget-panel" aria-labelledby={`budget-tab-${tab}`}>
         {data && (
           <>
             {/* all three stay mounted: a half-written budget must survive a look at another tab */}
@@ -152,11 +157,11 @@ function ExecutionSection({ exec, hasDraft, onEdit }: { exec: BudgetExecution | 
     );
   }
   const s = exec.summary;
-  const cards: [string, string][] = [
-    ["총 예산", formatWon(s.planned_krw)],
-    ["확정 집행", formatWon(s.confirmed_krw)],
-    ["결재 진행", formatWon(s.pending_krw)],
-    ["잔여 예산", formatWon(s.remaining_krw)],
+  const cards: [string, ReactNode][] = [
+    ["총 예산", <CountUp value={s.planned_krw} />],
+    ["확정 집행", <CountUp value={s.confirmed_krw} />],
+    ["결재 진행", <CountUp value={s.pending_krw} />],
+    ["잔여 예산", <CountUp value={s.remaining_krw} />],
     ["확정 집행률", percentText(s.execution_rate_pct)],
   ];
   return (
@@ -292,9 +297,36 @@ function Editor(props: {
   const canSave = errors.ok && (dirty || !draft);
   const catName = (id: string) => data.categories.find((c) => String(c.id) === id)?.name ?? "";
 
+  // A removed line is out of the draft at once; what folds away on screen is only its picture (`gone`)
+  const [folding, setFolding] = useState<{ line: EditLine; at: number }[]>([]);
+  const rows = lines.map((line, i) => ({ line, i, gone: false }));
+  // The last one removed first: each goes back in where it stood when it was removed
+  for (const f of [...folding].reverse()) rows.splice(f.at, 0, { line: f.line, i: f.at, gone: true });
+  const started = useRef(false); // the lines the editor opens with do not unfold, later ones do
+  const undo = useRef<(() => void) | null>(null); // takes the 되돌리기 message away
+  useEffect(() => {
+    started.current = true;
+    return () => undo.current?.(); // saved, or another year: this editor's lines are no more
+  }, []);
+  const unfold = (key: string) => setFolding((fs) => fs.filter((f) => f.line.key !== key));
+  const remove = (line: EditLine, at: number) => {
+    setLines((ls) => ls.filter((l) => l.key !== line.key));
+    if (!noMotion()) setFolding((fs) => [...fs, { line, at }]);
+    undo.current = notify(`${at + 1}번 줄을 지웠습니다.`, {
+      action: {
+        label: "되돌리기",
+        onClick: () => {
+          unfold(line.key);
+          setLines((ls) => [...ls.slice(0, at), line, ...ls.slice(at)]);
+        },
+      },
+    });
+  };
+
   const patch = (key: string, p: Partial<EditLine>) => setLines((ls) => ls.map((l) => (l.key === key ? { ...l, ...p } : l)));
 
   async function run(fn: () => Promise<void>) {
+    undo.current?.(); // what is saved is what is on screen now: a line put back meanwhile would be lost
     setBusy(true);
     setError(null);
     try {
@@ -331,40 +363,42 @@ function Editor(props: {
         <Textarea rows={2} value={note} onChange={(e) => setNote(e.target.value)} />
       </FormField>
       <div className="space-y-3">
-        {lines.map((l, i) => (
-          <div key={l.key} className="space-y-1 border-t border-slate-200 pt-2">
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-xs font-medium text-ink-muted">{i + 1}번 줄</span>
-              <Button variant="ghost" size="sm" aria-label={`${i + 1}번 줄 삭제`} onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))}>
-                줄 삭제
-              </Button>
+        {rows.map(({ line: l, i, gone }) => (
+          <Collapse key={l.key} open={!gone} appear={started.current} gap="0.75rem" onGone={() => unfold(l.key)}>
+            <div className="space-y-1 border-t border-slate-200 pt-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-medium text-ink-muted">{i + 1}번 줄</span>
+                <Button variant="ghost" size="sm" aria-label={`${i + 1}번 줄 삭제`} onClick={() => remove(l, i)}>
+                  줄 삭제
+                </Button>
+              </div>
+              <div className="grid gap-3 sm:grid-cols-[1fr_1fr_9rem] lg:grid-cols-[1fr_1fr_9rem_1.5fr]">
+                <FormField label="항목" required>
+                  <Select required={false} aria-required="true" aria-label={`항목 ${i + 1}`} value={l.category_id} onChange={(e) => patch(l.key, { category_id: e.target.value })}>
+                    <option value="">선택</option>
+                    {expense.filter((c) => !c.hidden || String(c.id) === l.category_id).map((c) => (
+                      <option key={c.id} value={c.id}>{c.name}{c.hidden ? " (숨김)" : ""}</option>
+                    ))}
+                  </Select>
+                </FormField>
+                <FormField label="행사">
+                  <Select aria-label={`행사 ${i + 1}`} value={l.event_id} onChange={(e) => patch(l.key, { event_id: e.target.value })}>
+                    <option value="">없음(항목 공통)</option>
+                    {data.events.filter((ev) => !ev.hidden || String(ev.id) === l.event_id).map((ev) => (
+                      <option key={ev.id} value={ev.id}>{ev.name}{ev.hidden ? " (숨김)" : ""}</option>
+                    ))}
+                  </Select>
+                </FormField>
+                <FormField label="예산 금액" required>
+                  <Input required={false} aria-required="true" aria-label={`금액 ${i + 1}`} inputMode="numeric" className="text-right tabular-nums" value={l.amount} onChange={(e) => patch(l.key, { amount: e.target.value })} />
+                </FormField>
+                <FormField label="산출 근거" className="sm:col-span-3 lg:col-span-1">
+                  <Input aria-label={`근거 ${i + 1}`} value={l.rationale} onChange={(e) => patch(l.key, { rationale: e.target.value })} />
+                </FormField>
+              </div>
+              {!gone && errors.lines[i] && <p role="alert" className="text-sm text-danger">{i + 1}번 줄{catName(l.category_id) && `(${catName(l.category_id)})`}: {errors.lines[i]}</p>}
             </div>
-            <div className="grid gap-3 sm:grid-cols-[1fr_1fr_9rem] lg:grid-cols-[1fr_1fr_9rem_1.5fr]">
-              <FormField label="항목" required>
-                <Select required={false} aria-required="true" aria-label={`항목 ${i + 1}`} value={l.category_id} onChange={(e) => patch(l.key, { category_id: e.target.value })}>
-                  <option value="">선택</option>
-                  {expense.filter((c) => !c.hidden || String(c.id) === l.category_id).map((c) => (
-                    <option key={c.id} value={c.id}>{c.name}{c.hidden ? " (숨김)" : ""}</option>
-                  ))}
-                </Select>
-              </FormField>
-              <FormField label="행사">
-                <Select aria-label={`행사 ${i + 1}`} value={l.event_id} onChange={(e) => patch(l.key, { event_id: e.target.value })}>
-                  <option value="">없음(항목 공통)</option>
-                  {data.events.filter((ev) => !ev.hidden || String(ev.id) === l.event_id).map((ev) => (
-                    <option key={ev.id} value={ev.id}>{ev.name}{ev.hidden ? " (숨김)" : ""}</option>
-                  ))}
-                </Select>
-              </FormField>
-              <FormField label="예산 금액" required>
-                <Input required={false} aria-required="true" aria-label={`금액 ${i + 1}`} inputMode="numeric" className="text-right tabular-nums" value={l.amount} onChange={(e) => patch(l.key, { amount: e.target.value })} />
-              </FormField>
-              <FormField label="산출 근거" className="sm:col-span-3 lg:col-span-1">
-                <Input aria-label={`근거 ${i + 1}`} value={l.rationale} onChange={(e) => patch(l.key, { rationale: e.target.value })} />
-              </FormField>
-            </div>
-            {errors.lines[i] && <p role="alert" className="text-sm text-danger">{i + 1}번 줄{catName(l.category_id) && `(${catName(l.category_id)})`}: {errors.lines[i]}</p>}
-          </div>
+          </Collapse>
         ))}
         {errors.general && <p role="alert" className="text-sm text-danger">{errors.general}</p>}
         <Button disabled={lines.length >= LINES_MAX} onClick={() => setLines((ls) => [...ls, blankLine()])}>

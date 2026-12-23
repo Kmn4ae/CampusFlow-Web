@@ -30,6 +30,10 @@
   --color-danger: #b91c1c;
   --color-danger-strong: #991b1b;
   --color-danger-soft: #fef2f2;
+
+  /* Motion: a press springs back, everything else glides to a stop. The hooks are in lib/motion.ts. */
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+  --ease-glide: cubic-bezier(0.22, 1, 0.36, 1);
 }
 
 /* The one focus ring of every control */
@@ -37,6 +41,107 @@
   &:focus-visible {
     outline: 2px solid var(--color-brand);
     outline-offset: 2px;
+  }
+}
+
+/* A button gives way under the press and springs back */
+@utility press {
+  position: relative;
+  transition:
+    color 150ms,
+    background-color 150ms,
+    border-color 150ms,
+    clip-path 250ms var(--ease-glide),
+    scale 250ms var(--ease-spring);
+  &:active:not(:disabled) {
+    scale: 0.97;
+  }
+  /* The room it gave up still takes the click: a press at the very edge must not slip off */
+  &:active:not(:disabled)::after {
+    content: "";
+    position: absolute;
+    inset: -4%;
+  }
+}
+
+/* A panel that unfolds in place (ui/Collapse). It is `inert` from the moment it starts to fold. */
+@utility fold {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: 1fr;
+  transition:
+    grid-template-rows 200ms var(--ease-glide),
+    margin-top 200ms var(--ease-glide),
+    opacity 200ms;
+  & > * {
+    min-height: 0;
+    animation: fold-clip 200ms; /* clipped only on the way: at rest the focus rings and shadows inside need the room */
+  }
+  &[inert] {
+    grid-template-rows: 0fr;
+    margin-top: calc(var(--fold-gap) * -1);
+    opacity: 0;
+  }
+  &[inert] > * {
+    overflow: hidden;
+    animation: none; /* so that it starts over, and clips again, when the panel is opened half way */
+  }
+}
+@utility fold-in {
+  @starting-style {
+    grid-template-rows: 0fr;
+    margin-top: calc(var(--fold-gap) * -1);
+    opacity: 0;
+  }
+}
+@keyframes fold-clip {
+  from,
+  to {
+    overflow: hidden;
+  }
+}
+
+/* A faint light under the mouse (followLight sets --mx and --my) */
+@property --glow {
+  syntax: "<percentage>";
+  inherits: false;
+  initial-value: 0%;
+}
+@utility spotlight {
+  @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
+    background-image: radial-gradient(14rem circle at var(--mx, 50%) var(--my, 50%), color-mix(in srgb, var(--color-brand) var(--glow), transparent), transparent);
+    transition:
+      --glow 250ms,
+      border-color 150ms;
+    &:hover {
+      --glow: 6%;
+    }
+  }
+}
+
+/* An icon button that shows its words under the mouse or the focus. It is only clipped: its box, its text and its
+   neighbors stay where they are. A touch screen and a narrow window (lg) show the words all the time. */
+@utility unfurl {
+  @media (hover: hover) and (pointer: fine) and (width >= 64rem) {
+    flex-direction: row-reverse;
+    clip-path: inset(0 0 0 calc(100% - 3rem) round 0.5rem);
+    & > svg {
+      margin-left: 0.625rem; /* no letter peeks out beside the icon */
+    }
+    &:hover,
+    &:focus-visible {
+      clip-path: inset(-4px round 0.5rem); /* the focus ring is drawn outside the box */
+    }
+  }
+}
+
+/* Paper and people who asked for less motion get the end state at once. noMotion() does the same for the hooks. */
+@media print, (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
   }
 }
 

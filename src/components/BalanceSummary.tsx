@@ -1,7 +1,8 @@
 import { ChevronRight } from "lucide-react";
-import { formatWon } from "../lib/ledgerFormat";
+import { followLight } from "../lib/motion";
 import type { LedgerTotals } from "../types/ledger";
 import type { Metric } from "./LedgerDetail";
+import CountUp from "./ui/CountUp";
 
 /**
  * Four cards: carryover, income, expense, current balance (from ledgerTotals of ledger_entries).
@@ -31,7 +32,7 @@ export default function BalanceSummary({
         {cards.map(([key, label, value, color]) => (
           <div key={key} className={`${card} border-slate-200/80`}>
             <dt className={name}>{label}</dt>
-            <dd className={`${amount} ${color}`}>{formatWon(value)}</dd>
+            <dd className={`${amount} ${color}`}><CountUp value={value} /></dd>
           </div>
         ))}
       </dl>
@@ -45,15 +46,16 @@ export default function BalanceSummary({
           type="button"
           aria-pressed={selected === key}
           onClick={() => onSelect(key)}
-          className={`focus-ring ${card} text-left transition-colors hover:border-brand hover:bg-brand-soft ${
+          onPointerMove={followLight}
+          className={`focus-ring ${card} spotlight text-left hover:border-brand motion-reduce:hover:bg-brand-soft ${
             selected === key ? "border-brand ring-1 ring-brand" : "border-slate-200/80"
           }`}
         >
           <span className={`flex items-center justify-between gap-1 ${name}`}>
             {label}
-            <ChevronRight className="h-4 w-4 shrink-0" aria-hidden />
+            <ChevronRight className={`h-4 w-4 shrink-0 transition-transform duration-200 ease-glide ${selected === key ? "rotate-90" : ""}`} aria-hidden />
           </span>
-          <span className={`block ${amount} ${color}`}>{formatWon(value)}</span>
+          <span className={`block ${amount} ${color}`}><CountUp value={value} /></span>
         </button>
       ))}
     </div>

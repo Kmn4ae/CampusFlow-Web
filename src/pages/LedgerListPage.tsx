@@ -110,7 +110,7 @@ export default function LedgerListPage({ ctx }: { ctx: OrgContextValue }) {
             )}
             {ctx.canReadRoster && <Link to="/ledger/fees" className={link}>회비 설정</Link>}
             {!readOnlyReason && (
-              <Link to="/ledger/new" className={`${buttonClass("primary")} max-sm:order-first`}>
+              <Link to="/ledger/new" className={`${buttonClass("primary")} unfurl max-sm:order-first`}>
                 <Plus className="h-4 w-4" aria-hidden /> 거래 작성
               </Link>
             )}

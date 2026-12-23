@@ -48,9 +48,9 @@ beforeEach(() => {
   vi.mocked(listMembershipRemovals).mockResolvedValue({ removals: [], names: new Map() });
 });
 
+const row = (name: string) => screen.getByText(name).closest("li")!;
 // Drag one list row onto another (jsdom has no DataTransfer; the page does not need one)
 function drag(from: string, to: string) {
-  const row = (name: string) => screen.getByText(name).closest("li")!;
   fireEvent.dragStart(row(from));
   fireEvent.dragOver(row(to));
   fireEvent.drop(row(to));
@@ -199,6 +199,69 @@ describe("SettingsPage", () => {
     expect(names("지출 항목")).toEqual(["간식비", "행사비"]);
     expect(reorderCategories).toHaveBeenCalledWith(2, "expense", [3, 2]);
     await waitFor(() => expect(notify).toHaveBeenCalledWith("항목 순서가 저장되었습니다."));
+  });
+
+  it("끄는 동안 놓일 자리를 미리 보여주고, 놓지 않고 끝나면 원래 순서로 돌아가며 저장하지 않는다", async () => {
+    renderPage(makeCtx(), "항목·행사");
+    await screen.findByText("간식비");
+    fireEvent.dragStart(row("간식비"));
+    fireEvent.dragOver(row("행사비"));
+    expect(names("지출 항목")).toEqual(["간식비", "행사비"]);
+    fireEvent.dragOver(row("행사비")); // and back, before it is dropped
+    expect(names("지출 항목")).toEqual(["행사비", "간식비"]);
+    fireEvent.drop(row("간식비"));
+    expect(reorderCategories).not.toHaveBeenCalled(); // where it was: nothing to save
+    fireEvent.dragStart(row("간식비"));
+    fireEvent.dragOver(row("행사비"));
+    fireEvent.dragEnd(row("간식비"));
+    expect(names("지출 항목")).toEqual(["행사비", "간식비"]);
+    expect(reorderCategories).not.toHaveBeenCalled();
+  });
+
+  it("끄는 동안 목록이 새로 읽혀 항목이 늘어도, 놓으면 화면에 보이는 항목을 모두 그 순서로 저장한다", async () => {
+    renderPage(makeCtx(), "항목·행사");
+    await screen.findByText("간식비");
+    let arrive!: (c: Category[]) => void;
+    vi.mocked(listCategories).mockReturnValue(new Promise((r) => (arrive = r)));
+    drag("간식비", "행사비"); // saved, and the list is being read again
+    await waitFor(() => expect(listCategories).toHaveBeenCalledTimes(2));
+    fireEvent.dragStart(row("행사비"));
+    fireEvent.dragOver(row("간식비"));
+    await act(async () => arrive([cat(3, "expense", "간식비"), cat(2, "expense", "행사비"), cat(4, "expense", "회식비")]));
+    const shown = names("지출 항목");
+    fireEvent.drop(row("행사비"));
+    const saved = vi.mocked(reorderCategories).mock.lastCall![2].map((id) => ({ 2: "행사비", 3: "간식비", 4: "회식비" })[id]);
+    expect(saved).toHaveLength(3);
+    expect(saved).toEqual(shown);
+  });
+
+  it("끌기가 끝났다는 신호(dragend)가 오지 않아도 마우스가 다시 움직이면 원래 순서로 돌아간다", async () => {
+    renderPage(makeCtx(), "항목·행사");
+    await screen.findByText("간식비");
+    fireEvent.dragStart(row("간식비"));
+    fireEvent.dragOver(row("행사비"));
+    expect(names("지출 항목")).toEqual(["간식비", "행사비"]);
+    fireEvent.pointerMove(window);
+    expect(names("지출 항목")).toEqual(["행사비", "간식비"]);
+    expect(reorderCategories).not.toHaveBeenCalled();
+  });
+
+  it("마우스가 그 줄의 가운데를 지나야 자리를 바꾸고, 제자리에 놓으면 저장하지 않는다", async () => {
+    renderPage(makeCtx(), "항목·행사");
+    await screen.findByText("간식비");
+    vi.spyOn(Element.prototype, "getBoundingClientRect").mockReturnValue({ top: 100, height: 40 } as DOMRect);
+    // jsdom has no DragEvent, and what fireEvent makes instead has no clientY
+    const over = (y: number) => fireEvent(row("간식비"), new MouseEvent("dragover", { bubbles: true, cancelable: true, clientY: y }));
+    fireEvent.dragStart(row("행사비"));
+    over(110);
+    expect(names("지출 항목")).toEqual(["행사비", "간식비"]);
+    fireEvent.drop(row("간식비"));
+    expect(reorderCategories).not.toHaveBeenCalled();
+    fireEvent.dragStart(row("행사비"));
+    over(121);
+    fireEvent.drop(row("간식비").parentElement!); // in a gap between gliding rows
+    expect(reorderCategories).toHaveBeenCalledOnce();
+    expect(names("지출 항목")).toEqual(["간식비", "행사비"]);
   });
 
   it("순서 저장이 실패하면 원래 순서로 돌리고 오류를 보여준다", async () => {
