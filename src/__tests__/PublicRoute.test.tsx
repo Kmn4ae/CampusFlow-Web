@@ -20,6 +20,6 @@ describe("공개 결산 주소", () => {
     );
     expect(await screen.findByRole("alert")).toHaveTextContent("공개 결산을 찾을 수 없거나");
     expect(auth).not.toHaveBeenCalled();
-    expect(screen.queryByText("로그인")).toBeNull();
+    expect(screen.queryByRole("button", { name: /로그인/ })).toBeNull();
   });
 });

@@ -14,7 +14,7 @@ import { Table, Td, Th } from "../components/ui/Table";
 import Tabs from "../components/ui/Tabs";
 import { ledgerErrorMessage, listCategories, listEvents, reorderCategories, requestChange } from "../lib/db/ledger";
 import { isBlankReason, permissionLabel } from "../lib/ledgerFormat";
-import { middleY, useFlipList, useSlideIn } from "../lib/motion";
+import { middleY, useFlipList } from "../lib/motion";
 import type { Category, ChangeRequestKind, LedgerEvent } from "../types/ledger";
 import { REQUESTED } from "../components/FeeTabs";
 import type { OrgContextValue } from "../types/org";
@@ -121,7 +121,7 @@ function ItemList(props: {
       <h3 className="text-base font-semibold text-ink">{props.title}</h3>
       <ul
         ref={list}
-        className="divide-y divide-slate-200 text-sm"
+        className="divide-y divide-surface-muted text-sm"
         // Dropped on the list, not on a row: while the rows glide there are gaps between them
         onDragOver={(e) => canDrag && dragged != null && e.preventDefault()}
         onDrop={(e) => {
@@ -145,7 +145,7 @@ function ItemList(props: {
               onDragOver={(e) => over(e, i.id)}
               onDragEnd={letGo}
             >
-              {canDrag && <GripVertical className="hidden h-4 w-4 shrink-0 cursor-grab text-slate-400 md:block" aria-hidden />}
+              {canDrag && <GripVertical className="hidden h-4 w-4 shrink-0 cursor-grab text-ink-subtle md:block" aria-hidden />}
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                   <span className={`break-words ${i.hidden ? "text-ink-subtle" : "text-ink"}`}>{i.name}</span>
@@ -192,7 +192,6 @@ export default function SettingsPage({ ctx }: { ctx: OrgContextValue }) {
   const { organization, roles, year } = ctx;
   const location = useLocation();
   const [tab, setTab] = useState<Tab>(location.hash === "#officers" ? "officers" : "basic");
-  const panel = useSlideIn<HTMLDivElement>(TABS.findIndex(([id]) => id === tab));
   // Links to /settings#officers (the old 임원 address) open that tab, also when this page is already showing
   useEffect(() => {
     if (location.hash === "#officers") setTab("officers");
@@ -283,7 +282,7 @@ export default function SettingsPage({ ctx }: { ctx: OrgContextValue }) {
       <PageHeader title="설정" />
       <Tabs label="설정" tabs={TABS.map(([id, label]) => ({ id, label }))} value={tab} onChange={setTab} idPrefix="tab-" panelId="settings-panel" />
       {actionError && <Alert tone="danger" role="alert">{actionError}</Alert>}
-      <div ref={panel} role="tabpanel" id="settings-panel" aria-labelledby={`tab-${tab}`} className="space-y-6">
+      <div role="tabpanel" id="settings-panel" aria-labelledby={`tab-${tab}`} className="space-y-6">
         {tab === "basic" && (
           <Card>
             <dl className="grid grid-cols-1 gap-y-2 text-sm sm:grid-cols-[10rem_1fr]">

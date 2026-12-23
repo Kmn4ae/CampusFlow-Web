@@ -66,7 +66,7 @@ describe("OAuth error return", () => {
       window.history.replaceState(null, "", url);
       const { result } = renderHook(() => useAuth());
       await waitFor(() => expect(result.current.loading).toBe(false));
-      expect(result.current.notice).toBe("구글 로그인에 실패했습니다. 운영자에게 등록된 계정인지 확인해 주세요.");
+      expect(result.current.notice).toBe("구글 로그인에 실패했습니다. 잠시 후 다시 시도해 주세요.");
       expect(window.location.search + window.location.hash).toBe("");
     },
   );

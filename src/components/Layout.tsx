@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState } from "react";
-import { Link, NavLink, Outlet, useLocation } from "react-router";
-import { Bell, LogOut, User, X } from "lucide-react";
+import { Link, Outlet, useLocation } from "react-router";
+import {
+  Archive, Bell, BookOpen, CalendarDays, FileSpreadsheet, Inbox, Landmark, LayoutDashboard, LogOut, PieChart, Settings, User, Users, Wallet, X,
+  type LucideIcon,
+} from "lucide-react";
 import { useDepositReview } from "../hooks/useDeposits";
 import { useEvidenceNeeded } from "../hooks/useEvidenceNeeded";
 import { useFrozenYear } from "../hooks/useFrozenYear";
@@ -16,23 +19,53 @@ import FormField from "./ui/FormField";
 import Select from "./ui/Select";
 import { READ_ONLY_LABELS, type OrgContextValue } from "../types/org";
 
-// `roster`: only officers of an open or pending year (can_read_roster). `sub`: a screen under 장부, always shown.
-const NAV = [
-  { to: "/", label: "대시보드", end: true },
-  { to: "/ledger", label: "장부" },
-  { to: "/ledger/bank", label: "은행 대조", roster: true, sub: true },
-  { to: "/ledger/fees", label: "회비 설정", roster: true, sub: true },
-  { to: "/ledger/budget", label: "예산", sub: true },
-  { to: "/ledger/events", label: "행사", sub: true },
-  { to: "/ledger/settlement", label: "결산", sub: true },
-  { to: "/ledger/closing", label: "연도 마감", sub: true },
-  { to: "/students", label: "학생 명단", roster: true },
-  { to: "/inbox", label: "승인 요청" },
-  { to: "/settings", label: "설정" },
+interface NavItem {
+  to: string;
+  label: string;
+  icon: LucideIcon;
+  roster?: boolean; // only officers of an open or pending year (can_read_roster)
+}
+const NAV: { label?: string; items: NavItem[] }[] = [
+  {
+    items: [
+      { to: "/", label: "대시보드", icon: LayoutDashboard },
+      { to: "/inbox", label: "승인 요청", icon: Inbox },
+    ],
+  },
+  {
+    label: "자금 · 장부",
+    items: [
+      { to: "/ledger", label: "장부", icon: BookOpen },
+      { to: "/ledger/bank", label: "은행 대조", icon: Landmark, roster: true },
+      { to: "/ledger/budget", label: "예산", icon: PieChart },
+    ],
+  },
+  {
+    label: "회비 · 행사",
+    items: [
+      { to: "/ledger/fees", label: "회비 설정", icon: Wallet, roster: true },
+      { to: "/ledger/events", label: "행사", icon: CalendarDays },
+      { to: "/students", label: "학생 명단", icon: Users, roster: true },
+    ],
+  },
+  {
+    label: "결산 · 인수인계",
+    items: [
+      { to: "/ledger/settlement", label: "결산", icon: FileSpreadsheet },
+      { to: "/ledger/closing", label: "연도 마감", icon: Archive },
+    ],
+  },
 ];
+const SETTINGS: NavItem = { to: "/settings", label: "설정", icon: Settings }; // stands apart, at the foot of the menu
 
-const iconButton = "focus-ring shrink-0 rounded-lg p-2 text-ink-muted transition-colors hover:bg-surface-muted hover:text-ink";
-const count = "rounded-full bg-danger px-1.5 text-xs font-medium tabular-nums text-white";
+/** The one menu item a screen belongs to: the longest address it is at or under, so /ledger/bank is 은행 대조 and /ledger/12 is 장부. */
+const currentItem = (pathname: string) =>
+  [...NAV.flatMap((g) => g.items), SETTINGS]
+    .filter((n) => pathname === n.to || (n.to !== "/" && pathname.startsWith(`${n.to}/`)))
+    .sort((a, b) => b.to.length - a.to.length)[0];
+
+const iconButton = "focus-ring shrink-0 rounded-lg p-2 text-ink-muted max-md:p-2.5 transition-colors hover:bg-surface-muted hover:text-ink";
+const count = "rounded-full px-1.5 text-xs font-medium tabular-nums";
 
 /** Three lines that turn into an X while the menu is open (lucide's Menu, drawn here so that its lines can move). */
 function MenuIcon({ open }: { open: boolean }) {
@@ -55,7 +88,6 @@ export default function Layout({
   email: string;
   onSignOut(): void;
 }) {
-  const [menuOpen, setMenuOpen] = useState(false);
   const { organizations, organization, years, year, myRoles, readOnlyReason } = ctx;
   const yearId = year?.id;
   const { pathname } = useLocation();
@@ -99,34 +131,46 @@ export default function Layout({
   // A close request in flight freezes the year's writes: say so on every screen (read again with the writes and the page)
   const frozen = useFrozenYear(ctx, `${writes}:${pathname}`);
   const alerts = pending + evidence + deposits;
-  // One top-bar panel at a time: the notification drawer or my profile. Its button toggles it; a click elsewhere,
-  // Esc, or moving to another screen or year closes it.
-  const [panel, setPanel] = useState<"notifications" | "profile" | null>(null);
-  const toggle = (p: "notifications" | "profile") => setPanel((cur) => (cur === p ? null : p));
+  // One top-bar panel at a time: the menu (a phone keeps it closed), the notification drawer or my profile. Its button
+  // toggles it; a click or the keyboard going elsewhere, Esc, or moving to another screen or year closes it. Only the menu
+  // outlives a new year: the year is chosen in it.
+  type Panel = "menu" | "notifications" | "profile";
+  const [panel, setPanel] = useState<Panel | null>(null);
+  const toggle = (p: Panel) => setPanel((cur) => (cur === p ? null : p));
+  const header = useRef<HTMLElement>(null);
+  const menu = useRef<HTMLElement>(null);
+  const menuButton = useRef<HTMLButtonElement>(null);
   const drawer = useRef<HTMLElement>(null);
   const bell = useRef<HTMLButtonElement>(null);
   const profile = useRef<HTMLDivElement>(null); // the profile button and its popover
   const backdrop = useRef<HTMLDivElement>(null);
   const closer = useRef<HTMLButtonElement>(null);
+  const menuOpen = panel === "menu";
   const drawerOpen = panel === "notifications";
-  const dimmed = usePresence(drawerOpen); // the backdrop fades out before it goes
-  useEffect(() => setPanel(null), [pathname, yearId]);
+  const covered = menuOpen || drawerOpen;
+  const dimmed = usePresence(covered); // the backdrop fades out before it goes
+  useEffect(() => setPanel(null), [pathname]);
+  useEffect(() => setPanel((p) => (p === "menu" ? p : null)), [yearId]);
   useEffect(() => {
     if (!panel) return;
-    const away = (e: PointerEvent) => {
+    const away = (e: Event) => {
       const t = e.target as Node;
+      // From its button into the menu, the keyboard goes through the rest of the top bar
+      if (panel === "menu" && e.type === "focusin" && header.current?.contains(t)) return;
       // The backdrop closes on its click, not here: gone at pointerdown, the click would land on what is under it
-      if (![drawer, bell, profile, backdrop].some((r) => r.current?.contains(t))) setPanel(null);
+      if (![menu, menuButton, drawer, bell, profile, backdrop].some((r) => r.current?.contains(t))) setPanel(null);
     };
     const esc = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
-      if (panel === "notifications") closeDrawer();
-      else setPanel(null);
+      if (panel === "profile") setPanel(null);
+      else closeCover();
     };
     document.addEventListener("pointerdown", away);
+    document.addEventListener("focusin", away);
     document.addEventListener("keydown", esc);
     return () => {
       document.removeEventListener("pointerdown", away);
+      document.removeEventListener("focusin", away);
       document.removeEventListener("keydown", esc);
     };
   }, [panel]);
@@ -134,32 +178,60 @@ export default function Layout({
   useEffect(() => {
     if (drawerOpen) closer.current?.focus({ preventScroll: true });
   }, [drawerOpen]);
-  const closeDrawer = () => {
+  // The menu or the drawer lies over the page: closed, it gives the keyboard back to its button
+  const closeCover = () => {
     setPanel(null);
-    bell.current?.focus({ preventScroll: true });
+    (menuOpen ? menuButton : bell).current?.focus({ preventScroll: true });
   };
-  const inSub = NAV.some((n) => n.sub && pathname.startsWith(n.to));
+  const current = currentItem(pathname);
+  const toSettle = evidence + deposits; // both wait on the bank screen
+  const navLink = (item: NavItem) => (
+    <Link
+      key={item.to}
+      to={item.to}
+      aria-current={item === current ? "page" : undefined}
+      onClick={() => setPanel(null)} // also when it is this very screen
+      className={`focus-ring flex items-center gap-2.5 rounded-lg px-3 py-2 text-sm transition-colors max-md:py-2.5 ${
+        item === current ? "bg-brand-soft font-semibold text-brand-strong" : "font-medium text-ink-muted hover:bg-surface hover:text-ink"
+      }`}
+    >
+      <item.icon className="h-4 w-4 shrink-0" aria-hidden />
+      {item.label}
+      {item.to === "/inbox" && pending > 0 && <span className={`ml-auto bg-danger text-white ${count}`}>{pending}</span>}
+      {item.to === "/ledger/bank" && toSettle > 0 && (
+        <span className={`ml-auto bg-warning-soft text-warning ring-1 ring-inset ring-warning/20 ${count}`}>
+          <span className="sr-only">확인할 항목</span> {toSettle}
+          <span className="sr-only">건</span>
+        </span>
+      )}
+    </Link>
+  );
 
   return (
     <div className="min-h-screen">
-      <header className="sticky top-0 z-30 flex h-14 items-center justify-between gap-2 border-b border-slate-200/80 bg-card px-3 sm:px-4 print:hidden">
+      {/* The first Tab of a page: past the menu's dozen links */}
+      <a
+        href="#main"
+        className="focus-ring sr-only rounded-lg bg-card text-sm font-medium text-brand-strong shadow-lg focus:not-sr-only focus:fixed focus:left-3 focus:top-2 focus:z-40 focus:px-3 focus:py-2 print:hidden"
+      >
+        본문으로 건너뛰기
+      </a>
+      <header ref={header} className="sticky top-0 z-30 flex h-14 items-center justify-between gap-2 border-b border-surface-muted bg-card/90 px-3 backdrop-blur-sm sm:px-4 print:hidden">
         <div className="flex shrink-0 items-center gap-1 sm:gap-2">
           <button
+            ref={menuButton}
             type="button"
             aria-expanded={menuOpen}
             aria-controls="sidebar"
-            onClick={() => setMenuOpen((v) => !v)}
-            className="focus-ring flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg px-2 py-1.5 text-sm font-medium text-ink-muted hover:bg-surface-muted md:hidden"
+            onClick={() => toggle("menu")}
+            className="focus-ring flex h-10 shrink-0 items-center gap-1 whitespace-nowrap rounded-lg px-2 text-sm font-medium text-ink-muted hover:bg-surface-muted md:hidden"
           >
             <MenuIcon open={menuOpen} /> 메뉴
           </button>
           <h1 className="text-lg font-semibold tracking-tight text-ink">
             <Link
               to="/"
-              onClick={() => {
-                setMenuOpen(false);
-                setPanel(null);
-              }}
+              onClick={() => setPanel(null)}
               className="focus-ring flex items-center gap-2 rounded-lg px-1"
             >
               <BrandMark className="h-7 w-7 text-base" />
@@ -181,7 +253,8 @@ export default function Layout({
           )}
           {readOnlyReason && (
             <Badge tone="warning" className="min-w-0 truncate">
-              읽기 전용 · {READ_ONLY_LABELS[readOnlyReason]}
+              {/* A phone has no room for the reason; the dashboard's title gives it */}
+                읽기 전용<span className="max-sm:sr-only"> · {READ_ONLY_LABELS[readOnlyReason]}</span>
             </Badge>
           )}
           {/* The approvals waiting for me and the withdrawals that need evidence; both are listed in the drawer */}
@@ -195,7 +268,7 @@ export default function Layout({
             className={`relative ${iconButton} ${drawerOpen ? "bg-surface-muted" : ""}`}
           >
             <Bell className="h-5 w-5" aria-hidden />
-            {alerts > 0 && <span className={`absolute -right-0.5 -top-0.5 ${count}`}>{alerts}</span>}
+            {alerts > 0 && <span className={`absolute -right-0.5 -top-0.5 bg-danger text-white ${count}`}>{alerts}</span>}
           </button>
           <div ref={profile} className="relative shrink-0">
             <button
@@ -214,7 +287,7 @@ export default function Layout({
                 id="profile"
                 role="dialog"
                 aria-label="내 정보"
-                className="absolute right-0 top-full z-40 mt-2 w-72 space-y-4 rounded-xl border border-slate-200/80 bg-card p-4 text-sm text-ink shadow-lg"
+                className="absolute right-0 top-full z-40 mt-2 w-72 space-y-4 rounded-2xl border border-black/[0.04] bg-card p-4 text-sm text-ink shadow-lg"
               >
                 <p className="break-all font-medium">{email}</p>
                 <dl className="grid grid-cols-[4.5rem_1fr] gap-y-1">
@@ -246,18 +319,21 @@ export default function Layout({
         </div>
       </header>
       <div className="md:flex">
-        {/* The page itself scrolls (printing needs that); the sidebar fills the window next to it and scrolls on its own */}
-        {/* A phone unfolds it from the top bar. Closed it is invisible, which also keeps it from the keyboard and screen
-            readers, and it can turn around half way: only the target changes, the browser goes there from where it is */}
+        {/* The page itself scrolls (printing needs that); the sidebar fills the window next to it. When the window is too low
+            for it, only the groups scroll: the year and 설정 stay in sight */}
+        {/* A phone unfolds it from the top bar over the page, wherever the page is scrolled to. Closed it is invisible, which
+            also keeps it from the keyboard and screen readers, and it can turn around half way: only the target changes, the
+            browser goes there from where it is */}
         <aside
+          ref={menu}
           id="sidebar"
-          className={`w-full border-slate-200/80 bg-card max-md:grid max-md:transition-[grid-template-rows,visibility] max-md:duration-200 max-md:ease-glide md:sticky md:top-14 md:h-[calc(100dvh-3.5rem)] md:w-60 md:shrink-0 md:overflow-y-auto md:border-r print:hidden ${
+          className={`border-surface-muted bg-card max-md:fixed max-md:inset-x-0 max-md:top-14 max-md:z-25 max-md:grid max-md:shadow-lg max-md:transition-[grid-template-rows,visibility] max-md:duration-200 max-md:ease-glide md:sticky md:top-14 md:h-[calc(100dvh-3.5rem)] md:w-60 md:shrink-0 md:border-r print:hidden ${
             menuOpen ? "max-md:grid-rows-[1fr]" : "max-md:invisible max-md:grid-rows-[0fr]"
           }`}
         >
-          <div className="max-md:min-h-0 max-md:overflow-hidden">
-            <div className="space-y-5 border-slate-200/80 p-4 max-md:border-b">
-              <div className="space-y-3">
+          <div className="max-md:min-h-0 max-md:overflow-hidden md:h-full">
+            <div className="flex max-h-[calc(100dvh-3.5rem)] flex-col md:h-full">
+              <div className="shrink-0 space-y-3 p-4 pb-2">
                 {organizations.length > 1 ? (
                   <FormField label="학과">
                     <Select value={organization?.id ?? ""} onChange={(e) => ctx.selectOrganization(Number(e.target.value))}>
@@ -281,32 +357,25 @@ export default function Layout({
                   </Select>
                 </FormField>
               </div>
-              <nav className="flex flex-col">
-                {NAV.filter((n) => !n.roster || ctx.canReadRoster).map(({ to, label, end, sub }) => (
-                  <NavLink
-                    key={to}
-                    to={to}
-                    end={end}
-                    onClick={() => setMenuOpen(false)}
-                    className={({ isActive }) =>
-                      `focus-ring flex items-center text-sm transition-colors ${sub ? "ml-4 rounded-r-lg border-l border-slate-200 py-1.5 pl-4 pr-3" : "my-0.5 rounded-lg px-3 py-2 font-medium"} ${
-                        !isActive
-                          ? "text-ink-muted hover:bg-surface-muted hover:text-ink"
-                          : to === "/ledger" && inSub
-                            ? "text-brand" // the open screen is the one below
-                            : "bg-brand-soft font-medium text-brand"
-                      }`
-                    }
-                  >
-                    {label}
-                    {to === "/inbox" && pending > 0 && <span className={`ml-2 ${count}`}>{pending}</span>}
-                  </NavLink>
-                ))}
+              <nav className="flex min-h-0 flex-1 flex-col">
+                <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-3 pt-1">
+                  {NAV.map(({ label, items }) => {
+                    const shown = items.filter((n) => !n.roster || ctx.canReadRoster);
+                    if (shown.length === 0) return null; // no label over nothing
+                    return (
+                      <div key={label ?? ""} role={label && "group"} aria-label={label}>
+                        {label && <p aria-hidden className="px-3 pb-1 pt-3 text-[11px] font-semibold text-ink-subtle">{label}</p>}
+                        {shown.map(navLink)}
+                      </div>
+                    );
+                  })}
+                </div>
+                <div className="shrink-0 border-t border-surface-muted p-3">{navLink(SETTINGS)}</div>
               </nav>
             </div>
           </div>
         </aside>
-        <main className="min-w-0 flex-1 px-4 py-6 md:px-6 print:p-0">
+        <main id="main" className="min-w-0 flex-1 scroll-mt-14 px-4 py-6 md:px-6 print:p-0">
           {frozen && pathname !== "/ledger/closing" && (
             <Alert
               tone="warning"
@@ -314,7 +383,7 @@ export default function Layout({
               className="mb-4 print:hidden"
               action={<Link to="/ledger/closing" className="focus-ring shrink-0 rounded font-medium underline">연도 마감 화면</Link>}
             >
-              이 연도는 마감 요청 중이라 기록과 수정이 잠겨 있습니다. 철회하거나 확정되면 바뀝니다.
+              이 연도는 마감 요청 중이라 기록과 수정이 잠겨 있습니다. 요청을 철회하면 다시 쓸 수 있고, 확정되면 연도가 마감됩니다.
             </Alert>
           )}
           <Outlet />
@@ -324,10 +393,10 @@ export default function Layout({
       {dimmed && (
         <div
           ref={backdrop}
-          onClick={closeDrawer}
+          onClick={closeCover}
           className={`fixed inset-x-0 bottom-0 top-14 z-20 bg-ink/30 transition-opacity duration-200 print:hidden ${
-            drawerOpen ? "starting:opacity-0" : "pointer-events-none opacity-0"
-          }`}
+            covered ? "starting:opacity-0" : "pointer-events-none opacity-0"
+          } ${menuOpen ? "md:hidden" : ""}`}
         />
       )}
       <aside
@@ -337,20 +406,20 @@ export default function Layout({
         aria-hidden={!drawerOpen}
         inert={!drawerOpen}
         onClick={(e) => (e.target as Element).closest("a") && setPanel(null)} // also when the link is this very page
-        className={`fixed bottom-0 right-0 top-14 z-20 w-96 max-w-[calc(100%-3rem)] overflow-y-auto border-l border-slate-200/80 bg-card p-4 transition-transform duration-200 ease-glide print:hidden ${
+        className={`fixed bottom-0 right-0 top-14 z-20 w-96 max-w-[calc(100%-3rem)] overflow-y-auto overscroll-contain border-l border-surface-muted bg-card p-4 transition-transform duration-200 ease-glide print:hidden ${
           drawerOpen ? "translate-x-0 shadow-lg" : "pointer-events-none translate-x-full"
         }`}
       >
         <div className="mb-3 flex items-center justify-between">
           <h2 className="font-semibold text-ink">알림</h2>
-          <button ref={closer} type="button" aria-label="알림 서랍 닫기" onClick={closeDrawer} className={iconButton}>
+          <button ref={closer} type="button" aria-label="알림 서랍 닫기" onClick={closeCover} className={iconButton}>
             <X className="h-5 w-5" aria-hidden />
           </button>
         </div>
         {alerts === 0 ? (
           <p className="text-sm text-ink-muted">확인할 알림이 없습니다.</p>
         ) : (
-          <ul className="divide-y divide-slate-200/80 rounded-xl border border-slate-200/80 text-sm text-ink">
+          <ul className="divide-y divide-surface-muted rounded-xl border border-surface-muted text-sm text-ink">
             {pending > 0 && (
               <li>
                 <Link to="/inbox" className="focus-ring block rounded-xl px-3 py-3 hover:bg-surface">

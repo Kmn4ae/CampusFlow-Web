@@ -1,5 +1,4 @@
 import Card from "./ui/Card";
-import CountUp from "./ui/CountUp";
 import { formatWon } from "../lib/ledgerFormat";
 import type { FeeSummary } from "../lib/fees";
 
@@ -17,11 +16,11 @@ export default function FeeSummaryView({ summary }: { summary: FeeSummary }) {
         {cards.map(([label, value, color]) => (
           <Card key={label} padded={false} className="p-3">
             <dt className="text-xs text-ink-muted">{label}</dt>
-            <dd className={`mt-1 text-lg font-semibold tabular-nums ${color}`}><CountUp value={value} /></dd>
+            <dd className={`mt-1 text-lg font-semibold tabular-nums ${color}`}>{formatWon(value)}</dd>
           </Card>
         ))}
       </dl>
-      <div className="space-y-1 rounded-lg bg-surface-muted px-3 py-2.5 text-xs text-ink-muted">
+      <div className="space-y-1 px-1 text-xs text-ink-muted">
         <p>받아야 할 금액·받은 금액·미수금은 재학·휴학 학생 기준입니다.</p>
         <ul className="space-y-0.5 tabular-nums">
           <li>

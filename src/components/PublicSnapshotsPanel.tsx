@@ -9,7 +9,7 @@ import { notify } from "./Toast";
 import Alert from "./ui/Alert";
 import Badge, { type BadgeTone } from "./ui/Badge";
 import Button, { buttonClass } from "./ui/Button";
-import Card from "./ui/Card";
+import Card, { CARD } from "./ui/Card";
 import EmptyState from "./ui/EmptyState";
 import FormField from "./ui/FormField";
 import Input from "./ui/Input";
@@ -125,7 +125,7 @@ export default function PublicSnapshotsPanel({ ctx, period, periodProblem }: { c
     <div className="space-y-6 text-sm">
       {mayPublish ? (
         <form
-          className="space-y-4 rounded-xl border border-slate-200/80 bg-card p-4 shadow-xs sm:p-5"
+          className={`space-y-4 p-4 sm:p-5 ${CARD}`}
           onSubmit={(e) => {
             e.preventDefault();
             publish();

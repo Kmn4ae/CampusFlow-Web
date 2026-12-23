@@ -41,14 +41,14 @@ export default function EventPaymentsField({
   const { error, sum } = checkEventLinks(links, txAmount);
 
   return (
-    <fieldset className="min-w-0 space-y-3 border-t border-slate-200/80 pt-3 text-sm" disabled={disabled}>
+    <fieldset className="min-w-0 space-y-3 border-t border-surface-muted pt-3 text-sm" disabled={disabled}>
       <legend className="pr-2 font-semibold text-ink">참가자 연결</legend>
       {views.length === 0 && <p className="text-ink-muted">이 행사에 등록된 참가자가 없습니다. 행사 화면에서 먼저 등록해 주세요.</p>}
       <FormField label="참가자 검색 (학번·이름)">
         <Input value={query} onChange={(e) => setQuery(e.target.value)} />
       </FormField>
       {matches.length > 0 && (
-        <ul className="divide-y divide-slate-200/80 rounded-lg border border-slate-200/80" aria-label="참가자 검색 결과">
+        <ul className="divide-y divide-surface-muted rounded-lg border border-surface-muted" aria-label="참가자 검색 결과">
           {matches.map((v) => (
             <li key={v.participant.id} className="flex items-center gap-2 px-2 py-1">
               <span className="min-w-0 flex-1">

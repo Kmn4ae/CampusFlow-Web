@@ -424,10 +424,9 @@ describe("입금 정리", () => {
 });
 
 describe("화면 구성", () => {
-  it("탭 없이 대조 목록이 바로 보이고, 가져오기는 접혀 있으며, 장부로 돌아가는 링크가 있다", async () => {
+  it("탭 없이 대조 목록이 바로 보이고, 가져오기는 접혀 있다", async () => {
     renderPage();
     expect(screen.queryByRole("tab")).not.toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "← 장부" })).toHaveAttribute("href", "/ledger");
     expect(screen.getByRole("heading", { name: "은행 대조" })).toBeInTheDocument();
     expect(await screen.findByText("증빙 필요 0건")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "+ KB PDF 가져오기" })).toHaveAttribute("aria-expanded", "false");

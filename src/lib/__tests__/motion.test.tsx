@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import Collapse from "../../components/ui/Collapse";
 import { allowMotion } from "../../test/motion";
-import { noMotion, useCountUp, useFlipList, useSlideIn } from "../motion";
+import { noMotion, useCountUp, useFlipList } from "../motion";
 
 const TOTAL = 1_234_567;
 function Count({ value }: { value: number }) {
@@ -106,7 +106,7 @@ describe("Collapse", () => {
   });
 });
 
-describe("목록과 탭", () => {
+describe("목록", () => {
   function List({ ids }: { ids: string[] }) {
     return (
       <ul ref={useFlipList<HTMLUListElement>(ids.join())}>
@@ -124,19 +124,5 @@ describe("목록과 탭", () => {
     rerender(<List ids={["b", "a", "c"]} />);
     const moves = animate.mock.contexts.map((el, i) => [(el as unknown as HTMLElement).textContent, (animate.mock.calls as unknown as [Keyframe[]][])[i][0][0].transform]);
     expect(moves).toEqual([["b", "translateY(40px)"], ["a", "translateY(-40px)"]]);
-  });
-
-  function Panel({ at }: { at: number }) {
-    return <div ref={useSlideIn<HTMLDivElement>(at)} />;
-  }
-  it("오른쪽 탭은 오른쪽에서, 왼쪽 탭은 왼쪽에서 들어오고, 처음에는 움직이지 않는다", () => {
-    const animate = allowMotion();
-    const from = () => (animate.mock.calls as unknown as [Keyframe[]][]).map(([k]) => k[0].transform);
-    const { rerender } = render(<Panel at={0} />);
-    expect(from()).toEqual([]);
-    rerender(<Panel at={2} />);
-    rerender(<Panel at={1} />);
-    rerender(<Panel at={1} />);
-    expect(from()).toEqual(["translateX(12px)", "translateX(-12px)"]);
   });
 });

@@ -154,7 +154,7 @@ export default function TransactionDetailPage({ ctx }: { ctx: OrgContextValue })
     return (
       <div className="space-y-2">
         <Alert tone="danger" role="alert">선택한 조직·연도의 거래가 아닙니다.</Alert>
-        <Link className="focus-ring rounded text-sm text-brand underline" to="/ledger">장부 목록으로 돌아가기</Link>
+        <Link className="focus-ring rounded text-sm text-brand-strong underline" to="/ledger">장부 목록으로 돌아가기</Link>
       </div>
     );
   }
@@ -237,7 +237,7 @@ export default function TransactionDetailPage({ ctx }: { ctx: OrgContextValue })
   );
   const heading = "text-base font-semibold text-ink";
   const amountColor = tx.kind === "expense" ? "text-expense" : tx.kind === "income" ? "text-income" : "text-ink";
-  const link = "focus-ring rounded text-sm text-brand underline";
+  const link = "focus-ring rounded text-sm text-brand-strong underline";
 
   return (
     <div className="max-w-3xl space-y-6 break-words break-keep">
@@ -300,7 +300,7 @@ export default function TransactionDetailPage({ ctx }: { ctx: OrgContextValue })
           {links.links.length === 0 ? (
             <p className="text-ink-muted">연결된 학생이 없습니다.</p>
           ) : (
-            <ul className="divide-y divide-slate-200/80">
+            <ul className="divide-y divide-surface-muted">
               {links.links.map((l) => {
                 const s = links.students.get(l.student_id);
                 return (
@@ -326,7 +326,7 @@ export default function TransactionDetailPage({ ctx }: { ctx: OrgContextValue })
           {eventLinks.links.length === 0 ? (
             <p className="text-ink-muted">연결된 참가자가 없습니다.</p>
           ) : (
-            <ul className="divide-y divide-slate-200/80">
+            <ul className="divide-y divide-surface-muted">
               {eventLinks.links.map((l) => (
                 <li key={l.id} className="flex justify-between gap-3 py-1.5">
                   <span>{eventLinks.labels.get(l.participant_id) || `참가자 #${l.participant_id}`}</span>

@@ -1,5 +1,4 @@
 import { useState, type FormEvent } from "react";
-import { followLight } from "../lib/motion";
 import Alert from "./ui/Alert";
 import BrandMark from "./ui/BrandMark";
 import Button from "./ui/Button";
@@ -20,10 +19,12 @@ export default function LoginView({
   onSignIn,
   onGoogleSignIn,
   notice,
+  invitation,
 }: {
   onSignIn(email: string, password: string): Promise<string | null>;
   onGoogleSignIn(): Promise<string | null>;
   notice?: string | null;
+  invitation?: string; // shown to someone who came by an invite link, in place of how to get one
 }) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -49,7 +50,7 @@ export default function LoginView({
 
   return (
     <main className="flex min-h-screen items-center justify-center bg-surface p-4">
-      <Card className="spotlight w-full max-w-sm sm:p-8" onPointerMove={followLight}>
+      <Card className="w-full max-w-sm sm:p-8">
         <form onSubmit={submit} className="space-y-5">
           <div className="flex flex-col items-center gap-3 text-center">
             <BrandMark className="h-11 w-11 text-2xl" />
@@ -58,6 +59,7 @@ export default function LoginView({
               <p className="text-sm text-ink-muted">학생회 장부와 승인, 결산을 한곳에서 관리합니다.</p>
             </div>
           </div>
+          {invitation && <Alert>{invitation}</Alert>}
           {notice && <Alert tone="warning" role="status">{notice}</Alert>}
           <FormField label="이메일" id="email" required>
             <Input type="email" name="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} />
@@ -67,13 +69,17 @@ export default function LoginView({
           </FormField>
           {error && <Alert tone="danger" role="alert">{error}</Alert>}
           <div className="space-y-2">
-            <Button type="submit" variant="primary" loading={pending} className="w-full">로그인</Button>
+            <Button type="submit" variant="primary" loading={pending} className="w-full">이메일 로그인</Button>
             <Button disabled={pending} onClick={() => void run(onGoogleSignIn)} className="w-full">
               <GoogleMark />
-              Google로 로그인
+              Google로 로그인 · 시작하기
             </Button>
           </div>
-          <p className="text-center text-xs text-ink-subtle">계정이 없으면 운영자에게 요청해 주세요.</p>
+          {!invitation && (
+            <p className="text-balance break-keep text-center text-xs text-ink-muted">
+              처음이라면 Google 계정으로 시작한 뒤, 학과 관리자가 보낸 초대 링크를 열어 참여해 주세요.
+            </p>
+          )}
         </form>
       </Card>
     </main>

@@ -65,12 +65,12 @@ export default function Toast() {
                 message.action?.onClick();
                 setMessage(null);
               }}
-              className="shrink-0 rounded px-1.5 py-0.5 font-semibold underline underline-offset-4 hover:bg-slate-700 focus-visible:outline-2 focus-visible:outline-white"
+              className="shrink-0 rounded px-1.5 py-0.5 font-semibold underline underline-offset-4 hover:bg-white/15 focus-visible:outline-2 focus-visible:outline-white"
             >
               {message.action.label}
             </button>
           )}
-          <button type="button" aria-label="알림 닫기" onClick={() => setMessage(null)} className="rounded p-0.5 hover:bg-slate-700 focus-visible:outline-2 focus-visible:outline-white">
+          <button type="button" aria-label="알림 닫기" onClick={() => setMessage(null)} className="rounded p-0.5 hover:bg-white/15 focus-visible:outline-2 focus-visible:outline-white">
             <X className="h-4 w-4" aria-hidden />
           </button>
         </div>

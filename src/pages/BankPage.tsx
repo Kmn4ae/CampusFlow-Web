@@ -247,7 +247,7 @@ function MatchTab({ ctx, tick, onChanged }: { ctx: OrgContextValue; tick: number
             aria-pressed={filter === id}
             onClick={() => setFilter(id)}
             className={`focus-ring whitespace-nowrap rounded-full border px-3 py-1.5 text-xs font-medium ${
-              filter === id ? "border-brand bg-brand-soft text-brand" : "border-slate-300 bg-card text-ink-muted hover:bg-surface"
+              filter === id ? "border-brand bg-brand-soft text-brand-strong" : "border-line bg-card text-ink-muted hover:bg-surface"
             }`}
           >
             {label}
@@ -295,7 +295,7 @@ function MatchTab({ ctx, tick, onChanged }: { ctx: OrgContextValue; tick: number
                     <Td className="sm:min-w-56">
                       {r.transaction_id != null ? (
                         <div className="flex flex-wrap items-center gap-2">
-                          <Link to={`/ledger/${r.transaction_id}`} className="focus-ring rounded text-brand underline">
+                          <Link to={`/ledger/${r.transaction_id}`} className="focus-ring rounded text-brand-strong underline">
                             {tx ? `${tx.occurred_on} ${tx.summary}` : `거래 #${r.transaction_id}`}
                           </Link>
                           {canWrite && (
@@ -313,17 +313,17 @@ function MatchTab({ ctx, tick, onChanged }: { ctx: OrgContextValue; tick: number
                           거래 찾기
                         </Button>
                       ) : (
-                        <span className="text-ink-subtle">—</span>
+                        <span className="text-ink-muted">—</span>
                       )}
                     </Td>
                   </tr>
                   {canWrite && r.transaction_id == null && open === r.id && (
                     <tr>
-                      <td colSpan={7} className="bg-surface-muted px-3 py-2.5">
+                      <td colSpan={7} className="bg-surface px-3 py-2.5">
                         {cands.length === 0 ? (
                             <p className="text-xs text-ink-muted">
                               금액이 같고 날짜가 3일 안인 제출된 거래가 없습니다.{" "}
-                              <Link to="/ledger/new" className="focus-ring rounded text-brand underline">거래 작성</Link>
+                              <Link to="/ledger/new" className="focus-ring rounded text-brand-strong underline">거래 작성</Link>
                             </p>
                           ) : (
                             <ul className="space-y-1">
@@ -367,7 +367,6 @@ export default function BankPage({ ctx }: { ctx: OrgContextValue }) {
     <div className="space-y-6 break-words break-keep">
       <PageHeader
         title="은행 대조"
-        back={{ to: "/ledger", label: "장부" }}
         actions={
           !ctx.readOnlyReason && (
             <Button

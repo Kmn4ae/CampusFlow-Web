@@ -160,7 +160,7 @@ export default function TableInput({
       <FileDropzone label="또는 CSV 파일" accept=".csv,text/csv" disabled={disabled} fileName={fileName} onPick={pickFile} />
       {fileNote && <Alert tone="danger" role="alert">{fileNote}</Alert>}
       {table.length > 0 && (
-        <div className="space-y-3 rounded-lg bg-surface-muted p-3">
+        <div className="space-y-3 rounded-lg bg-surface p-3">
           <label className="flex items-center gap-2">
             <input
               type="checkbox"

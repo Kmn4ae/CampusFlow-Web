@@ -1,20 +1,20 @@
 import { useEffect, useState } from "react";
-import { Ban, History, Plus } from "lucide-react";
+import { Ban, History } from "lucide-react";
 import { Link, useNavigate } from "react-router";
 import BalanceSummary from "../components/BalanceSummary";
+import NewEntryButton from "../components/NewEntryButton";
 import Alert from "../components/ui/Alert";
 import Badge from "../components/ui/Badge";
-import { buttonClass } from "../components/ui/Button";
 import Card from "../components/ui/Card";
 import EmptyState from "../components/ui/EmptyState";
 import FormField from "../components/ui/FormField";
 import Input from "../components/ui/Input";
 import PageHeader from "../components/ui/PageHeader";
 import Select from "../components/ui/Select";
+import Skeleton, { SkeletonScreen } from "../components/ui/Skeleton";
 import { Table, Td, Th } from "../components/ui/Table";
 import { STATUS_TONES } from "../components/statusTones";
-import { useDepositReview } from "../hooks/useDeposits";
-import { useEvidenceNeeded } from "../hooks/useEvidenceNeeded";
+import { useFrozenYear } from "../hooks/useFrozenYear";
 import { listCategories, listEvents, listTransactions } from "../lib/db/ledger";
 import { KIND_LABELS, STATUS_LABELS, formatWon, ledgerTotals } from "../lib/ledgerFormat";
 import type { Category, LedgerEvent, Transaction } from "../types/ledger";
@@ -31,8 +31,7 @@ export default function LedgerListPage({ ctx }: { ctx: OrgContextValue }) {
   const yearId = year?.id;
   const orgId = organization?.id;
   const navigate = useNavigate();
-  const evidence = useEvidenceNeeded(ctx);
-  const deposits = useDepositReview(ctx);
+  const frozen = useFrozenYear(ctx) !== null;
   const [data, setData] = useState<Loaded | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [kind, setKind] = useState("");
@@ -67,7 +66,21 @@ export default function LedgerListPage({ ctx }: { ctx: OrgContextValue }) {
 
   if (!year) return <p className="text-sm text-ink-muted">선택된 회계연도가 없습니다.</p>;
   if (error) return <Alert tone="danger" role="alert">{error}</Alert>;
-  if (!data) return <p className="text-sm text-ink-muted">불러오는 중…</p>;
+  const header = <PageHeader title="장부" actions={<NewEntryButton ctx={ctx} frozen={frozen} />} />;
+  if (!data) {
+    return (
+      <div className="space-y-6">
+        {header}
+        <SkeletonScreen className="space-y-6">
+          <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+            {[1, 2, 3, 4].map((n) => <Skeleton key={n} className="h-20" />)}
+          </div>
+          <Skeleton className="h-72 md:h-52" />
+          <Skeleton className="h-96" />
+        </SkeletonScreen>
+      </div>
+    );
+  }
 
   const names = new Map(data.categories.map((c) => [c.id, c.name]));
   const eventNames = new Map(data.events.map((e) => [e.id, e.name]));
@@ -88,35 +101,10 @@ export default function LedgerListPage({ ctx }: { ctx: OrgContextValue }) {
   const entries = data.rows.filter(counts);
   const summed = shown.filter((t) => counts(t) && t.kind !== "carryover");
   const sums = ledgerTotals(summed);
-  const link = buttonClass("secondary", "sm");
 
   return (
     <div className="space-y-6 break-words break-keep">
-      <PageHeader
-        title="장부"
-        actions={
-          <>
-            <Link to="/ledger/budget" className={link}>예산</Link>
-            <Link to="/ledger/events" className={link}>행사</Link>
-            <Link to="/ledger/settlement" className={link}>결산</Link>
-            <Link to="/ledger/closing" className={link}>연도 마감</Link>
-            {/* Bank rows and the roster's fees are read by the same officers (can_read_roster) */}
-            {ctx.canReadRoster && (
-              <Link to="/ledger/bank" className={link}>
-                은행 대조
-                {evidence != null && evidence > 0 && <Badge tone="danger" aria-label={`증빙 필요 ${evidence}건`}>증빙 {evidence}</Badge>}
-                {deposits != null && deposits > 0 && <Badge tone="warning" aria-label={`입금 확인 필요 ${deposits}건`}>입금 {deposits}</Badge>}
-              </Link>
-            )}
-            {ctx.canReadRoster && <Link to="/ledger/fees" className={link}>회비 설정</Link>}
-            {!readOnlyReason && (
-              <Link to="/ledger/new" className={`${buttonClass("primary")} unfurl max-sm:order-first`}>
-                <Plus className="h-4 w-4" aria-hidden /> 거래 작성
-              </Link>
-            )}
-          </>
-        }
-      />
+      {header}
       <BalanceSummary totals={ledgerTotals(entries)} />
       <Card className="space-y-4">
         <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
@@ -164,7 +152,7 @@ export default function LedgerListPage({ ctx }: { ctx: OrgContextValue }) {
         </div>
         {/* Sums under a range that is not applied would read as that range's */}
         {!badRange && (
-          <div role="group" aria-label="검색 결과 합계" className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-2 border-t border-slate-200/80 pt-3 text-sm">
+          <div role="group" aria-label="검색 결과 합계" className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-2 border-t border-surface-muted pt-3 text-sm">
             <p className="text-ink-muted tabular-nums">검색 결과 {shown.length}건 · 이월금을 뺀 승인 {summed.length}건 합계</p>
             <dl className="flex flex-wrap gap-x-5 gap-y-1 tabular-nums">
               {([["수입", sums.income, "text-income"], ["지출", sums.expense, "text-expense"], ["순액", sums.income - sums.expense, "text-ink"]] as const).map(
@@ -179,64 +167,72 @@ export default function LedgerListPage({ ctx }: { ctx: OrgContextValue }) {
           </div>
         )}
       </Card>
-      <Table className="whitespace-nowrap" aria-label="거래 목록">
-        <thead>
-          <tr>
-            <Th numeric>날짜</Th>
-            {/* On a phone these three stand under the summary, so that 적요 and 금액 are in view */}
-            <Th className="max-sm:hidden">종류</Th>
-            <Th className="max-sm:hidden">항목</Th>
-            <Th className="max-sm:hidden">행사</Th>
-            <Th>적요</Th>
-            <Th numeric>금액</Th>
-            <Th>상태</Th>
-          </tr>
-        </thead>
-        <tbody>
-          {shown.map((t) => {
-            const superseded = t.status === "replaced" || t.status === "voided";
-            const muted = superseded || t.status === "cancelled" || t.status === "rejected";
-            const category = t.category_id == null ? "" : (names.get(t.category_id) ?? "");
-            const event = t.event_id == null ? "" : (eventNames.get(t.event_id) ?? "");
-            const StatusIcon = t.status === "replaced" ? History : Ban;
-            return (
-              <tr key={t.id} onClick={() => navigate(`/ledger/${t.id}`)} className={`cursor-pointer ${muted ? "text-ink-muted" : ""}`}>
-                {/* The row click is for the mouse; the link is what the keyboard, screen readers and "open in new tab" use */}
-                <Td numeric>
-                  <Link to={`/ledger/${t.id}`} onClick={(e) => e.stopPropagation()} className="focus-ring rounded underline">{t.occurred_on}</Link>
-                </Td>
-                <Td className="max-sm:hidden">{KIND_LABELS[t.kind]}</Td>
-                <Td className="max-sm:hidden">{category}</Td>
-                <Td className="max-sm:hidden">{event}</Td>
-                <Td className="min-w-28 whitespace-normal sm:min-w-40">
-                  <span className={superseded ? "line-through" : ""}>{t.summary}</span>
-                  <span className="block text-xs text-ink-muted sm:hidden">{[KIND_LABELS[t.kind], category, event].filter(Boolean).join(" · ")}</span>
-                </Td>
-                <Td numeric className={`${superseded ? "line-through" : ""} ${muted ? "" : t.kind === "expense" ? "text-expense" : t.kind === "income" ? "text-income" : ""}`}>
-                  {formatWon(t.amount)}
-                </Td>
-                <Td>
-                  <span className="flex gap-1">
-                    <Badge tone={STATUS_TONES[t.status]} className={superseded ? "border border-slate-300" : ""}>
-                      {superseded && <StatusIcon className="mr-1 inline h-3 w-3" aria-hidden />}
-                      {STATUS_LABELS[t.status]}
-                    </Badge>
-                    {t.prior_year_correction && <Badge tone="warning">전년도 정정</Badge>}
-                    {t.duplicate_suspect && <Badge tone="danger">중복 의심</Badge>}
-                    {t.evidence_path && <Badge>증빙</Badge>}
-                  </span>
-                </Td>
-              </tr>
-            );
-          })}
-        </tbody>
-      </Table>
-      {shown.length === 0 &&
-        (data.rows.length > 0 ? (
-          <EmptyState title="조건에 맞는 거래가 없습니다." />
-        ) : (
-          <EmptyState title="아직 거래가 없습니다." description={readOnlyReason ? undefined : "'거래 작성'으로 첫 거래를 적어 주세요."} />
-        ))}
+      {shown.length > 0 ? (
+        <Table className="whitespace-nowrap" aria-label="거래 목록">
+          <thead>
+            <tr>
+              <Th numeric>날짜</Th>
+              {/* On a phone these and 상태 stand under the summary, so that nothing is off to the side */}
+              <Th className="max-sm:hidden">종류</Th>
+              <Th className="max-sm:hidden">항목</Th>
+              <Th className="max-sm:hidden">행사</Th>
+              <Th>적요</Th>
+              <Th numeric>금액</Th>
+              <Th className="max-sm:hidden">상태</Th>
+            </tr>
+          </thead>
+          <tbody>
+            {shown.map((t) => {
+              const superseded = t.status === "replaced" || t.status === "voided";
+              const muted = superseded || t.status === "cancelled" || t.status === "rejected";
+              const category = t.category_id == null ? "" : (names.get(t.category_id) ?? "");
+              const event = t.event_id == null ? "" : (eventNames.get(t.event_id) ?? "");
+              const StatusIcon = t.status === "replaced" ? History : Ban;
+              const badges = (
+                <>
+                  <Badge tone={STATUS_TONES[t.status]} className={superseded ? "border border-line" : ""}>
+                    {superseded && <StatusIcon className="mr-1 inline h-3 w-3" aria-hidden />}
+                    {STATUS_LABELS[t.status]}
+                  </Badge>
+                  {t.prior_year_correction && <Badge tone="warning">전년도 정정</Badge>}
+                  {t.duplicate_suspect && <Badge tone="danger">중복 의심</Badge>}
+                  {t.evidence_path && <Badge>증빙</Badge>}
+                </>
+              );
+              return (
+                <tr key={t.id} onClick={() => navigate(`/ledger/${t.id}`)} className={`cursor-pointer ${muted ? "text-ink-muted" : ""}`}>
+                  {/* The row click is for the mouse; the link is what the keyboard, screen readers and "open in new tab" use */}
+                  <Td numeric>
+                    <Link to={`/ledger/${t.id}`} onClick={(e) => e.stopPropagation()} className="focus-ring rounded underline">{t.occurred_on}</Link>
+                  </Td>
+                  <Td className="max-sm:hidden">{KIND_LABELS[t.kind]}</Td>
+                  <Td className="max-sm:hidden">{category}</Td>
+                  <Td className="max-sm:hidden">{event}</Td>
+                  <Td className="min-w-28 whitespace-normal sm:min-w-40">
+                    <span className={superseded ? "line-through" : ""}>{t.summary}</span>
+                    <span className="block text-xs text-ink-muted sm:hidden">{[KIND_LABELS[t.kind], category, event].filter(Boolean).join("\u00a0· ")}</span>
+                    <span className="mt-1 flex flex-wrap gap-1 sm:hidden">{badges}</span>
+                  </Td>
+                  <Td numeric className={`${superseded ? "line-through" : ""} ${muted ? "" : t.kind === "expense" ? "text-expense" : t.kind === "income" ? "text-income" : ""}`}>
+                    {formatWon(t.amount)}
+                  </Td>
+                  <Td className="max-sm:hidden">
+                    <span className="flex gap-1">{badges}</span>
+                  </Td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </Table>
+      ) : (
+        <Card>
+          {data.rows.length > 0 ? (
+            <EmptyState title="조건에 맞는 거래가 없습니다." />
+          ) : (
+            <EmptyState title="아직 거래가 없습니다." description={readOnlyReason || frozen ? undefined : "'거래 작성'으로 첫 거래를 적어 주세요."} />
+          )}
+        </Card>
+      )}
     </div>
   );
 }

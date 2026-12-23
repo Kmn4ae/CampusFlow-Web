@@ -241,7 +241,7 @@ describe("사직과 해임", () => {
     expect(approveMembershipRemoval).toHaveBeenCalledExactlyOnceWith(7);
     const history = within(await screen.findByRole("region", { name: "해임 요청 이력" }));
     expect(history.getByText("해임")).toBeInTheDocument();
-    expect(history.getByText("이학회 · 2026-12-23 12:00 요청 · 최부회 · 2026-12-23 13:00 승인")).toBeInTheDocument();
+    expect(history.getByRole("listitem")).toHaveTextContent("이학회 · 2026-12-23 12:00 요청 · 최부회 · 2026-12-23 13:00 승인");
     expect(screen.queryByRole("region", { name: "진행 중인 해임 요청" })).toBeNull();
   });
 
@@ -256,7 +256,7 @@ describe("사직과 해임", () => {
     await userEvent.click(button("요청 철회")!);
     expect(cancelMembershipRemoval).toHaveBeenCalledExactlyOnceWith(7);
     const history = within(await screen.findByRole("region", { name: "해임 요청 이력" }));
-    expect(history.getByText("이학회 · 2026-12-23 12:00 요청 · 이학회 · 2026-12-23 13:00 취소")).toBeInTheDocument();
+    expect(history.getByRole("listitem")).toHaveTextContent("이학회 · 2026-12-23 12:00 요청 · 이학회 · 2026-12-23 13:00 취소");
     expect(button("김총무 총무 해임 요청")).toBeInTheDocument();
   });
 

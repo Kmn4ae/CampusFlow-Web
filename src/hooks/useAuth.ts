@@ -4,7 +4,7 @@ import { clearDbCache } from "../lib/db/cache";
 import { inviteReturnPath } from "../lib/officers";
 import { supabase } from "../lib/supabase";
 
-const OAUTH_FAILED_NOTICE = "구글 로그인에 실패했습니다. 운영자에게 등록된 계정인지 확인해 주세요.";
+const OAUTH_FAILED_NOTICE = "구글 로그인에 실패했습니다. 잠시 후 다시 시도해 주세요.";
 const EXPIRED_NOTICE = "세션이 만료되어 로그아웃되었습니다. 다시 로그인해 주세요.";
 
 export function useAuth() {
@@ -15,7 +15,7 @@ export function useAuth() {
 
   useEffect(() => {
     let active = true;
-    // OAuth failure comes back as ?error=... or #error=... (e.g. sign-up blocked for an unregistered account)
+    // OAuth failure comes back as ?error=... or #error=... (e.g. consent refused)
     const { search, hash, pathname } = window.location;
     const failed = [search, hash].some((part) => {
       const params = new URLSearchParams(part.replace(/^[?#]/, ""));

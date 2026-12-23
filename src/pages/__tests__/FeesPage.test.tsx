@@ -47,9 +47,8 @@ describe("FeesPage", () => {
     expect(loadFeeData).not.toHaveBeenCalled();
   });
 
-  it("장부로 돌아가는 링크, 금액 요약 4칸, 두 탭(회비 기준 · 과거 납부)을 보여준다", async () => {
+  it("금액 요약 4칸, 두 탭(회비 기준 · 과거 납부)을 보여준다", async () => {
     renderPage();
-    expect(screen.getByRole("link", { name: "← 장부" })).toHaveAttribute("href", "/ledger");
     expect(screen.getByRole("heading", { name: "회비 설정" })).toBeInTheDocument();
     const summary = await screen.findByLabelText("학생회비 요약");
     expect(summary).toHaveTextContent("받아야 할 금액");

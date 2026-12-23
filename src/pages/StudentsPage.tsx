@@ -175,8 +175,8 @@ function RosterTab(props: {
               type="button"
               aria-pressed={on}
               onClick={() => setFilters(on ? NO_FILTERS : target)}
-              className={`focus-ring rounded-xl border p-3 text-left shadow-xs transition-colors ${
-                on ? "border-brand bg-brand-soft" : "border-slate-200/80 bg-card hover:bg-surface"
+              className={`focus-ring rounded-2xl border p-3 text-left shadow-xs transition-colors ${
+                on ? "border-brand bg-brand-soft" : "border-black/[0.04] bg-card hover:bg-surface"
               }`}
             >
               <span className="flex items-center justify-between gap-2 text-xs font-medium text-ink-muted">
@@ -283,7 +283,7 @@ function EditRow(props: { s: Student; busy: boolean; act: Act; yearId: number | 
   const [entryType, setEntryType] = useState<EntryType>(s.entry_type);
   return (
     <tr>
-      <td colSpan={8} className="bg-surface-muted px-3 py-3">
+      <td colSpan={8} className="bg-surface px-3 py-3">
         {/* Pinned to the left edge: on a phone the table is scrolled to the 수정 button when this opens */}
         <div className="sticky left-3 flex max-w-[calc(100vw-3.5rem)] flex-wrap items-end gap-x-6 gap-y-3 whitespace-normal">
           <div className="flex w-full items-center justify-between gap-3">

@@ -18,7 +18,7 @@ import { notify } from "./Toast";
 import Alert from "./ui/Alert";
 import Badge from "./ui/Badge";
 import Button from "./ui/Button";
-import Card from "./ui/Card";
+import Card, { CARD } from "./ui/Card";
 import FormField from "./ui/FormField";
 import { Table, Td, Th } from "./ui/Table";
 import Textarea from "./ui/Textarea";
@@ -295,7 +295,8 @@ function YearOfficers({ ctx, year }: { ctx: OrgContextValue; year: FiscalYear })
                     </div>
                     <p className="whitespace-pre-wrap break-words">{r.reason}</p>
                     <p className="text-ink-muted">
-                      {who(r.requested_by)} · {kstText(r.requested_at)} 요청 · {who(by)} · {at ? kstText(at) : ""} {approved ? "승인" : "취소"}
+                      {who(r.requested_by)} · <span className="whitespace-nowrap">{kstText(r.requested_at)}</span> 요청 · {who(by)} ·{" "}
+                      <span className="whitespace-nowrap">{at && kstText(at)}</span> {approved ? "승인" : "취소"}
                     </p>
                   </Card>
                 </li>
@@ -323,7 +324,7 @@ function ReasonForm({
   return (
     <form
       aria-label={title}
-      className="space-y-3 rounded-xl border border-slate-200/80 bg-card p-4 text-sm shadow-xs"
+      className={`space-y-3 p-4 text-sm ${CARD}`}
       onSubmit={(e) => {
         e.preventDefault();
         if (!busy && isValidReason(reason)) onSubmit(reason.trim());

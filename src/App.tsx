@@ -95,7 +95,7 @@ function SignedIn({ userId, email, onSignOut }: { userId: string; email: string;
   );
 }
 
-const INVITE_LOGIN = "초대를 수락하려면 초대받은 이메일의 계정으로 로그인해 주세요. 계정이 없으면 운영자에게 먼저 요청해 주세요.";
+const INVITE_LOGIN = "초대를 수락하려면 초대받은 이메일로 로그인해 주세요. 계정이 없다면 같은 이메일의 Google 계정으로 시작할 수 있습니다.";
 
 /** Signed in or not, the address holds the invite's secret. */
 function InviteRoute({ children }: { children: ReactNode }) {
@@ -106,7 +106,7 @@ function InviteRoute({ children }: { children: ReactNode }) {
 function AuthedApp() {
   const { session, loading, notice, signIn, signInWithGoogle, signOut } = useAuth();
   if (loading) return <Spinner />;
-  const login = (hint?: string) => <LoginView onSignIn={signIn} onGoogleSignIn={signInWithGoogle} notice={notice ?? hint} />;
+  const login = (invitation?: string) => <LoginView onSignIn={signIn} onGoogleSignIn={signInWithGoogle} notice={notice} invitation={invitation} />;
   return (
     <Routes>
       <Route path="/login" element={session ? <Navigate to="/" replace /> : login()} />

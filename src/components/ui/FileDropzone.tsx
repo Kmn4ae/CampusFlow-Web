@@ -37,8 +37,8 @@ export default function FileDropzone({
       }}
       className={`relative flex flex-col items-center gap-1 rounded-xl border-2 border-dashed px-4 py-6 text-center text-sm transition-colors has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-brand ${
         disabled
-          ? "cursor-not-allowed border-slate-300 bg-surface-muted text-ink-muted"
-          : `cursor-pointer text-ink hover:border-brand hover:bg-brand-soft ${over ? "border-brand bg-brand-soft" : "border-slate-300 bg-card"}`
+          ? "cursor-not-allowed border-line bg-surface-muted text-ink-muted"
+          : `cursor-pointer text-ink hover:border-brand hover:bg-brand-soft ${over ? "border-brand bg-brand-soft" : "border-line bg-card"}`
       }`}
     >
       <Upload className="h-5 w-5 text-ink-muted" aria-hidden />

@@ -43,7 +43,7 @@ export default function Tabs<T extends string>({
       ref={list}
       role="tablist"
       aria-label={label}
-      className={`relative flex gap-1 overflow-x-auto ${underline ? "border-b border-slate-200" : "w-fit max-w-full rounded-lg bg-surface-muted p-1"}`}
+      className={`relative flex gap-1 overflow-x-auto ${underline ? "border-b border-line" : "w-fit max-w-full rounded-lg bg-surface-muted p-1"}`}
       onKeyDown={(e) => {
         if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return; // the browser's own shortcuts (Alt+← is back)
         const i = tabs.findIndex((t) => t.id === value);
@@ -70,7 +70,7 @@ export default function Tabs<T extends string>({
             // The ring is drawn inside: the scrolling list would cut it off
             className={`focus-ring -outline-offset-2! shrink-0 whitespace-nowrap px-3 text-sm font-medium transition-colors ${
               underline
-                ? `border-b-2 py-2 ${on && !mark ? "border-brand" : "border-transparent"} ${on ? "text-brand" : "text-ink-muted hover:text-ink"}`
+                ? `border-b-2 py-2 ${on && !mark ? "border-brand" : "border-transparent"} ${on ? "text-brand-strong" : "text-ink-muted hover:text-ink"}`
                 : `relative z-10 rounded-md py-1.5 ${on ? `text-ink ${mark ? "" : "bg-card shadow-xs"}` : "text-ink-muted hover:text-ink"}`
             }`}
           >

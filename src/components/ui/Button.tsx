@@ -5,12 +5,12 @@ export type ButtonVariant = "primary" | "secondary" | "ghost" | "danger";
 export type ButtonSize = "sm" | "md";
 
 const VARIANT: Record<ButtonVariant, string> = {
-  primary: "bg-brand text-white shadow-xs enabled:hover:bg-brand-strong [a&]:hover:bg-brand-strong",
-  secondary: "border border-slate-300 bg-card text-ink shadow-xs enabled:hover:bg-surface [a&]:hover:bg-surface",
+  primary: "bg-brand-strong text-white shadow-xs enabled:hover:bg-brand-deep [a&]:hover:bg-brand-deep",
+  secondary: "border border-line bg-card text-ink shadow-xs enabled:hover:bg-surface [a&]:hover:bg-surface",
   ghost: "text-ink-muted enabled:hover:bg-surface-muted enabled:hover:text-ink [a&]:hover:bg-surface-muted [a&]:hover:text-ink",
   danger: "bg-danger text-white shadow-xs enabled:hover:bg-danger-strong [a&]:hover:bg-danger-strong",
 };
-const SIZE: Record<ButtonSize, string> = { sm: "h-8 px-3 text-xs", md: "h-10 px-4 text-sm" };
+const SIZE: Record<ButtonSize, string> = { sm: "h-8 px-3 text-xs max-md:h-10", md: "h-10 px-4 text-sm" };
 
 /** The look alone, for a link that should read as a button: `<Link className={buttonClass("primary")}>`. */
 export const buttonClass = (variant: ButtonVariant = "secondary", size: ButtonSize = "md") =>

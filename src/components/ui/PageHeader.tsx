@@ -18,7 +18,7 @@ export default function PageHeader({
   return (
     <div className="space-y-1">
       {back && (
-        <Link to={back.to} className="focus-ring inline-block rounded text-sm text-ink-muted hover:text-brand">
+        <Link to={back.to} className="focus-ring inline-block rounded text-sm text-ink-muted hover:text-brand-strong">
           ← {back.label}
         </Link>
       )}

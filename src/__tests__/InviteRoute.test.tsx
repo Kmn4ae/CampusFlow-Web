@@ -37,7 +37,8 @@ beforeAll(() => import("../pages/InviteAcceptPage"));
 describe("초대 주소", () => {
   it("비로그인이면 주소를 바꾸지 않고 로그인 화면과 초대 안내, 로그인되면 같은 주소에서 수락 화면", async () => {
     const view = render(tree());
-    expect(screen.getByText(/초대를 수락하려면 초대받은 이메일의 계정으로/)).toBeInTheDocument();
+    expect(screen.getByText(/초대를 수락하려면 초대받은 이메일로 로그인해 주세요/)).toBeInTheDocument();
+    expect(screen.queryByText(/초대 링크를 열어/)).toBeNull(); // it is open already
     expect(screen.getByTestId("path").textContent).toBe(path);
     expect(metas()).toEqual(HIDDEN);
     auth.session = me;

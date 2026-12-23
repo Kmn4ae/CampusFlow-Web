@@ -93,7 +93,7 @@ export default function RefundCalculator(props: {
         </p>
       )}
       {result && (
-        <div role="status" aria-label="계산 근거" className="space-y-0.5 rounded-lg bg-surface-muted p-3 tabular-nums">
+        <div role="status" aria-label="계산 근거" className="space-y-0.5 rounded-lg bg-surface p-3 tabular-nums">
           <p className="font-medium">
             계산된 환불 금액 {formatWon(result.calculatedAmount)} <span className="font-normal text-ink-muted">(환불율 {Math.round(result.appliedRate * 1000) / 10}%)</span>
           </p>

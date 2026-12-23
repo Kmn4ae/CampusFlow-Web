@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import LevelBadge from "../components/LevelBadge";
 import { notify } from "../components/Toast";
 import Alert from "../components/ui/Alert";
@@ -6,7 +6,6 @@ import Badge, { type BadgeTone } from "../components/ui/Badge";
 import Button from "../components/ui/Button";
 import Card from "../components/ui/Card";
 import Collapse from "../components/ui/Collapse";
-import CountUp from "../components/ui/CountUp";
 import EmptyState from "../components/ui/EmptyState";
 import FormField from "../components/ui/FormField";
 import Input from "../components/ui/Input";
@@ -34,7 +33,7 @@ import { approveBudget, getBudgetExecution, listBudgetLines, listBudgets, upsert
 import { listCategories, listEvents } from "../lib/db/ledger";
 import { listYearOfficers } from "../lib/db/org";
 import { formatWon } from "../lib/ledgerFormat";
-import { noMotion, useSlideIn } from "../lib/motion";
+import { noMotion } from "../lib/motion";
 import type { Budget, BudgetExecution, BudgetLine, EditLine } from "../types/budget";
 import type { Category, LedgerEvent } from "../types/ledger";
 import type { Officer, OrgContextValue } from "../types/org";
@@ -51,8 +50,7 @@ interface Loaded {
   draftLines: BudgetLine[]; // the lines of the draft, when there is one
 }
 
-const TAB_ORDER = ["exec", "edit", "history"] as const;
-type Tab = (typeof TAB_ORDER)[number];
+type Tab = "exec" | "edit" | "history";
 const STATUS_TONES: Record<Budget["status"], BadgeTone> = { draft: "warning", approved: "success", superseded: "neutral" };
 const loading = <p className="text-sm text-ink-muted">불러오는 중…</p>;
 
@@ -65,7 +63,6 @@ export default function BudgetPage({ ctx }: { ctx: OrgContextValue }) {
   const [tick, setTick] = useState(0);
   // Kept here, not in a section: a save reads everything again and the open tab must survive that
   const [chosenTab, setTab] = useState<Tab>("exec");
-  const panel = useSlideIn<HTMLDivElement>(TAB_ORDER.indexOf(chosenTab));
   const frozen = useFrozenYear(ctx, tick);
 
   useEffect(() => {
@@ -108,7 +105,7 @@ export default function BudgetPage({ ctx }: { ctx: OrgContextValue }) {
 
   return (
     <div className="space-y-6 break-words break-keep">
-      <PageHeader title="예산" back={{ to: "/ledger", label: "장부" }} />
+      <PageHeader title="예산" />
       <Tabs label="예산" tabs={tabs} value={tab} onChange={setTab} idPrefix="budget-tab-" panelId="budget-panel" />
       {error && (
         <Alert tone="danger" role="alert" action={<Button size="sm" onClick={reload}>다시 불러오기</Button>}>
@@ -116,7 +113,7 @@ export default function BudgetPage({ ctx }: { ctx: OrgContextValue }) {
         </Alert>
       )}
       {!data && !error && loading}
-      <div ref={panel} role="tabpanel" id="budget-panel" aria-labelledby={`budget-tab-${tab}`}>
+      <div role="tabpanel" id="budget-panel" aria-labelledby={`budget-tab-${tab}`}>
         {data && (
           <>
             {/* all three stay mounted: a half-written budget must survive a look at another tab */}
@@ -157,11 +154,11 @@ function ExecutionSection({ exec, hasDraft, onEdit }: { exec: BudgetExecution | 
     );
   }
   const s = exec.summary;
-  const cards: [string, ReactNode][] = [
-    ["총 예산", <CountUp value={s.planned_krw} />],
-    ["확정 집행", <CountUp value={s.confirmed_krw} />],
-    ["결재 진행", <CountUp value={s.pending_krw} />],
-    ["잔여 예산", <CountUp value={s.remaining_krw} />],
+  const cards: [string, string][] = [
+    ["총 예산", formatWon(s.planned_krw)],
+    ["확정 집행", formatWon(s.confirmed_krw)],
+    ["결재 진행", formatWon(s.pending_krw)],
+    ["잔여 예산", formatWon(s.remaining_krw)],
     ["확정 집행률", percentText(s.execution_rate_pct)],
   ];
   return (
@@ -365,7 +362,7 @@ function Editor(props: {
       <div className="space-y-3">
         {rows.map(({ line: l, i, gone }) => (
           <Collapse key={l.key} open={!gone} appear={started.current} gap="0.75rem" onGone={() => unfold(l.key)}>
-            <div className="space-y-1 border-t border-slate-200 pt-2">
+            <div className="space-y-1 border-t border-surface-muted pt-2">
               <div className="flex items-center justify-between gap-2">
                 <span className="text-xs font-medium text-ink-muted">{i + 1}번 줄</span>
                 <Button variant="ghost" size="sm" aria-label={`${i + 1}번 줄 삭제`} onClick={() => remove(l, i)}>
@@ -405,7 +402,7 @@ function Editor(props: {
           + 줄 추가
         </Button>
         {/* The amounts are typed without commas: the sum shows a zero too many */}
-        <p className="border-t border-slate-200 pt-3 text-sm tabular-nums text-ink-muted">
+        <p className="border-t border-surface-muted pt-3 text-sm tabular-nums text-ink-muted">
           예산 합계 <span className="font-semibold text-ink">{formatWon(toInputs(lines).reduce((sum, l) => sum + (Number.isFinite(l.planned_amount_krw) ? l.planned_amount_krw : 0), 0))}</span>
         </p>
       </div>
@@ -536,7 +533,7 @@ function VersionsSection({ data }: { data: Loaded }) {
                   <tr><Td colSpan={5}>두 버전의 항목이 같습니다.</Td></tr>
                 )}
               </tbody>
-              <tfoot className="border-t border-slate-300 font-semibold">
+              <tfoot className="border-t border-line font-semibold">
                 <tr>
                   <Th scope="row">합계</Th>
                   <Td numeric>{signed((rows ?? []).reduce((s, r) => s + r.delta, 0))}</Td>

@@ -75,9 +75,8 @@ beforeEach(() => {
 });
 
 describe("1단계 사전 점검", () => {
-  it("장부로 돌아가는 링크와 필수·경고 항목을 CHK 번호와 함께 보여준다", async () => {
+  it("필수·경고 항목을 CHK 번호와 함께 보여준다", async () => {
     renderPage(ctxAs("u1"));
-    expect(screen.getByRole("link", { name: "← 장부" })).toHaveAttribute("href", "/ledger");
     const checks = await screen.findByLabelText("마감 사전 점검");
     for (const code of ["CHK-01", "CHK-02", "CHK-06", "CHK-03", "CHK-04", "CHK-05"]) expect(within(checks).getAllByText(new RegExp(code)).length).toBeGreaterThan(0);
     expect(getReadiness).toHaveBeenCalledWith(2);

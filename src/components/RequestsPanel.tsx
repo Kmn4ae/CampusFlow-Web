@@ -51,7 +51,7 @@ function LegacyDetails({ payload, students }: { payload: Record<string, unknown>
     <details className="mt-1 text-xs text-ink">
       <summary className="focus-ring cursor-pointer rounded text-ink-muted underline">명단 상세 보기 ({rows.length}명)</summary>
       {note && <p className="mt-1 text-ink-muted">메모: {note}</p>}
-      <ul className="mt-1 max-h-60 space-y-0.5 overflow-y-auto rounded-lg border border-slate-200/80 bg-surface p-2 tabular-nums">
+      <ul className="mt-1 max-h-60 space-y-0.5 overflow-y-auto rounded-lg border border-surface-muted bg-surface p-2 tabular-nums">
         {rows.map((row, idx) => {
           const sid = Number(row.student_id);
           const who = students.get(sid) ?? `학생 #${sid}`;
