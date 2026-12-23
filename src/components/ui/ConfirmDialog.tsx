@@ -5,7 +5,7 @@ import Button from "./Button";
 const ASK = "campusflow:confirm";
 /** ms. A press this soon after the question still belongs to the one that asked (a second Enter, a double click or tap):
  * nobody has read it yet. */
-const TOO_SOON = 500;
+export const TOO_SOON = 500;
 
 interface Question {
   title: string;

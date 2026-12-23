@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -36,6 +36,7 @@ import { answer, mountConfirm, moveAway } from "../../test/confirm";
 import { makeCtx, role, year } from "../../test/orgFixtures";
 import type { Category, EventFee, EventParticipant, EventPayment, FeeData, LedgerEvent, Student, StudentPayment, Transaction } from "../../types/ledger";
 import { notify } from "../../components/Toast";
+import { confirmDialog } from "../../components/ui/ConfirmDialog";
 import TransactionFormPage from "../TransactionFormPage";
 
 vi.mock("../../lib/db/ledger");
@@ -850,6 +851,7 @@ describe("학생 연결 (학생회비 수입)", () => {
     await user.type(screen.getByLabelText("2026000001 김가나 금액"), "300000");
     await user.click(screen.getByRole("button", { name: "저장 후 제출" }));
     expect(dialog()).toHaveAttribute("aria-modal", "true");
+    expect(dialog().parentElement).toHaveClass("overflow-hidden", "overscroll-contain", "print:hidden"); // the page behind neither scrolls nor prints it
     expect(within(dialog()).getByText("2026-06-15 · 500,000원")).toBeInTheDocument();
     const list = within(dialog()).getByRole("list", { name: "연결된 학생" });
     expect(list).toHaveClass("max-h-60", "overflow-y-auto");
@@ -864,6 +866,123 @@ describe("학생 연결 (학생회비 수입)", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(saveDraft).not.toHaveBeenCalled();
     expect(submitTransaction).not.toHaveBeenCalled();
+  });
+
+  describe("제출 확인 창의 키보드와 배경", () => {
+    /** The dialog, open over a page that also has a menu (only the form is inert). */
+    async function open(user: ReturnType<typeof userEvent.setup>, evidence = false) {
+      renderPage();
+      render(<button type="button">메뉴</button>);
+      await feeRow(user, "300000");
+      if (evidence) {
+        await user.click(screen.getByRole("button", { name: "+ 거래 내역·증빙 첨부 (선택)" }));
+        await user.upload(screen.getByLabelText("거래 내역·증빙"), photo());
+      }
+      await user.type(screen.getByLabelText("학번·이름 검색"), "김가");
+      await user.click(screen.getByRole("button", { name: "추가" }));
+      await user.type(screen.getByLabelText("2026000001 김가나 금액"), "300000");
+      await user.click(screen.getByRole("button", { name: "저장 후 제출" }));
+      const button = (name: string) => within(dialog()).getByRole("button", { name });
+      return { menu: screen.getByRole("button", { name: "메뉴" }), cancel: button("취소"), submit: button("제출"), backdrop: dialog().parentElement! };
+    }
+    const opener = () => screen.getByRole("button", { name: "저장 후 제출" });
+    const later = () => {
+      const now = performance.now();
+      return vi.spyOn(performance, "now").mockReturnValue(now + 1000);
+    };
+
+    it("Tab은 창 안의 버튼만 돌고, 뒤쪽에 떨어진 초점은 돌아온다", async () => {
+      const user = userEvent.setup();
+      const { menu, cancel, submit } = await open(user);
+      expect(cancel).toHaveFocus();
+      await user.tab();
+      expect(submit).toHaveFocus();
+      await user.tab();
+      expect(cancel).toHaveFocus();
+      await user.tab({ shift: true });
+      expect(submit).toHaveFocus();
+      act(() => menu.focus()); // back from the address bar, say
+      expect(cancel).toHaveFocus();
+      act(() => cancel.blur()); // from nowhere
+      await user.tab({ shift: true });
+      expect(submit).toHaveFocus();
+    });
+
+    it("칸보다 긴 명단에는 Tab으로 들어가 스크롤할 수 있다", async () => {
+      const user = userEvent.setup();
+      const tall = vi.spyOn(Element.prototype, "scrollHeight", "get").mockReturnValue(500);
+      const { cancel, submit } = await open(user);
+      tall.mockRestore();
+      const list = within(dialog()).getByRole("list", { name: "연결된 학생" });
+      await user.tab({ shift: true });
+      expect(list).toHaveFocus();
+      await user.tab({ shift: true });
+      expect(submit).toHaveFocus();
+      await user.tab();
+      await user.tab();
+      expect(cancel).toHaveFocus();
+    });
+
+    it("배경을 누르면 취소된다. 창 안을 누르거나 창을 연 더블 클릭의 두 번째 클릭은 아니다", async () => {
+      const user = userEvent.setup();
+      const { cancel, backdrop } = await open(user);
+      await user.click(backdrop); // right after it opened
+      expect(dialog()).toBeInTheDocument();
+      const clock = later();
+      await user.click(within(dialog()).getByRole("heading"));
+      expect(dialog()).toBeInTheDocument();
+      expect(cancel).toHaveFocus();
+      await user.click(backdrop);
+      clock.mockRestore();
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      expect(opener()).toHaveFocus();
+      expect(saveDraft).not.toHaveBeenCalled();
+    });
+
+    it("저장하는 동안에는 Tab이 메뉴로 나가지 않고 Esc·배경이 닫지 않으며, 중복 증빙 질문의 Esc는 그 질문만 닫는다", async () => {
+      let refuse!: (e: Error) => void;
+      vi.mocked(attachEvidence).mockImplementationOnce(() => new Promise((_, reject) => (refuse = reject)));
+      const user = userEvent.setup();
+      const { menu, submit, backdrop } = await open(user, true);
+      await user.click(submit);
+      await waitFor(() => expect(attachEvidence).toHaveBeenCalled());
+      await user.tab();
+      // The buttons are off: the focus is still on one, or on nothing once the browser has let go of it
+      expect(document.activeElement === document.body || dialog().contains(document.activeElement)).toBe(true);
+      const clock = later();
+      await user.click(backdrop);
+      clock.mockRestore();
+      await user.keyboard("{Escape}");
+      expect(dialog()).toBeInTheDocument();
+
+      await act(async () => refuse(new Error("이미 장부에 같은 증빙이 있습니다")));
+      const question = screen.getByRole("alertdialog");
+      act(() => menu.focus());
+      expect(question).toContainElement(document.activeElement as HTMLElement);
+      fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+      expect(question).not.toBeInTheDocument();
+      expect(dialog()).toBeInTheDocument(); // it goes when the save has stopped, not by this key
+      await waitFor(() => expect(opener()).toHaveFocus());
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+      expect(submitTransaction).not.toHaveBeenCalled();
+    });
+
+    it("다른 질문이 위에 뜨면 초점을 빼앗지 않고, 그 질문의 Esc에 함께 닫히지 않는다", async () => {
+      const user = userEvent.setup();
+      const { menu, cancel } = await open(user);
+      let answered: Promise<boolean>;
+      act(() => {
+        answered = confirmDialog({ title: "질문", message: "내용" });
+      });
+      const question = screen.getByRole("alertdialog");
+      expect(question).toContainElement(document.activeElement as HTMLElement); // not taken back the moment it is given
+      act(() => menu.focus());
+      expect(question).toContainElement(document.activeElement as HTMLElement);
+      await user.keyboard("{Escape}");
+      expect(await answered!).toBe(false);
+      expect(dialog()).toBeInTheDocument();
+      expect(cancel).toHaveFocus();
+    });
   });
 
   it("수정본의 학생 연결은 원본의 승인된 연결을 이미 낸 금액으로 세지 않는다", async () => {

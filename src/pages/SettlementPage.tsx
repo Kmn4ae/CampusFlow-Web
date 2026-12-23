@@ -265,8 +265,10 @@ export default function SettlementPage({ ctx }: { ctx: OrgContextValue }) {
         {tab !== "excel" && tab !== "public" && !loadError && ok && !ready && <p className="text-sm text-ink-muted">불러오는 중…</p>}
       </div>
 
-      {/* The sheets keep the font and the black they are printed with, so the preview breaks lines where the paper does */}
-      <div className="font-sheet text-black">
+      {/* The sheets keep the font and the black they are printed with, so the preview breaks lines where the paper does.
+          What is wider than a phone scrolls in here instead of the page, a table inside its own section of the paper. The
+          padding keeps the paper's shadow from being cut off. Printing knows nothing of this */}
+      <div className="overflow-x-auto font-sheet text-black not-print:-m-3 not-print:p-3 not-print:[&_section]:overflow-x-auto print:overflow-visible">
         {tab === "report" && report && <ReportSheet report={report} signers={signers} />}
         {tab === "evidence" && evidence && (
           <EvidenceSheet data={evidence} urls={urls} excluded={excluded} onToggle={toggle} onReadyChange={setPhotosReady} />

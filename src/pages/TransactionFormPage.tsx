@@ -36,7 +36,7 @@ import Alert from "../components/ui/Alert";
 import Badge from "../components/ui/Badge";
 import Button, { buttonClass } from "../components/ui/Button";
 import Card from "../components/ui/Card";
-import { confirmDialog } from "../components/ui/ConfirmDialog";
+import { confirmDialog, TOO_SOON } from "../components/ui/ConfirmDialog";
 import EmptyState from "../components/ui/EmptyState";
 import FileDropzone from "../components/ui/FileDropzone";
 import FormField from "../components/ui/FormField";
@@ -846,26 +846,56 @@ function SubmitDialog(props: {
   onConfirm(): void;
 }) {
   const { busy, onCancel } = props;
-  useEffect(() => {
+  const [shownAt] = useState(() => performance.now());
+  const card = useRef<HTMLDivElement>(null);
+  const cancel = useRef<HTMLButtonElement>(null);
+  // Only the form behind is inert, not the menu around it: Tab goes round in here, and while it saves (no button is on) nowhere
+  useLayoutEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape" && !busy) onCancel();
+      if (e.key !== "Tab") return;
+      e.preventDefault();
+      const stops = [...card.current!.querySelectorAll<HTMLElement>('[tabindex="0"], button:enabled')];
+      const at = stops.indexOf(document.activeElement as HTMLElement);
+      stops.at(e.shiftKey ? Math.max(at, 0) - 1 : (at + 1) % stops.length)?.focus();
     };
-    window.addEventListener("keydown", onKey);
-    return () => window.removeEventListener("keydown", onKey);
+    // Focus can also land behind without Tab (back from the address bar). The question about the same evidence, asked while
+    // it saves, lies on top and keeps the focus itself: two guards would take it from each other for ever
+    const onFocus = (e: FocusEvent) => {
+      if (busy || document.querySelector('[role="alertdialog"]:not([inert])')) return;
+      if (!card.current!.contains(e.target as Node)) cancel.current!.focus();
+    };
+    window.addEventListener("keydown", onKey); // not in the capture phase: a question on top stops its own keys before they get here
+    document.addEventListener("focusin", onFocus);
+    return () => {
+      window.removeEventListener("keydown", onKey);
+      document.removeEventListener("focusin", onFocus);
+    };
   }, [busy, onCancel]);
   const linked = props.rows.reduce((a, r) => a + r.amount, 0);
   const rest = props.amount - linked;
   // Per row, so a +50,000 and a -50,000 that cancel out in the total still show
   const off = props.rows.filter((r) => r.badge).length;
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4">
-      <div role="dialog" aria-modal="true" aria-labelledby="fee-submit-title" className="max-h-[90dvh] w-full max-w-md space-y-3 overflow-y-auto rounded-2xl bg-card p-4 text-sm text-ink shadow-lg">
+    <div
+      onMouseDown={(e) => e.preventDefault()} // the keyboard stays on the buttons wherever the mouse goes
+      // The second click of a double click on 저장 후 제출 lands here too: it does not cancel
+      onClick={(e) => e.target === e.currentTarget && !busy && performance.now() - shownAt > TOO_SOON && onCancel()}
+      className="fixed inset-0 z-50 flex items-center justify-center overflow-hidden overscroll-contain bg-black/40 p-4 print:hidden"
+    >
+      <div ref={card} role="dialog" aria-modal="true" aria-labelledby="fee-submit-title" className="max-h-[90dvh] w-full max-w-md space-y-3 overflow-y-auto overscroll-contain rounded-2xl bg-card p-4 text-sm text-ink shadow-lg">
         <h3 id="fee-submit-title" className="text-base font-semibold text-ink">{props.title}</h3>
         <p className="tabular-nums">
           {props.date} · {formatWon(props.amount)}
         </p>
         {props.rows.length > 0 ? (
-          <ul aria-label={props.listLabel} className="max-h-60 space-y-1 overflow-y-auto rounded-lg border border-surface-muted p-2 text-ink-muted">
+          <ul
+            ref={(el) => {
+              if (el && el.scrollHeight > el.clientHeight) el.tabIndex = 0; // longer than its box: the keyboard must get here to scroll it
+            }}
+            aria-label={props.listLabel}
+            className="focus-ring max-h-60 space-y-1 overflow-y-auto rounded-lg border border-surface-muted p-2 text-ink-muted"
+          >
             {props.rows.map((r) => (
               <li key={r.key} className="flex justify-between gap-2">
                 <span>{r.label}</span>
@@ -887,7 +917,7 @@ function SubmitDialog(props: {
         {props.note && <p className="text-warning">{props.note}</p>}
         {props.rows.length > 0 && rest > 0 && <p className="text-warning">미연결 {formatWon(rest)}</p>}
         <div className="flex justify-end gap-2">
-          <Button autoFocus disabled={busy} onClick={onCancel}>
+          <Button ref={cancel} autoFocus disabled={busy} onClick={onCancel}>
             취소
           </Button>
           <Button variant="primary" disabled={busy} onClick={props.onConfirm}>
