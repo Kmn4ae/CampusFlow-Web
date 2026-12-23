@@ -855,7 +855,8 @@ function SubmitDialog(props: {
       if (e.key === "Escape" && !busy) onCancel();
       if (e.key !== "Tab") return;
       e.preventDefault();
-      const stops = [...card.current!.querySelectorAll<HTMLElement>('[tabindex="0"], button:enabled')];
+      // A list longer than its box is a stop too: the keyboard must get there to scroll it. Asked at every press, as a narrower window makes it longer
+      const stops = [...card.current!.querySelectorAll<HTMLElement>("ul, button:enabled")].filter((el) => el.tagName !== "UL" || el.scrollHeight > el.clientHeight);
       const at = stops.indexOf(document.activeElement as HTMLElement);
       stops.at(e.shiftKey ? Math.max(at, 0) - 1 : (at + 1) % stops.length)?.focus();
     };
@@ -889,13 +890,7 @@ function SubmitDialog(props: {
           {props.date} · {formatWon(props.amount)}
         </p>
         {props.rows.length > 0 ? (
-          <ul
-            ref={(el) => {
-              if (el && el.scrollHeight > el.clientHeight) el.tabIndex = 0; // longer than its box: the keyboard must get here to scroll it
-            }}
-            aria-label={props.listLabel}
-            className="focus-ring max-h-60 space-y-1 overflow-y-auto rounded-lg border border-surface-muted p-2 text-ink-muted"
-          >
+          <ul tabIndex={0} aria-label={props.listLabel} className="focus-ring max-h-60 space-y-1 overflow-y-auto rounded-lg border border-surface-muted p-2 text-ink-muted">
             {props.rows.map((r) => (
               <li key={r.key} className="flex justify-between gap-2">
                 <span>{r.label}</span>

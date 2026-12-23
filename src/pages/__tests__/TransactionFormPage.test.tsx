@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import {
   listPaymentLinks,
   loadFeeData,
@@ -908,13 +908,15 @@ describe("학생 연결 (학생회비 수입)", () => {
       expect(submit).toHaveFocus();
     });
 
-    it("칸보다 긴 명단에는 Tab으로 들어가 스크롤할 수 있다", async () => {
+    it("칸보다 긴 명단에는 Tab으로 들어가 스크롤할 수 있다. 창이 뜬 뒤에 길어져도 그렇다", async () => {
       const user = userEvent.setup();
-      const tall = vi.spyOn(Element.prototype, "scrollHeight", "get").mockReturnValue(500);
       const { cancel, submit } = await open(user);
-      tall.mockRestore();
       const list = within(dialog()).getByRole("list", { name: "연결된 학생" });
       await user.tab({ shift: true });
+      expect(submit).toHaveFocus(); // all of the list is in view
+      const tall = vi.spyOn(Element.prototype, "scrollHeight", "get").mockReturnValue(500); // a narrower window breaks the names
+      onTestFinished(() => tall.mockRestore());
+      await user.tab();
       expect(list).toHaveFocus();
       await user.tab({ shift: true });
       expect(submit).toHaveFocus();
@@ -925,15 +927,16 @@ describe("학생 연결 (학생회비 수입)", () => {
 
     it("배경을 누르면 취소된다. 창 안을 누르거나 창을 연 더블 클릭의 두 번째 클릭은 아니다", async () => {
       const user = userEvent.setup();
+      const clock = vi.spyOn(performance, "now").mockReturnValue(0); // a slow machine cannot use up the half second
+      onTestFinished(() => clock.mockRestore());
       const { cancel, backdrop } = await open(user);
-      await user.click(backdrop); // right after it opened
+      await user.click(backdrop); // the second click of a double click
       expect(dialog()).toBeInTheDocument();
-      const clock = later();
+      later();
       await user.click(within(dialog()).getByRole("heading"));
       expect(dialog()).toBeInTheDocument();
       expect(cancel).toHaveFocus();
       await user.click(backdrop);
-      clock.mockRestore();
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
       expect(opener()).toHaveFocus();
       expect(saveDraft).not.toHaveBeenCalled();
