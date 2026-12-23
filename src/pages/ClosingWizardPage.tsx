@@ -15,6 +15,7 @@ import { Table, Td, Th } from "../components/ui/Table";
 import Textarea from "../components/ui/Textarea";
 import { kstText } from "../lib/bank";
 import {
+  bankBalanceText,
   CLOSING_LABELS,
   HANDOVER_NOTE_MAX,
   NOTE_MAX,
@@ -201,9 +202,9 @@ function Facts({ closing, names }: { closing: FiscalYearClosing; names: Map<stri
       <div>
         <dt className="inline text-ink-muted">은행 잔액 </dt>
         <dd className="inline">
-          {closing.bank_ending_balance_krw == null || closing.balance_diff_krw == null
+          {closing.bank_ending_balance_krw == null
             ? "은행 원장 없음"
-            : `${formatWon(closing.bank_ending_balance_krw)} (장부와 차액 ${closing.balance_diff_krw.toLocaleString("ko-KR")}원)`}
+            : bankBalanceText(closing.bank_ending_balance_krw, closing.closing_balance_krw)}
         </dd>
       </div>
       {closing.reported_bank_balance_krw != null && (

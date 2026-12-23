@@ -37,7 +37,7 @@ const names = new Map([["u1", "김총무"], ["u2", "이학회장"]]);
 
 const closing = (over: Partial<FiscalYearClosing> = {}): FiscalYearClosing => ({
   id: 5, org_id: 1, fiscal_year_id: 2, status: "requested", closing_balance_krw: 1234000, closing_note: "증빙 2건은 현금 지출", missing_evidence_count: 2,
-  duplicate_suspect_count: 0, unlinked_bank_row_count: 1, bank_ending_balance_krw: 1230000, balance_diff_krw: 4000, reported_bank_balance_krw: 1230000,
+  duplicate_suspect_count: 0, unlinked_bank_row_count: 1, bank_ending_balance_krw: 1230000, balance_diff_krw: -4000, reported_bank_balance_krw: 1230000,
   requested_by: "u1", requested_at: "2026-12-21T03:00:00Z", approved_by: null, approved_at: null, cancelled_by: null, cancelled_at: null, ...over,
 });
 const ready = (over: Partial<ClosingReadiness> = {}): ClosingReadiness => ({
@@ -189,7 +189,7 @@ describe("요청 중: 동결 · 철회 · 확정", () => {
     expect(panel).toHaveTextContent("모든 기록과 수정이 잠겨 있습니다");
     expect(panel).toHaveTextContent("1,234,000원");
     expect(panel).toHaveTextContent("증빙 2건은 현금 지출");
-    expect(panel).toHaveTextContent("장부와 차액 4,000원");
+    expect(panel).toHaveTextContent("은행 잔액 1,230,000원, 차액 -4,000원 (은행 − 장부)");
     expect(panel).toHaveTextContent("김총무");
     expect(getReadiness).not.toHaveBeenCalled();
     expect(screen.queryByRole("button", { name: "마감 확정" })).toBeNull();
