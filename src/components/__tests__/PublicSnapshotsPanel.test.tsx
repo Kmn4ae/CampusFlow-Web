@@ -2,6 +2,7 @@ import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { listSnapshots, publishSnapshot, revokeSnapshot } from "../../lib/db/publicSettlement";
+import { answer, mountConfirm } from "../../test/confirm";
 import { makeCtx, role, year } from "../../test/orgFixtures";
 import type { OrgContextValue } from "../../types/org";
 import type { SnapshotMeta } from "../../types/publicSettlement";
@@ -25,7 +26,7 @@ beforeEach(() => {
   vi.mocked(publishSnapshot).mockReset().mockResolvedValue({ id: "n", share_slug: "newslug", published_at: "", expires_at: null });
   vi.mocked(revokeSnapshot).mockReset().mockResolvedValue();
   vi.mocked(notify).mockReset();
-  vi.spyOn(window, "confirm").mockReturnValue(true);
+  mountConfirm();
 });
 
 describe("PublicSnapshotsPanel", () => {
@@ -37,8 +38,8 @@ describe("PublicSnapshotsPanel", () => {
     await userEvent.type(screen.getByLabelText("제목"), "  상반기 결산 ");
     await userEvent.type(screen.getByLabelText(/공개 기한/), "2099-01-31");
     await userEvent.click(screen.getByRole("button", { name: "발행" }));
-    const msg = vi.mocked(window.confirm).mock.calls[0][0];
-    expect(msg).toContain("상반기 결산");
+    const msg = await answer("발행하기");
+    expect(msg).toContain("「상반기 결산」");
     expect(msg).toContain("2026-03-01 ~ 2026-12-31");
     expect(msg).toContain("2099-01-31 23:59");
     expect(msg).toContain("회수할 수 없습니다");
@@ -51,10 +52,10 @@ describe("PublicSnapshotsPanel", () => {
   });
 
   it("확인 창에서 취소하면 발행하지 않는다", async () => {
-    vi.mocked(window.confirm).mockReturnValue(false);
     mount();
     await screen.findByText("발행한 공개 결산이 없습니다.");
     await userEvent.click(screen.getByRole("button", { name: "발행" }));
+    await answer("취소");
     expect(publishSnapshot).not.toHaveBeenCalled();
   });
 
@@ -75,7 +76,7 @@ describe("PublicSnapshotsPanel", () => {
     await screen.findByText("발행한 공개 결산이 없습니다.");
     await userEvent.clear(screen.getByLabelText("제목"));
     await userEvent.type(screen.getByLabelText("제목"), "{Enter}");
-    expect(window.confirm).not.toHaveBeenCalled();
+    expect(screen.queryByRole("alertdialog")).toBeNull();
     expect(publishSnapshot).not.toHaveBeenCalled();
   });
 
@@ -84,6 +85,7 @@ describe("PublicSnapshotsPanel", () => {
     mount();
     await screen.findByText("발행한 공개 결산이 없습니다.");
     await userEvent.click(screen.getByRole("button", { name: "발행" }));
+    await answer("발행하기");
     expect(await screen.findByRole("alert")).toHaveTextContent("열려 있거나 마감된 연도만");
     expect(screen.queryByText(/\/public\/settlement\//)).toBeNull();
   });
@@ -132,10 +134,11 @@ describe("PublicSnapshotsPanel", () => {
     vi.mocked(listSnapshots).mockResolvedValue({ names, snapshots: [snap("1")] });
     mount();
     await screen.findByText("결산 1");
-    vi.mocked(window.confirm).mockReturnValueOnce(false);
     await userEvent.click(screen.getByRole("button", { name: "폐기" }));
+    expect(await answer("취소")).toBe("공개 링크를 폐기할까요?\n「결산 1」\n\n폐기하면 즉시 열리지 않으며 되돌릴 수 없습니다.");
     expect(revokeSnapshot).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole("button", { name: "폐기" }));
+    await answer("링크 폐기");
     await waitFor(() => expect(revokeSnapshot).toHaveBeenCalledWith("1"));
     await waitFor(() => expect(listSnapshots).toHaveBeenCalledTimes(2));
   });
@@ -153,6 +156,7 @@ describe("PublicSnapshotsPanel", () => {
     mount();
     await screen.findByText("결산 1");
     await userEvent.click(screen.getByRole("button", { name: "폐기" }));
+    await answer("링크 폐기");
     expect(await screen.findByRole("alert")).toHaveTextContent("이미 폐기된 공개 결산입니다");
     await waitFor(() => expect(listSnapshots).toHaveBeenCalledTimes(2));
   });
@@ -176,6 +180,7 @@ describe("PublicSnapshotsPanel", () => {
     await screen.findByText("결산 A");
     await userEvent.type(screen.getByLabelText(/공개 기한/), "2099-01-31");
     await userEvent.click(screen.getByRole("button", { name: "발행" }));
+    await answer("발행하기");
     await screen.findByText(/oldyearslug/);
     const ctxB = makeCtx({ year: year(1, 2025) });
     rerender(<PublicSnapshotsPanel ctx={ctxB} period={{ from: "2025-03-01", to: "2026-02-28" }} periodProblem={null} />);
@@ -208,6 +213,7 @@ describe("PublicSnapshotsPanel", () => {
     const { rerender } = render(<PublicSnapshotsPanel ctx={makeCtx()} period={period} periodProblem={null} />);
     await screen.findByText("발행한 공개 결산이 없습니다.");
     await userEvent.click(screen.getByRole("button", { name: "발행" }));
+    await answer("발행하기");
     rerender(<PublicSnapshotsPanel ctx={makeCtx({ year: year(1, 2025) })} period={{ from: "2025-03-01", to: "2026-02-28" }} periodProblem={null} />);
     await screen.findByText("발행한 공개 결산이 없습니다.");
     await userEvent.type(screen.getByLabelText(/공개 기한/), "2099-01-31");

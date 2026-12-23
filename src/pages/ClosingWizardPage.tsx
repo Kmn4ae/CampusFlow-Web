@@ -7,6 +7,7 @@ import Alert from "../components/ui/Alert";
 import Badge from "../components/ui/Badge";
 import Button from "../components/ui/Button";
 import Card from "../components/ui/Card";
+import { confirmDialog } from "../components/ui/ConfirmDialog";
 import EmptyState from "../components/ui/EmptyState";
 import FormField from "../components/ui/FormField";
 import Input from "../components/ui/Input";
@@ -300,8 +301,13 @@ function HandoverStatus({
           className="space-y-2 border-t border-surface-muted pt-3"
           onSubmit={async (e) => {
             e.preventDefault();
-            const ask = `${prior.year}년도 인계를 확인할까요? 이월 잔액은 ${formatWon(closing.closing_balance_krw)}입니다. 한 번만 할 수 있고 되돌릴 수 없습니다.`;
-            if (length > HANDOVER_NOTE_MAX || !window.confirm(ask)) return;
+            if (length > HANDOVER_NOTE_MAX) return;
+            const ok = await confirmDialog({
+              title: `${prior.year}년도 인계를 확인할까요?`,
+              message: `이월 잔액: ${formatWon(closing.closing_balance_krw)}\n\n한 번만 할 수 있고 되돌릴 수 없습니다.`,
+              confirmLabel: "인계 확인",
+            });
+            if (!ok) return;
             const id = await run(() => acknowledgeHandover(closing.id, note.trim()), () => `${prior.year}년도 인계를 확인했습니다.`);
             if (id !== undefined) setDone(true);
           }}
@@ -405,12 +411,19 @@ function OpenPanel({
         ) : (
           <form
             className="space-y-3"
-            onSubmit={(e) => {
+            onSubmit={async (e) => {
               e.preventDefault();
-              if (problems.length > 0 || !ctx.year) return;
-              if (!window.confirm("마감을 요청하면 철회하거나 확정할 때까지 이 연도의 모든 기록·수정이 잠깁니다. 요청할까요?")) return;
+              const { year } = ctx;
+              if (problems.length > 0 || !year) return;
+              const ok = await confirmDialog({
+                title: `${year.year}년도 마감을 요청할까요?`,
+                message: "철회하거나 확정할 때까지 이 연도의 모든 기록·수정이 잠깁니다.",
+                confirmLabel: "마감 요청",
+                tone: "danger",
+              });
+              if (!ok) return;
               void run(
-                () => requestFiscalYearClose(ctx.year!.id, note.trim(), reported.value),
+                () => requestFiscalYearClose(year.id, note.trim(), reported.value),
                 () => "마감을 요청했습니다. 학회장의 확정을 기다립니다.",
               );
             }}

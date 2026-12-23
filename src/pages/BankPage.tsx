@@ -1,5 +1,6 @@
 import { ChevronDown } from "lucide-react";
 import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { Link } from "react-router";
 import DepositPanel from "../components/DepositPanel";
 import { notify } from "../components/Toast";
@@ -7,6 +8,7 @@ import Alert from "../components/ui/Alert";
 import Button from "../components/ui/Button";
 import Card from "../components/ui/Card";
 import Collapse from "../components/ui/Collapse";
+import { confirmDialog } from "../components/ui/ConfirmDialog";
 import EmptyState from "../components/ui/EmptyState";
 import FileDropzone from "../components/ui/FileDropzone";
 import FormField from "../components/ui/FormField";
@@ -45,6 +47,8 @@ function ImportPanel({ ctx, onImported }: { ctx: OrgContextValue; onImported(): 
   const [error, setError] = useState<string | null>(null);
   // null once this panel is gone (another department, another screen), inside an `inert` box from the moment it is closed
   const panel = useRef<HTMLDivElement>(null);
+  const gone = () => !panel.current || panel.current.closest("[inert]") != null;
+  const saveButton = useRef<HTMLButtonElement>(null);
 
   const pick = (f: File | null) => {
     setFile(f);
@@ -77,11 +81,20 @@ function ImportPanel({ ctx, onImported }: { ctx: OrgContextValue; onImported(): 
       try {
         result = await importBankRows(orgId, rows, false);
       } catch (e) {
-        const message = errorText(e);
-        if (!message.includes(NOT_CONTINUOUS)) throw e;
-        if (!panel.current || panel.current.closest("[inert]")) return; // closed while the first save ran: no question, no second save
-        const where = ctx.organization?.name ?? "이 학과";
-        if (!window.confirm(`[${where}] ${message}\n\n그래도 가져올까요? 빠진 기간의 거래는 나중에 따로 가져와야 합니다.`)) return;
+        if (!errorText(e).includes(NOT_CONTINUOUS)) throw e;
+        // Closed while the first save ran, or while we asked: no question, no second save
+        const ok =
+          !gone() &&
+          (await confirmDialog({
+            title: "빠진 기간이 있을 수 있습니다",
+            message: `${ctx.organization?.name ?? "이 학과"}에 이미 있는 내역과 이어지지 않습니다.\n\n그래도 가져오면 빠진 기간의 거래는 나중에 따로 가져와야 합니다.`,
+            confirmLabel: "그래도 가져오기",
+          })) &&
+          !gone();
+        if (!ok) {
+          flushSync(() => setBusy(false)); // off while saving: only now can the keyboard go back to it
+          return saveButton.current?.focus();
+        }
         result = await importBankRows(orgId, rows, true);
       }
       notify(`${result.added}건을 가져왔습니다${result.skipped > 0 ? ` (이미 있는 ${result.skipped}건은 건너뜀)` : ""}.`);
@@ -169,7 +182,7 @@ function ImportPanel({ ctx, onImported }: { ctx: OrgContextValue; onImported(): 
           </Table>
           {rows.length > PREVIEW_ROWS && <p className="text-xs text-ink-muted">처음 {PREVIEW_ROWS}건만 표시했습니다. 가져오기는 {rows.length}건 모두 합니다.</p>}
           <div className="flex flex-wrap gap-2">
-            <Button variant="primary" disabled={busy} onClick={() => void save()}>
+            <Button ref={saveButton} variant="primary" disabled={busy} onClick={() => void save()}>
               {busy ? "가져오는 중…" : `${s.count}건 가져오기`}
             </Button>
             <Button disabled={busy} onClick={() => pick(null)}>취소</Button>
@@ -232,6 +245,15 @@ function MatchTab({ ctx, tick, onChanged }: { ctx: OrgContextValue; tick: number
       setBusy(false);
     }
   };
+  const unlink = async (r: BankRow, tx: string) => {
+    const ok = await confirmDialog({
+      title: "거래와의 연결을 해제할까요?",
+      message: `${tx}\n\n연결만 풀리고 거래는 그대로 남습니다.`,
+      confirmLabel: "연결 해제",
+      tone: "danger",
+    });
+    if (ok) await act(() => unlinkBankRow(r.id), "연결을 해제했습니다.");
+  };
 
   return (
     <div className="space-y-3">
@@ -275,6 +297,7 @@ function MatchTab({ ctx, tick, onChanged }: { ctx: OrgContextValue; tick: number
           <tbody>
             {shown.map((r) => {
               const tx = r.transaction_id == null ? null : txById.get(r.transaction_id);
+              const txName = tx ? `${tx.occurred_on} ${tx.summary}` : `거래 #${r.transaction_id}`;
               const cands = r.transaction_id == null && canWrite && open === r.id ? suggestions(r, data.txs.filter(inYear), linked) : [];
               return (
                 <Fragment key={r.id}>
@@ -296,16 +319,10 @@ function MatchTab({ ctx, tick, onChanged }: { ctx: OrgContextValue; tick: number
                       {r.transaction_id != null ? (
                         <div className="flex flex-wrap items-center gap-2">
                           <Link to={`/ledger/${r.transaction_id}`} className="focus-ring rounded text-brand-strong underline">
-                            {tx ? `${tx.occurred_on} ${tx.summary}` : `거래 #${r.transaction_id}`}
+                            {txName}
                           </Link>
                           {canWrite && (
-                            <Button
-                              size="sm"
-                              disabled={busy}
-                              onClick={() => window.confirm("이 거래와의 연결을 해제할까요?") && void act(() => unlinkBankRow(r.id), "연결을 해제했습니다.")}
-                            >
-                              연결 해제
-                            </Button>
+                            <Button size="sm" disabled={busy} onClick={() => void unlink(r, txName)}>연결 해제</Button>
                           )}
                         </div>
                       ) : canWrite ? (

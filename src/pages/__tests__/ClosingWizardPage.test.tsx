@@ -17,6 +17,7 @@ import {
 } from "../../lib/db/closing";
 import { listOfficerInvites } from "../../lib/db/officers";
 import { listYearOfficers } from "../../lib/db/org";
+import { answer, mountConfirm } from "../../test/confirm";
 import { makeCtx, officer, role, year } from "../../test/orgFixtures";
 import type { ClosingReadiness, FiscalYearClosing, HandoverAck } from "../../types/closing";
 import type { OfficerInvite } from "../../types/officers";
@@ -71,7 +72,7 @@ beforeEach(() => {
   vi.mocked(prepareNextFiscalYear).mockResolvedValue(3);
   vi.mocked(openNextFiscalYear).mockResolvedValue(88);
   vi.mocked(exportSettlementPdf).mockReset().mockResolvedValue();
-  vi.spyOn(window, "confirm").mockReturnValue(true);
+  mountConfirm();
 });
 
 describe("1단계 사전 점검", () => {
@@ -132,7 +133,7 @@ describe("2단계 마감 요청", () => {
     await userEvent.type(screen.getByLabelText("통장 잔액"), "1,230,000");
     expect(button).toBeEnabled();
     await userEvent.click(button);
-    expect(window.confirm).toHaveBeenCalledWith(expect.stringContaining("잠깁니다"));
+    expect(await answer("마감 요청")).toBe("2026년도 마감을 요청할까요?\n철회하거나 확정할 때까지 이 연도의 모든 기록·수정이 잠깁니다.");
     expect(requestFiscalYearClose).toHaveBeenCalledWith(2, "현금 지출 2건", 1230000);
     await waitFor(() => expect(ctx.reload).toHaveBeenCalled());
     expect(notify).toHaveBeenCalledWith(expect.stringContaining("마감을 요청했습니다"));
@@ -141,13 +142,14 @@ describe("2단계 마감 요청", () => {
   it("경고가 없으면 메모 없이도 요청하고, 통장 잔액은 비면 null", async () => {
     renderPage(ctxAs("u1"));
     await userEvent.click(await screen.findByRole("button", { name: "마감 요청" }));
+    await answer("마감 요청");
     expect(requestFiscalYearClose).toHaveBeenCalledWith(2, "", null);
   });
 
   it("확인 창에서 취소하면 요청하지 않는다", async () => {
-    vi.mocked(window.confirm).mockReturnValue(false);
     renderPage(ctxAs("u1"));
     await userEvent.click(await screen.findByRole("button", { name: "마감 요청" }));
+    await answer("취소");
     expect(requestFiscalYearClose).not.toHaveBeenCalled();
   });
 
@@ -171,6 +173,7 @@ describe("2단계 마감 요청", () => {
     const ctx = ctxAs("u1");
     renderPage(ctx);
     await userEvent.click(await screen.findByRole("button", { name: "마감 요청" }));
+    await answer("마감 요청");
     expect(await screen.findByText("이미 마감을 요청했거나 마감된 연도입니다")).toBeInTheDocument();
     expect(ctx.reload).toHaveBeenCalled(); // also drops the short-lived cache, else the re-read could be the old state
     await waitFor(() => expect(listClosings).toHaveBeenCalledTimes(2));
@@ -500,6 +503,7 @@ describe("이력 · 연도 전환", () => {
     const ctx = ctxAs("u1");
     const { rerender } = renderPage(ctx);
     await userEvent.click(await screen.findByRole("button", { name: "마감 요청" }));
+    await answer("마감 요청");
     rerender(
       <MemoryRouter>
         <ClosingWizardPage ctx={{ ...ctx, year: year(1, 2025, { status: "closed" }), readOnlyReason: "closed" }} />
@@ -549,7 +553,7 @@ describe("인수인계 확인: 넘겨받는 연도", () => {
     await userEvent.type(screen.getByLabelText("인계 메모"), "  잘 받았습니다 ");
     setAcks(ack(1, "u1", "잘 받았습니다"));
     await userEvent.click(form()!);
-    expect(window.confirm).toHaveBeenCalledWith(expect.stringMatching(/2026년도.*1,234,000원.*되돌릴 수 없습니다/));
+    expect(await answer("인계 확인")).toBe("2026년도 인계를 확인할까요?\n이월 잔액: 1,234,000원\n\n한 번만 할 수 있고 되돌릴 수 없습니다.");
     expect(acknowledgeHandover).toHaveBeenCalledWith(5, "잘 받았습니다");
     expect(notify).toHaveBeenCalledWith("2026년도 인계를 확인했습니다.");
     expect(ctx.reload).toHaveBeenCalled();
@@ -563,6 +567,7 @@ describe("인수인계 확인: 넘겨받는 연도", () => {
     renderPage(nextCtx("open"));
     expect(await screen.findByLabelText("마감 요청 현황")).toBeInTheDocument();
     await userEvent.click(await screen.findByRole("button", { name: "인계 확인" }));
+    await answer("인계 확인");
     expect(acknowledgeHandover).toHaveBeenCalledWith(5, "");
   });
 
@@ -644,8 +649,8 @@ describe("인수인계 확인: 넘겨받는 연도", () => {
   it("확인 창에서 취소하거나 메모가 300자를 넘으면 보내지 않는다(이모지는 1자)", async () => {
     renderPage(nextCtx("open"));
     const note = await screen.findByLabelText("인계 메모");
-    vi.mocked(window.confirm).mockReturnValue(false);
     await userEvent.click(form()!);
+    await answer("취소");
     expect(acknowledgeHandover).not.toHaveBeenCalled();
     fireEvent.change(note, { target: { value: "😀".repeat(300) } });
     expect(screen.getByText("300/300자")).toBeInTheDocument();
@@ -660,6 +665,7 @@ describe("인수인계 확인: 넘겨받는 연도", () => {
     renderPage(ctx);
     await userEvent.type(await screen.findByLabelText("인계 메모"), "메모");
     await userEvent.click(form()!);
+    await answer("인계 확인");
     expect(await screen.findByRole("alert")).toHaveTextContent("이미 마감된 연도의 임원은");
     expect(ctx.reload).toHaveBeenCalled();
     await waitFor(() => expect(listHandoverAcknowledgements).toHaveBeenCalledTimes(2));
@@ -671,6 +677,7 @@ describe("인수인계 확인: 넘겨받는 연도", () => {
     vi.mocked(acknowledgeHandover).mockReturnValue(new Promise((r) => (finish = r)));
     renderPage(nextCtx("open"));
     await userEvent.click(await screen.findByRole("button", { name: "인계 확인" }));
+    await answer("인계 확인");
     expect(form()).toBeDisabled();
     vi.mocked(listHandoverAcknowledgements).mockReturnValue(new Promise(() => {})); // the re-read never answers
     await act(async () => finish(1));
@@ -710,6 +717,7 @@ describe("인수인계 확인: 넘겨받는 연도", () => {
     await userEvent.type(await screen.findByLabelText("인계 메모"), "2027년의 메모");
     vi.mocked(acknowledgeHandover).mockReturnValue(new Promise((_, rej) => (refuse = rej)));
     await userEvent.click(form()!);
+    await answer("인계 확인");
     // 2028 takes over 2027: its confirmations answer late
     const y2028 = year(4, 2028);
     vi.mocked(listClosings).mockImplementation(async (id) => ({

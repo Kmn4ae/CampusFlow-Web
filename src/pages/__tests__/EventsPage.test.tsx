@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { addEventParticipants, loadEventData, removeEventParticipant } from "../../lib/db/events";
 import { ledgerErrorMessage, listEvents, loadFeeData, requestChange } from "../../lib/db/ledger";
 import { notify } from "../../components/Toast";
+import { answer, mountConfirm } from "../../test/confirm";
 import { makeCtx } from "../../test/orgFixtures";
 import type { EventFee, EventParticipant, EventPayment, FeeData, LedgerEvent, Student } from "../../types/ledger";
 import EventsPage from "../EventsPage";
@@ -52,6 +53,7 @@ const renderPage = (ctx = makeCtx()) =>
   );
 
 beforeEach(() => {
+  mountConfirm();
   vi.mocked(listEvents).mockResolvedValue([ev(5, "MT"), ev(6, "옛 행사", true)]);
   vi.mocked(loadFeeData).mockResolvedValue(feeData);
   vi.mocked(loadEventData).mockResolvedValue(eventData);
@@ -150,18 +152,18 @@ describe("EventsPage", () => {
   });
 
   it("참가자 빼기는 확인을 묻고, 거절하면 호출하지 않는다. DB가 거부하면 그 문구를 보인다", async () => {
-    const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(false).mockReturnValue(true);
     vi.mocked(removeEventParticipant).mockRejectedValueOnce(new Error("납부가 연결된 참가자는 뺄 수 없습니다"));
     const user = userEvent.setup();
     renderPage();
     const table = await screen.findByRole("table", { name: "참가자 목록" });
     const button = () => within(within(table).getByText("김교수").closest("tr")!).getByRole("button", { name: "빼기" });
     await user.click(button());
+    expect(await answer("취소")).toBe("참가자에서 뺄까요?\n김교수");
     expect(removeEventParticipant).not.toHaveBeenCalled();
     await user.click(button());
+    await answer("참가자 빼기");
     expect(removeEventParticipant).toHaveBeenCalledWith(12);
     expect(await screen.findByRole("alert")).toHaveTextContent("납부가 연결된 참가자는 뺄 수 없습니다");
-    confirm.mockRestore();
   });
 
   it.each([

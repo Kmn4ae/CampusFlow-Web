@@ -5,6 +5,7 @@ import Alert from "../components/ui/Alert";
 import Badge, { type BadgeTone } from "../components/ui/Badge";
 import Button from "../components/ui/Button";
 import Card from "../components/ui/Card";
+import { confirmDialog } from "../components/ui/ConfirmDialog";
 import EmptyState from "../components/ui/EmptyState";
 import FormField from "../components/ui/FormField";
 import Input from "../components/ui/Input";
@@ -258,7 +259,7 @@ function Participants(props: {
   }
 
   async function remove(id: number, label: string) {
-    if (!window.confirm(`${label}을(를) 참가자에서 뺄까요?`)) return;
+    if (!(await confirmDialog({ title: "참가자에서 뺄까요?", message: label, confirmLabel: "참가자 빼기", tone: "danger" }))) return;
     await props.act(async () => {
       await removeEventParticipant(id);
       return "참가자를 뺐습니다.";

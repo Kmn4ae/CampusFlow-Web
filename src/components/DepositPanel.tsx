@@ -4,6 +4,7 @@ import { notify } from "./Toast";
 import Alert from "./ui/Alert";
 import Badge from "./ui/Badge";
 import Button from "./ui/Button";
+import { confirmDialog } from "./ui/ConfirmDialog";
 import Select from "./ui/Select";
 import { Table, Td, Th } from "./ui/Table";
 import type { DepositMatch } from "../lib/bankMatch";
@@ -23,9 +24,11 @@ export default function DepositPanel({ ctx, matches, onChanged }: { ctx: OrgCont
   const [chosen, setChosen] = useState<Map<number, number>>(new Map()); // row id → student id, when several fit
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  // The list a run was made from: its rows stay locked until the reload brings a new list, or a second click would
-  // make the same deposit again
+  // The list on screen when a run ended: its rows stay locked until the reload brings a new list, or a second click
+  // would make the same deposit again
   const [spent, setSpent] = useState<DepositMatch[] | null>(null);
+  const shown = useRef(matches); // read after an await: a link or an import that ends meanwhile brings a new list
+  shown.current = matches;
   const mounted = useRef(true);
   const uid = useId();
   useEffect(() => {
@@ -49,7 +52,14 @@ export default function DepositPanel({ ctx, matches, onChanged }: { ctx: OrgCont
     const orgId = ctx.organization?.id;
     const yearId = ctx.year?.id;
     if (orgId == null || yearId == null) return;
-    if (!window.confirm(`선택한 ${todo.length}건의 학생회비 거래를 만들어 제출하고 은행 입금과 연결합니다. 계속할까요?`)) return;
+    const ok = await confirmDialog({
+      title: `학생회비 거래 ${todo.length}건을 만들까요?`,
+      message: "선택한 입금마다 거래를 만들어 제출하고 은행 입금과 연결합니다.",
+      confirmLabel: `${todo.length}건 만들기`,
+    });
+    if (!ok) return;
+    // One of these deposits may have its transaction by now, and the database would pair it with a second one
+    if (shown.current !== matches) return setError("묻는 동안 입금 목록이 새로 읽혀 만들지 않았습니다. 선택을 확인하고 다시 눌러 주세요.");
     setBusy(true);
     setError(null);
     let done = 0;
@@ -69,7 +79,7 @@ export default function DepositPanel({ ctx, matches, onChanged }: { ctx: OrgCont
       setError(`${done}건을 처리했습니다. ${where}${e instanceof Error ? e.message : "요청을 처리하지 못했습니다."}`);
     } finally {
       setBusy(false);
-      setSpent(matches);
+      setSpent(shown.current);
       onChanged(); // reload either way: what was made leaves the list, a submitted transaction shows up as a pairing candidate
     }
   };

@@ -10,6 +10,7 @@ import Alert from "./ui/Alert";
 import Badge, { type BadgeTone } from "./ui/Badge";
 import Button, { buttonClass } from "./ui/Button";
 import Card, { CARD } from "./ui/Card";
+import { confirmDialog } from "./ui/ConfirmDialog";
 import EmptyState from "./ui/EmptyState";
 import FormField from "./ui/FormField";
 import Input from "./ui/Input";
@@ -86,12 +87,14 @@ export default function PublicSnapshotsPanel({ ctx, period, periodProblem }: { c
     }
   }
 
-  function publish() {
+  async function publish() {
     if (!year || problem) return;
     const expiry = expiryDay ? `${expiryDay} 23:59(한국 시각)까지` : "기한 없음(직접 폐기할 때까지)";
-    const ok = window.confirm(
-      `「${title.trim()}」\n기간 ${period.from} ~ ${period.to}\n공개 기한: ${expiry}\n\n링크를 아는 누구나 로그인 없이 볼 수 있습니다. 이미 받아 간 내용은 회수할 수 없습니다. 발행할까요?`,
-    );
+    const ok = await confirmDialog({
+      title: "결산을 학우에게 공개할까요?",
+      message: `「${title.trim()}」\n기간 ${period.from} ~ ${period.to}\n공개 기한: ${expiry}\n\n링크를 아는 누구나 로그인 없이 볼 수 있습니다. 이미 받아 간 내용은 회수할 수 없습니다.`,
+      confirmLabel: "발행하기",
+    });
     if (!ok) return;
     void run(async (current) => {
       const r = await publishSnapshot({ yearId: year.id, from: period.from, to: period.to, title: title.trim(), expiresAt: expiryIso(expiryDay) });
@@ -103,8 +106,14 @@ export default function PublicSnapshotsPanel({ ctx, period, periodProblem }: { c
     });
   }
 
-  function revoke(s: SnapshotMeta) {
-    if (!window.confirm(`「${s.title}」 링크를 폐기할까요? 폐기하면 즉시 열리지 않으며 되돌릴 수 없습니다.`)) return;
+  async function revoke(s: SnapshotMeta) {
+    const ok = await confirmDialog({
+      title: "공개 링크를 폐기할까요?",
+      message: `「${s.title}」\n\n폐기하면 즉시 열리지 않으며 되돌릴 수 없습니다.`,
+      confirmLabel: "링크 폐기",
+      tone: "danger",
+    });
+    if (!ok) return;
     void run(async () => {
       await revokeSnapshot(s.id);
       notify("공개 결산을 폐기했습니다.");
@@ -128,7 +137,7 @@ export default function PublicSnapshotsPanel({ ctx, period, periodProblem }: { c
           className={`space-y-4 p-4 sm:p-5 ${CARD}`}
           onSubmit={(e) => {
             e.preventDefault();
-            publish();
+            void publish();
           }}
         >
           <p className="text-ink-muted">
@@ -200,7 +209,7 @@ export default function PublicSnapshotsPanel({ ctx, period, periodProblem }: { c
                           <Button size="sm" onClick={() => void copy(url)}>링크 복사</Button>
                           <a className={buttonClass("secondary", "sm")} href={url} target="_blank" rel="noopener noreferrer">새 탭에서 열기</a>
                           {canRevoke && (
-                            <Button variant="danger" size="sm" className="ml-auto" disabled={busy} onClick={() => revoke(s)}>
+                            <Button variant="danger" size="sm" className="ml-auto" disabled={busy} onClick={() => void revoke(s)}>
                               폐기
                             </Button>
                           )}

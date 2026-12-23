@@ -8,6 +8,7 @@ import {
 } from "../../lib/db/ledger";
 import { listEventLinks, participantsByIds } from "../../lib/db/events";
 import { getRefundLink, listLinkHistory, listTransactionEvidences } from "../../lib/db/refunds";
+import { answer, mountConfirm } from "../../test/confirm";
 import { makeCtx, year } from "../../test/orgFixtures";
 import type { Transaction, TransactionAction, TransactionDetail } from "../../types/ledger";
 import { notify } from "../../components/Toast";
@@ -43,6 +44,7 @@ function renderPage(ctx = makeCtx()) {
 }
 
 beforeEach(() => {
+  mountConfirm();
   vi.mocked(getRefundLink).mockResolvedValue(null);
   vi.mocked(listTransactionEvidences).mockResolvedValue([]);
   vi.mocked(listLinkHistory).mockResolvedValue([]);
@@ -113,18 +115,16 @@ describe("TransactionDetailPage", () => {
     expect(notify).toHaveBeenCalledWith("승인했습니다.");
   });
 
-  it("작성 취소는 confirm을 묻고 거절하면 호출하지 않는다", async () => {
+  it("작성 취소는 어떤 거래인지 묻고, 닫으면 호출하지 않는다", async () => {
     const user = userEvent.setup();
     vi.mocked(loadTransactionDetail).mockResolvedValue(detail(["cancel"]));
-    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
     renderPage();
     await user.click(await screen.findByRole("button", { name: "작성 취소" }));
-    expect(confirm).toHaveBeenCalled();
+    expect(await answer("닫기")).toBe("거래 작성을 취소할까요?\n2026-04-01 · 3,000원\n간식\n\n취소하면 되돌릴 수 없습니다.");
     expect(cancelTransaction).not.toHaveBeenCalled();
-    confirm.mockReturnValue(true);
     await user.click(screen.getByRole("button", { name: "작성 취소" }));
+    await answer("작성 취소");
     expect(cancelTransaction).toHaveBeenCalledWith(7);
-    confirm.mockRestore();
   });
 
   it("수정 버튼은 수정 화면으로 이동한다", async () => {

@@ -4,6 +4,7 @@ import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { importRoster, ledgerErrorMessage, loadFeeData, requestChange, updateStudent } from "../../lib/db/ledger";
 import { notify } from "../../components/Toast";
+import { answer, mountConfirm } from "../../test/confirm";
 import { makeCtx } from "../../test/orgFixtures";
 import type { FeeData, Student, StudentStatus } from "../../types/ledger";
 import StudentsPage from "../StudentsPage";
@@ -31,6 +32,7 @@ const openImport = () => fireEvent.click(screen.getByRole("button", { name: "+ �
 const paste = (text: string) => fireEvent.change(screen.getByLabelText("엑셀에서 표를 복사해 붙여넣기"), { target: { value: text } });
 
 beforeEach(() => {
+  mountConfirm();
   vi.mocked(notify).mockClear();
   vi.mocked(loadFeeData).mockResolvedValue(data);
   vi.mocked(ledgerErrorMessage).mockImplementation((e) => e?.message ?? "");
@@ -140,7 +142,6 @@ describe("StudentsPage", () => {
   });
 
   it("명단 올리기: 고른 세 열만 보내고, 미리보기 뒤 상태 확인 필요가 생기면 확인을 받는다", async () => {
-    const confirm = vi.spyOn(window, "confirm").mockReturnValue(false);
     renderPage();
     await screen.findByText("김가나");
     openImport();
@@ -150,10 +151,10 @@ describe("StudentsPage", () => {
     expect(preview).toHaveTextContent("추가 1명 · 변경 0명 · 상태 확인 필요로 바뀜 1명");
     expect(preview).toHaveTextContent("새 학생 회비 기준: 2026년도 1명");
     fireEvent.click(within(preview).getByRole("button", { name: "반영" }));
-    expect(confirm).toHaveBeenCalled();
+    expect(await answer("취소")).toBe("학생 1명의 상태가 바뀝니다\n파일에 없는 재학·휴학 학생이 '상태 확인 필요'로 바뀝니다. 학과 전체 명단인지 확인해 주세요.");
     expect(importRoster).not.toHaveBeenCalled();
-    confirm.mockReturnValue(true);
     fireEvent.click(within(preview).getByRole("button", { name: "반영" }));
+    await answer("명단 반영");
     expect(importRoster).toHaveBeenCalledWith(
       1,
       [
@@ -167,7 +168,6 @@ describe("StudentsPage", () => {
   });
 
   it("명단 올리기: 열 이름 없이 2줄만 붙여넣어도 첫 줄이 사라지지 않고 학번 3~4번째 자리로 입학년도를 읽는다", async () => {
-    const confirm = vi.spyOn(window, "confirm").mockReturnValue(true);
     renderPage();
     await screen.findByText("김가나");
     openImport();
@@ -177,6 +177,7 @@ describe("StudentsPage", () => {
     expect(preview).toHaveTextContent("추가 2명");
     expect(preview).toHaveTextContent("새 학생 회비 기준: 2023년도 1명 · 2024년도 1명");
     fireEvent.click(within(preview).getByRole("button", { name: "반영" }));
+    await answer("명단 반영");
     expect(importRoster).toHaveBeenCalledWith(
       1,
       [
@@ -185,7 +186,6 @@ describe("StudentsPage", () => {
       ],
       4,
     );
-    confirm.mockRestore();
   });
 
   it("명단 올리기: 오류가 있으면 줄 번호를 보여주고 반영할 수 없다", async () => {
@@ -231,7 +231,6 @@ describe("StudentsPage", () => {
     expect(screen.queryByLabelText("엑셀에서 표를 복사해 붙여넣기")).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "+ 명단 올리기" }));
     paste("학번,이름\n2021000001,김가나\n2026000002,정신입\n2019000003,박마바\n2021000002,이다라\n");
-    vi.spyOn(window, "confirm").mockReturnValue(true);
     await user.click(screen.getByRole("button", { name: "반영" }));
     await waitFor(() => expect(screen.queryByLabelText("엑셀에서 표를 복사해 붙여넣기")).not.toBeInTheDocument());
     expect(screen.getByRole("button", { name: "+ 명단 올리기" })).toBeInTheDocument();
@@ -279,8 +278,8 @@ describe("StudentsPage", () => {
     await screen.findByText("김가나");
     openImport();
     paste("학번,이름\n2021000001,김가나\n");
-    vi.spyOn(window, "confirm").mockReturnValue(true);
     await user.click(screen.getByRole("button", { name: "반영" }));
+    await answer("명단 반영");
     await waitFor(() => expect(screen.queryByLabelText("엑셀에서 표를 복사해 붙여넣기")).not.toBeInTheDocument());
     expect(screen.getByRole("button", { name: "+ 명단 올리기" })).toBeDisabled();
     await act(async () => finish(data));

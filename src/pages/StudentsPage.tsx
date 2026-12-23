@@ -7,6 +7,7 @@ import Badge, { type BadgeTone } from "../components/ui/Badge";
 import Button from "../components/ui/Button";
 import Card from "../components/ui/Card";
 import Collapse from "../components/ui/Collapse";
+import { confirmDialog } from "../components/ui/ConfirmDialog";
 import EmptyState from "../components/ui/EmptyState";
 import FormField from "../components/ui/FormField";
 import Input from "../components/ui/Input";
@@ -388,9 +389,16 @@ function ImportTab({ students, orgId, busy, act, onDone }: { students: Student[]
     return m;
   }, [preview]);
 
-  function apply() {
+  async function apply() {
     if (!preview) return;
-    if (preview.unknown.length > 0 && !window.confirm(`파일에 없는 재학·휴학 학생 ${preview.unknown.length}명이 '상태 확인 필요'로 바뀝니다. 반영할까요?`)) return;
+    const ok =
+      preview.unknown.length === 0 ||
+      (await confirmDialog({
+        title: `학생 ${preview.unknown.length}명의 상태가 바뀝니다`,
+        message: "파일에 없는 재학·휴학 학생이 '상태 확인 필요'로 바뀝니다. 학과 전체 명단인지 확인해 주세요.",
+        confirmLabel: "명단 반영",
+      }));
+    if (!ok) return;
     void act(async () => {
       const r = await importRoster(orgId, rosterRows, 4);
       return `명단을 반영했습니다. 추가 ${r.added}명 · 변경 ${r.updated}명 · 상태 확인 필요 ${r.unknown}명`;
@@ -468,7 +476,7 @@ function ImportTab({ students, orgId, busy, act, onDone }: { students: Student[]
             )}
           />
           <PreviewList title="상태 확인 필요로 바뀜" total={preview.unknown.length} items={preview.unknown.slice(0, PREVIEW_MAX).map((s) => `${s.student_no} ${s.name}`)} />
-          <Button variant="primary" disabled={busy || preview.errors.length > 0} onClick={apply}>
+          <Button variant="primary" disabled={busy || preview.errors.length > 0} onClick={() => void apply()}>
             반영
           </Button>
         </Card>

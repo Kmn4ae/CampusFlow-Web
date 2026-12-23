@@ -35,6 +35,7 @@ import Alert from "../components/ui/Alert";
 import Badge from "../components/ui/Badge";
 import Button from "../components/ui/Button";
 import Card from "../components/ui/Card";
+import { confirmDialog } from "../components/ui/ConfirmDialog";
 import FormField from "../components/ui/FormField";
 import PageHeader from "../components/ui/PageHeader";
 import Textarea from "../components/ui/Textarea";
@@ -168,7 +169,16 @@ export default function TransactionDetailPage({ ctx }: { ctx: OrgContextValue })
       navigate(action === "edit" ? `/ledger/${tx.id}/edit` : `/ledger/new?replaces=${tx.id}`);
       return;
     }
-    if (action === "cancel" && !window.confirm("이 거래 작성을 취소할까요?")) return;
+    const ok =
+      action !== "cancel" ||
+      (await confirmDialog({
+        title: "거래 작성을 취소할까요?",
+        message: `${tx.occurred_on} · ${formatWon(tx.amount)}\n${tx.summary}\n\n취소하면 되돌릴 수 없습니다.`,
+        confirmLabel: "작성 취소",
+        cancelLabel: "닫기",
+        tone: "danger",
+      }));
+    if (!ok) return;
     setBusy(true);
     setActionError(null);
     try {

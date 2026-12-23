@@ -12,6 +12,7 @@ import Alert from "./ui/Alert";
 import Badge, { type BadgeTone } from "./ui/Badge";
 import Button from "./ui/Button";
 import Card, { CARD } from "./ui/Card";
+import { confirmDialog } from "./ui/ConfirmDialog";
 import FormField from "./ui/FormField";
 import Input from "./ui/Input";
 import Select from "./ui/Select";
@@ -203,8 +204,15 @@ function InviteSection({
     });
   }
 
-  function cancel(i: OfficerInvite) {
-    if (!window.confirm(`${roleName(i.role_id)} ${i.target_email} 초대를 취소할까요? 보낸 링크는 더 이상 쓸 수 없습니다.`)) return;
+  async function cancel(i: OfficerInvite) {
+    const ok = await confirmDialog({
+      title: "초대를 취소할까요?",
+      message: `${roleName(i.role_id)} · ${i.target_email}\n\n보낸 링크는 더 이상 쓸 수 없습니다.`,
+      confirmLabel: "초대 취소",
+      cancelLabel: "닫기",
+      tone: "danger",
+    });
+    if (!ok) return;
     void run(async () => {
       await cancelOfficerInvite(i.id);
       setCreated((c) => (c?.id === i.id ? null : c));
@@ -310,7 +318,7 @@ function InviteSection({
                       </p>
                       {state === "void" && <p className="text-warning">초대를 보낸 사람의 권한이 바뀌어 쓸 수 없습니다. 취소한 뒤 다시 보내 주세요.</p>}
                       {live && (isManager || i.created_by === userId) && (
-                        <Button size="sm" disabled={busy} onClick={() => cancel(i)}>
+                        <Button size="sm" disabled={busy} onClick={() => void cancel(i)}>
                           초대 취소
                         </Button>
                       )}

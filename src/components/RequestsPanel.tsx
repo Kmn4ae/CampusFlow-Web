@@ -3,6 +3,7 @@ import { notify } from "./Toast";
 import Alert from "./ui/Alert";
 import Badge, { type BadgeTone } from "./ui/Badge";
 import Button from "./ui/Button";
+import { confirmDialog } from "./ui/ConfirmDialog";
 import EmptyState from "./ui/EmptyState";
 import FormField from "./ui/FormField";
 import Input from "./ui/Input";
@@ -212,8 +213,17 @@ export default function RequestsPanel({ ctx }: { ctx: OrgContextValue }) {
     setBusy(false);
   }
 
-  function run(r: ChangeRequest, a: RequestAction, reason: string) {
-    if (a === "cancel" && !window.confirm("이 요청을 취소할까요?")) return;
+  async function run(r: ChangeRequest, a: RequestAction, reason: string) {
+    const ok =
+      a !== "cancel" ||
+      (await confirmDialog({
+        title: "변경 요청을 취소할까요?",
+        message: texts.get(r.id) ?? "",
+        confirmLabel: "요청 취소",
+        cancelLabel: "닫기",
+        tone: "danger",
+      }));
+    if (!ok) return;
     void act(async () => {
       const done = `${REQUEST_ACTION_LABELS[a]}했습니다.`;
       if (a === "reject") await rejectRequest(r, reason);
@@ -268,7 +278,7 @@ export default function RequestsPanel({ ctx }: { ctx: OrgContextValue }) {
                 busy={busy || loading}
                 canReadRoster={roster}
                 students={students}
-                run={(a, reason) => run(r, a, reason)}
+                run={(a, reason) => void run(r, a, reason)}
               />
             ))}
           </tbody>
