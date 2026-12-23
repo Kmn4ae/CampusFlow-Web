@@ -7,6 +7,7 @@ import { cached, clearDbCache } from "../../lib/db/cache";
 import { listClosings, prepareNextFiscalYear } from "../../lib/db/closing";
 import { cancelOfficerInvite, createOfficerInvite, getYearInviteManager, listOfficerInvites } from "../../lib/db/officers";
 import { listYearOfficers } from "../../lib/db/org";
+import { answer, mountConfirm } from "../../test/confirm";
 import { makeCtx, officer, role, year } from "../../test/orgFixtures";
 import type { CreatedInvite, OfficerInvite } from "../../types/officers";
 import type { Officer, OrgContextValue } from "../../types/org";
@@ -72,7 +73,7 @@ beforeEach(() => {
   vi.mocked(cancelOfficerInvite).mockReset().mockResolvedValue();
   vi.mocked(prepareNextFiscalYear).mockReset().mockResolvedValue(3);
   vi.mocked(notify).mockReset();
-  vi.spyOn(window, "confirm").mockReturnValue(true);
+  mountConfirm();
   localStorage.clear();
   sessionStorage.clear();
 });
@@ -220,14 +221,16 @@ describe("이 연도 초대", () => {
     await r.findByText(url);
     await waitFor(() => expect(r.getAllByRole("listitem")).toHaveLength(2));
     const cancel = (n: number) => within(r.getAllByRole("listitem")[n]).getByRole("button", { name: "초대 취소" });
-    vi.mocked(window.confirm).mockReturnValueOnce(false);
     await userEvent.click(cancel(0));
+    expect(await answer("닫기")).toBe("초대를 취소할까요?\n서기 · p50@x.kr\n\n보낸 링크는 더 이상 쓸 수 없습니다.");
     expect(cancelOfficerInvite).not.toHaveBeenCalled();
     await userEvent.click(cancel(1)); // another invite: the link stays
+    await answer("초대 취소");
     await waitFor(() => expect(cancelOfficerInvite).toHaveBeenLastCalledWith(9));
     expect(r.getByText(url)).toBeInTheDocument();
     const reads = vi.mocked(listOfficerInvites).mock.calls.length;
     await userEvent.click(cancel(0));
+    await answer("초대 취소");
     await waitFor(() => expect(r.queryByText(url)).toBeNull());
     expect(cancelOfficerInvite).toHaveBeenLastCalledWith(50);
     expect(notify).toHaveBeenCalledWith("초대를 취소했습니다.");
@@ -239,6 +242,7 @@ describe("이 연도 초대", () => {
     vi.mocked(cancelOfficerInvite).mockRejectedValue(new Error("이미 수락된 초대입니다"));
     mount();
     await userEvent.click((await ready()).getByRole("button", { name: "초대 취소" }));
+    await answer("초대 취소");
     expect(await region(THIS).findByRole("alert")).toHaveTextContent("이미 수락된 초대입니다");
     await waitFor(() => expect(listOfficerInvites).toHaveBeenCalledTimes(2));
   });
@@ -452,12 +456,13 @@ describe("다음 연도 초대", () => {
       byBoth();
       mount(ctxAs("u2"), team);
       expect((await ready(NEXT)).getByLabelText("이메일")).toBeInTheDocument();
-      let answer!: (id: string | null) => void;
-      vi.mocked(getYearInviteManager).mockReturnValue(new Promise((r) => (answer = r)));
+      let reply!: (id: string | null) => void;
+      vi.mocked(getYearInviteManager).mockReturnValue(new Promise((r) => (reply = r)));
       await userEvent.click(within(region(NEXT).getAllByRole("listitem")[1]).getByRole("button", { name: "초대 취소" }));
+      await answer("초대 취소");
       await waitFor(() => expect(getYearInviteManager).toHaveBeenCalledTimes(2));
       expect(region(NEXT).getByLabelText("이메일")).toBeInTheDocument();
-      await act(async () => answer("u9")); // removed in the meantime
+      await act(async () => reply("u9")); // removed in the meantime
       expect(region(NEXT).queryByLabelText("이메일")).toBeNull();
       expect(badges()).toEqual(["대기 중", "무효"]);
     });
@@ -472,7 +477,8 @@ describe("다음 연도 초대", () => {
         .mockResolvedValue("u9");
       setInvites(invite(2, { fiscal_year_id: 7, created_by: "u9" }), invite(1));
       mount(ctxAs("u2"), team);
-      await userEvent.click((await ready(THIS)).getByRole("button", { name: "초대 취소" })); // reads everything again
+      await userEvent.click((await ready(THIS)).getByRole("button", { name: "초대 취소" }));
+      await answer("초대 취소"); // reads everything again
       expect((await ready(NEXT)).queryByLabelText("이메일")).toBeNull();
       await act(async () => arrive(late));
       expect(region(NEXT).queryByLabelText("이메일")).toBeNull();

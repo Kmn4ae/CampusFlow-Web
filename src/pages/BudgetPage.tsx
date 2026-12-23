@@ -6,6 +6,7 @@ import Badge, { type BadgeTone } from "../components/ui/Badge";
 import Button from "../components/ui/Button";
 import Card from "../components/ui/Card";
 import Collapse from "../components/ui/Collapse";
+import { confirmDialog } from "../components/ui/ConfirmDialog";
 import EmptyState from "../components/ui/EmptyState";
 import FormField from "../components/ui/FormField";
 import Input from "../components/ui/Input";
@@ -340,14 +341,31 @@ function Editor(props: {
       await upsertBudgetDraft(yearId, title.trim(), note, toInputs(lines));
       notify("예산 초안을 저장했습니다.");
     });
-  const approve = () => {
+  const approve = async () => {
     if (!draft) return;
-    if (!window.confirm(`'${draft.title}'을(를) 예산으로 승인합니다. 이전 승인본은 대체되고, 승인된 예산은 고칠 수 없습니다(바꾸려면 추경). 승인할까요?`)) return;
+    const ok = await confirmDialog({
+      title: "예산을 승인할까요?",
+      message: `「${draft.title}」\n\n이전 승인본은 대체되고, 승인된 예산은 고칠 수 없습니다(바꾸려면 추경).`,
+      confirmLabel: "예산 승인",
+    });
+    if (!ok) return;
     return run(async () => {
       // the updated_at as read: the DB refuses it when the draft was saved again since this screen loaded
       await approveBudget(draft.id, draft.updated_at);
       notify("예산을 승인했습니다.");
     });
+  };
+  // The draft may have been saved by someone else: the approval token is stale until the screen reads it again
+  const refresh = async () => {
+    const ok =
+      !dirty ||
+      (await confirmDialog({
+        title: "저장하지 않은 변경을 버릴까요?",
+        message: "최신 내용을 다시 불러오면 저장하지 않은 변경이 사라질 수 있습니다.",
+        confirmLabel: "버리고 불러오기",
+        tone: "danger",
+      }));
+    if (ok) props.onChanged();
   };
   const approveBlock = !draft ? null : dirty ? "저장하지 않은 변경이 있어 승인할 수 없습니다. 먼저 저장하세요." : data.draftLines.length === 0 ? "항목이 1개 이상 있어야 승인할 수 있습니다." : null;
 
@@ -410,12 +428,7 @@ function Editor(props: {
         <Alert
           tone="danger"
           role="alert"
-          action={
-            // the draft may have been saved by someone else: the approval token is stale until the screen reads it again
-            <Button size="sm" disabled={busy} onClick={() => (!dirty || window.confirm("저장하지 않은 변경이 있으면 사라질 수 있습니다. 최신 내용을 다시 불러올까요?")) && props.onChanged()}>
-              최신 내용 다시 불러오기
-            </Button>
-          }
+          action={<Button size="sm" disabled={busy} onClick={() => void refresh()}>최신 내용 다시 불러오기</Button>}
         >
           {error}
         </Alert>

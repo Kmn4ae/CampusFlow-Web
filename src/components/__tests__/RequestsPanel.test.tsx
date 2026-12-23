@@ -7,6 +7,7 @@ import {
   requestActions, requestStudentNames, signRequest,
 } from "../../lib/db/ledger";
 import { notify } from "../Toast";
+import { answer, mountConfirm } from "../../test/confirm";
 import { makeCtx } from "../../test/orgFixtures";
 import type { ChangeRequest, RequestAction } from "../../types/ledger";
 import RequestsPanel from "../RequestsPanel";
@@ -32,6 +33,7 @@ function renderPanel(ctx = makeCtx(), actions: RequestAction[] = [], requests: C
 }
 
 beforeEach(() => {
+  mountConfirm();
   vi.mocked(listCategories).mockResolvedValue([]);
   vi.mocked(listEvents).mockResolvedValue([]);
   vi.mocked(requestStudentNames).mockResolvedValue(new Map());
@@ -124,15 +126,15 @@ describe("RequestsPanel", () => {
     expect(ctx.reload).not.toHaveBeenCalled();
   });
 
-  it("요청 취소는 window.confirm을 통과해야 한다", async () => {
+  it("요청 취소는 어떤 요청인지 묻고, 닫으면 호출하지 않는다", async () => {
     const user = userEvent.setup();
     renderPanel(makeCtx(), ["cancel"], [req(1)]);
     const cancel = await screen.findByRole("button", { name: "요청 취소" });
-    vi.spyOn(window, "confirm").mockReturnValueOnce(false);
     await user.click(cancel);
+    expect(await answer("닫기")).toBe("변경 요청을 취소할까요?\n항목 추가: 지출 · 회의비");
     expect(cancelRequest).not.toHaveBeenCalled();
-    vi.spyOn(window, "confirm").mockReturnValueOnce(true);
     await user.click(cancel);
+    await answer("요청 취소");
     expect(cancelRequest).toHaveBeenCalledWith(1);
   });
 

@@ -7,6 +7,7 @@ import { approveBudget, getBudgetExecution, listBudgetLines, listBudgets, upsert
 import { listClosings } from "../../lib/db/closing";
 import { listCategories, listEvents } from "../../lib/db/ledger";
 import { listYearOfficers } from "../../lib/db/org";
+import { answer, mountConfirm } from "../../test/confirm";
 import { allowMotion } from "../../test/motion";
 import { makeCtx, officer, role, year } from "../../test/orgFixtures";
 import type { Budget, BudgetExecution, BudgetLine, ExecutionLine } from "../../types/budget";
@@ -76,7 +77,7 @@ beforeEach(() => {
   vi.mocked(listYearOfficers).mockReset().mockResolvedValue(officers);
   vi.mocked(listClosings).mockReset().mockResolvedValue({ closings: [], names });
   vi.mocked(notify).mockReset();
-  vi.spyOn(window, "confirm").mockReturnValue(true);
+  mountConfirm();
 });
 
 describe("집행률 현황", () => {
@@ -217,7 +218,7 @@ describe("승인", () => {
     await openTab("예산 편성");
     const button = await screen.findByRole("button", { name: "승인" });
     await userEvent.click(button);
-    expect(window.confirm).toHaveBeenCalled();
+    expect(await answer("예산 승인")).toBe("예산을 승인할까요?\n「본예산」\n\n이전 승인본은 대체되고, 승인된 예산은 고칠 수 없습니다(바꾸려면 추경).");
     expect(approveBudget).toHaveBeenCalledWith(5, "2026-03-01T00:00:00.123456+00:00");
     await waitFor(() => expect(notify).toHaveBeenCalledWith("예산을 승인했습니다."));
   });
@@ -251,13 +252,14 @@ describe("승인", () => {
 
   it("확인 창에서 취소하면 승인하지 않고, 낡은 화면 오류는 그대로 보인다", async () => {
     withDraft();
-    vi.mocked(window.confirm).mockReturnValueOnce(false);
     renderPage(ctxAs("u2"));
     await openTab("예산 편성");
     await userEvent.click(await screen.findByRole("button", { name: "승인" }));
+    await answer("취소");
     expect(approveBudget).not.toHaveBeenCalled();
     vi.mocked(approveBudget).mockRejectedValue(new Error("초안이 그 사이 바뀌었습니다. 다시 불러온 뒤 승인하세요"));
     await userEvent.click(screen.getByRole("button", { name: "승인" }));
+    await answer("예산 승인");
     expect(await screen.findByText(/그 사이 바뀌었습니다/)).toBeInTheDocument();
   });
 
@@ -267,12 +269,37 @@ describe("승인", () => {
     renderPage(ctxAs("u2"));
     await openTab("예산 편성");
     await userEvent.click(await screen.findByRole("button", { name: "승인" }));
+    await answer("예산 승인");
     await screen.findByText(/그 사이 바뀌었습니다/);
     setBudgets(budget(5, 1, "draft", { updated_at: "2026-03-09T00:00:00.999999+00:00" }));
     await userEvent.click(screen.getByRole("button", { name: "최신 내용 다시 불러오기" }));
     await waitFor(() => expect(screen.queryByText(/그 사이 바뀌었습니다/)).toBeNull());
     await userEvent.click(await screen.findByRole("button", { name: "승인" }));
+    await answer("예산 승인");
     expect(approveBudget).toHaveBeenLastCalledWith(5, "2026-03-09T00:00:00.999999+00:00");
+  });
+});
+
+describe("최신 내용 다시 불러오기", () => {
+  it("고치던 내용이 있으면 먼저 묻고, 거절하면 적던 내용이 그대로다", async () => {
+    setBudgets(budget(5, 1, "draft"));
+    lines[5] = [bline(1, 5, 1, null, 1000)];
+    vi.mocked(approveBudget).mockRejectedValueOnce(new Error("초안이 그 사이 바뀌었습니다"));
+    renderPage(ctxAs("u2"));
+    await openTab("예산 편성");
+    await userEvent.click(await screen.findByRole("button", { name: "승인" }));
+    await answer("예산 승인");
+    await screen.findByText(/그 사이 바뀌었습니다/);
+    await userEvent.type(screen.getByLabelText("근거 1"), "x");
+    const reads = vi.mocked(listBudgets).mock.calls.length;
+    const refresh = screen.getByRole("button", { name: "최신 내용 다시 불러오기" });
+    await userEvent.click(refresh);
+    expect(await answer("취소")).toBe("저장하지 않은 변경을 버릴까요?\n최신 내용을 다시 불러오면 저장하지 않은 변경이 사라질 수 있습니다.");
+    expect(listBudgets).toHaveBeenCalledTimes(reads);
+    expect(screen.getByLabelText("근거 1")).toHaveValue("x");
+    await userEvent.click(refresh);
+    await answer("버리고 불러오기");
+    await waitFor(() => expect(listBudgets).toHaveBeenCalledTimes(reads + 1));
   });
 });
 

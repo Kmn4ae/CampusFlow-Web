@@ -1,4 +1,5 @@
-import { useEffect, useId, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { Lock } from "lucide-react";
 import BudgetNotice from "../components/BudgetNotice";
 import { Link, useNavigate, useParams, useSearchParams } from "react-router";
@@ -35,6 +36,7 @@ import Alert from "../components/ui/Alert";
 import Badge from "../components/ui/Badge";
 import Button, { buttonClass } from "../components/ui/Button";
 import Card from "../components/ui/Card";
+import { confirmDialog } from "../components/ui/ConfirmDialog";
 import EmptyState from "../components/ui/EmptyState";
 import FileDropzone from "../components/ui/FileDropzone";
 import FormField from "../components/ui/FormField";
@@ -173,8 +175,7 @@ type Evidence =
   | { kind: "new"; file: File; fingerprint: string; total: number | null };
 const NO_EVIDENCE: Evidence = { kind: "none" };
 const NO_TOTAL = "합계를 읽지 못했습니다. 금액을 직접 입력해 주세요.";
-const CONFIRM_DUPLICATE =
-  "이미 장부에 같은 증빙이 있습니다. 그래도 붙일까요? 중복 의심으로 표시되고, 해제 전에는 승인할 수 없습니다.";
+const NOT_ATTACHED = "임시저장은 했지만 증빙은 붙이지 않았습니다.";
 
 function TransactionForm({ ctx, year, data, editing }: { ctx: OrgContextValue; year: FiscalYear; data: Loaded; editing: boolean }) {
   const navigate = useNavigate();
@@ -259,9 +260,10 @@ function TransactionForm({ ctx, year, data, editing }: { ctx: OrgContextValue; y
     if (wasConfirming.current && !confirming) submitButton.current?.focus();
     wasConfirming.current = confirming;
   }, [confirming]);
-  // A save that finishes after the user left must not pull them back to its detail page
+  // A save that finishes after the user left must not pull them back to its detail page. Known in the very commit that
+  // takes the form away: leaving also answers an open question, and what follows the answer runs right after it
   const active = useRef(true);
-  useEffect(() => {
+  useLayoutEffect(() => {
     active.current = true;
     return () => {
       active.current = false;
@@ -460,7 +462,7 @@ function TransactionForm({ ctx, year, data, editing }: { ctx: OrgContextValue; y
     setFileKey((k) => k + 1);
   }
 
-  /** Bring the saved row's evidence in line with the form; false = the user declined a duplicate. */
+  /** Bring the saved row's evidence in line with the form; false = the user declined a duplicate, or left before saying. */
   async function syncEvidence(rowId: number, uid: string | null): Promise<boolean> {
     const ev = carryover || isRefund ? NO_EVIDENCE : evidence;
     let input: EvidenceInput | null = null;
@@ -484,7 +486,15 @@ function TransactionForm({ ctx, year, data, editing }: { ctx: OrgContextValue; y
         await attachEvidence(rowId, input);
       } catch (e) {
         if (!(e as Error).message.includes(DUPLICATE_EVIDENCE)) throw e;
-        if (!window.confirm(CONFIRM_DUPLICATE)) return false; // refused for certain: the row is unchanged
+        const ok =
+          active.current && // never asked on the screen they went to
+          (await confirmDialog({
+            title: "이미 장부에 같은 증빙이 있습니다",
+            message: "그래도 붙이면 중복 의심으로 표시되고, 해제 전에는 승인할 수 없습니다.",
+            confirmLabel: "그래도 붙이기",
+          })) &&
+          active.current;
+        if (!ok) return false; // refused for certain: the row is unchanged
         await attachEvidence(rowId, input, true);
       }
     } catch (e) {
@@ -532,6 +542,7 @@ function TransactionForm({ ctx, year, data, editing }: { ctx: OrgContextValue; y
 
   async function save(thenSubmit: boolean) {
     if (!valid || amountResult.value == null) return;
+    const from = document.activeElement as HTMLElement | null;
     const input: DraftInput = {
       id: savedId ?? (editing ? tx!.id : null),
       fiscal_year_id: tx && editing ? tx.fiscal_year_id : year.id,
@@ -567,8 +578,10 @@ function TransactionForm({ ctx, year, data, editing }: { ctx: OrgContextValue; y
       }
       if (!(await syncEvidence(newId, uid))) {
         // The draft is saved; the uploaded file stays for a retry, and nothing is submitted
-        setError("임시저장은 했지만 증빙은 붙이지 않았습니다. 다른 파일을 고르거나 다시 저장해 중복 의심으로 붙일 수 있습니다.");
-        setBusy(false);
+        if (!active.current) return void notify(NOT_ATTACHED); // no form left to say it in
+        setError(`${NOT_ATTACHED} 다른 파일을 고르거나 다시 저장해 중복 의심으로 붙일 수 있습니다.`);
+        flushSync(() => setBusy(false)); // the buttons are off while saving: only now can the keyboard go back
+        from?.focus();
         return;
       }
       if (thenSubmit) await submitTransaction(newId);

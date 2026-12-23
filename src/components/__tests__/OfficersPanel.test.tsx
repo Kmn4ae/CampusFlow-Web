@@ -8,6 +8,7 @@ import {
   approveMembershipRemoval, cancelMembershipRemoval, createOfficerInvite, listMembershipRemovals, listOfficerInvites, requestMembershipRemoval, resignMembership,
 } from "../../lib/db/officers";
 import { listYearOfficers } from "../../lib/db/org";
+import { answer, mountConfirm, moveAway } from "../../test/confirm";
 import { makeCtx, officer, role, year } from "../../test/orgFixtures";
 import type { FiscalYearClosing } from "../../types/closing";
 import type { MembershipRemoval, OfficerInvite } from "../../types/officers";
@@ -30,7 +31,7 @@ beforeEach(() => {
   for (const f of [resignMembership, cancelMembershipRemoval, approveMembershipRemoval]) vi.mocked(f).mockReset().mockResolvedValue();
   vi.mocked(requestMembershipRemoval).mockReset().mockResolvedValue(9);
   vi.mocked(notify).mockReset();
-  vi.spyOn(window, "confirm").mockReset().mockReturnValue(true);
+  mountConfirm();
   vi.mocked(loadWarningCounts).mockReset().mockResolvedValue(new Map());
 });
 
@@ -130,6 +131,7 @@ describe("사직과 해임", () => {
     await userEvent.click(button(open)!);
     fireEvent.change(screen.getByLabelText("사유"), { target: { value: reason } });
     await userEvent.click(button(send)!);
+    return answer(send); // the button of the question has the same name
   };
   beforeEach(() => {
     setOfficers(...people);
@@ -158,14 +160,14 @@ describe("사직과 해임", () => {
       fireEvent.change(form.getByLabelText("사유"), { target: { value: text } });
       expect((send as HTMLButtonElement).disabled, text.slice(0, 3)).toBe(!ok);
     }
-    vi.mocked(window.confirm).mockReturnValueOnce(false);
     await userEvent.click(send);
+    await answer("취소");
     expect(resignMembership).not.toHaveBeenCalled();
 
     fireEvent.change(form.getByLabelText("사유"), { target: { value: "  휴학  " } });
     setOfficers(...people.slice(0, 3));
     await userEvent.click(send);
-    expect(vi.mocked(window.confirm).mock.lastCall![0]).toMatch(/2026년도 서기 자리에서 사직.*사유: 휴학/s);
+    expect(await answer("사직하기")).toBe("서기 자리에서 사직할까요?\n2026년도 서기 권한이 즉시 회수되며 되돌릴 수 없습니다.\n\n사유: 휴학");
     expect(resignMembership).toHaveBeenCalledExactlyOnceWith(5, "휴학");
     await waitFor(() => expect(button("서기 사직")).toBeNull());
     expect(ctx.reload).toHaveBeenCalled();
@@ -174,6 +176,20 @@ describe("사직과 해임", () => {
     expect(listMembershipRemovals).toHaveBeenCalledTimes(2);
     expect(listOfficerInvites).toHaveBeenCalledTimes(2);
     expect(listClosings).toHaveBeenCalledTimes(2);
+  });
+
+  it("묻는 중에 연도가 바뀌면 사직하지 않는다", async () => {
+    const ctx = ctxAs("u4");
+    const { rerender } = await mount(ctx);
+    await userEvent.click(button("서기 사직")!);
+    fireEvent.change(screen.getByLabelText("사유"), { target: { value: "휴학" } });
+    await userEvent.click(button("사직하기")!);
+    await screen.findByRole("alertdialog");
+    rerender(<OfficersPanel ctx={{ ...ctx, year: ctx.years[1] }} />);
+    moveAway();
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).toBeNull());
+    await act(async () => {});
+    expect(resignMembership).not.toHaveBeenCalled();
   });
 
   it("거부되면 DB 문구를 보이고 쓰던 사유를 남기며, 캐시를 비우고 다시 읽는다", async () => {
@@ -197,8 +213,9 @@ describe("사직과 해임", () => {
     await userEvent.click(button("김총무 총무 해임 요청")!);
     expect(screen.getByText("해임 사유는 지워지지 않고 이후 연도 임원도 읽습니다. 다른 임원 1명이 승인해야 확정됩니다.")).toBeInTheDocument();
     setRemovals(removal());
-    await write("김총무 총무 해임 요청", " 회의 불참 ", "해임 요청하기");
-    expect(vi.mocked(window.confirm).mock.lastCall![0]).toMatch(/김총무님의 총무 자리 해임을 요청.*사유: 회의 불참/s);
+    expect(await write("김총무 총무 해임 요청", " 회의 불참 ", "해임 요청하기")).toBe(
+      "김총무님의 해임을 요청할까요?\n총무 자리의 해임은 다른 임원 1명이 승인하면 확정됩니다.\n\n사유: 회의 불참",
+    );
     expect(requestMembershipRemoval).toHaveBeenCalledExactlyOnceWith(4, "회의 불참");
     const list = within(await screen.findByRole("region", { name: "진행 중인 해임 요청" }));
     expect(list.getByText("김총무 · 총무")).toBeInTheDocument();
@@ -211,8 +228,7 @@ describe("사직과 해임", () => {
 
   it("긴 사유는 확인 창에서 줄인다", async () => {
     await mount(ctxAs("u2"));
-    await write("김총무 총무 해임 요청", "가".repeat(300), "해임 요청하기");
-    expect(vi.mocked(window.confirm).mock.lastCall![0]).toContain(`${"가".repeat(100)}…\n`);
+    expect(await write("김총무 총무 해임 요청", "가".repeat(300), "해임 요청하기")).toMatch(new RegExp(`사유: 가{100}…$`));
     expect(requestMembershipRemoval).toHaveBeenCalledWith(4, "가".repeat(300));
   });
 
@@ -231,13 +247,13 @@ describe("사직과 해임", () => {
     setRemovals(removal());
     await mount(ctxAs("u3"));
     await screen.findByRole("button", { name: "해임 승인" });
-    vi.mocked(window.confirm).mockReturnValueOnce(false);
     await userEvent.click(button("해임 승인")!);
+    await answer("취소");
     expect(approveMembershipRemoval).not.toHaveBeenCalled();
     setOfficers(people[0], people[1], people[3], gone(people[2]));
     setRemovals(removal({ status: "approved", approved_by: "u3", approved_at: "2026-12-23T04:00:00Z" }));
     await userEvent.click(button("해임 승인")!);
-    expect(vi.mocked(window.confirm).mock.lastCall![0]).toMatch(/김총무님을 총무 자리에서 해임.*되돌릴 수 없습니다/s);
+    expect(await answer("해임 승인")).toBe("김총무님의 해임을 승인할까요?\n승인하면 총무 권한이 즉시 회수되며 되돌릴 수 없습니다.");
     expect(approveMembershipRemoval).toHaveBeenCalledExactlyOnceWith(7);
     const history = within(await screen.findByRole("region", { name: "해임 요청 이력" }));
     expect(history.getByText("해임")).toBeInTheDocument();
@@ -245,15 +261,28 @@ describe("사직과 해임", () => {
     expect(screen.queryByRole("region", { name: "진행 중인 해임 요청" })).toBeNull();
   });
 
+  it("묻는 동안 같은 버튼을 또 눌러도 한 번만 묻고 한 번만 승인한다", async () => {
+    setRemovals(removal());
+    await mount(ctxAs("u3"));
+    const approve = await screen.findByRole("button", { name: "해임 승인" });
+    fireEvent.click(approve);
+    fireEvent.click(approve);
+    await answer("해임 승인");
+    await waitFor(() => expect(notify).toHaveBeenCalledWith("해임을 승인했습니다."));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    expect(approveMembershipRemoval).toHaveBeenCalledExactlyOnceWith(7);
+  });
+
   it("철회: 확인 뒤 보내고, 취소된 요청은 이력에 남는다", async () => {
     setRemovals(removal());
     await mount(ctxAs("u2"));
     await screen.findByRole("button", { name: "요청 철회" });
-    vi.mocked(window.confirm).mockReturnValueOnce(false);
     await userEvent.click(button("요청 철회")!);
+    expect(await answer("취소")).toBe("해임 요청을 철회할까요?\n김총무님의 총무 자리 해임 요청입니다.");
     expect(cancelMembershipRemoval).not.toHaveBeenCalled();
     setRemovals(removal({ status: "cancelled", cancelled_by: "u2", cancelled_at: "2026-12-23T04:00:00Z" }));
     await userEvent.click(button("요청 철회")!);
+    await answer("요청 철회");
     expect(cancelMembershipRemoval).toHaveBeenCalledExactlyOnceWith(7);
     const history = within(await screen.findByRole("region", { name: "해임 요청 이력" }));
     expect(history.getByRole("listitem")).toHaveTextContent("이학회 · 2026-12-23 12:00 요청 · 이학회 · 2026-12-23 13:00 취소");
@@ -291,6 +320,7 @@ describe("사직과 해임", () => {
     await mount(ctxAs("u2"));
     await screen.findByText(/마감 요청 중에는 사직하거나/);
     await userEvent.click(button("요청 철회")!);
+    await answer("요청 철회");
     expect(cancelMembershipRemoval).toHaveBeenCalledWith(7);
   });
 
@@ -403,6 +433,7 @@ describe("사직과 해임", () => {
     vi.mocked(listYearOfficers).mockRejectedValue(new Error("x"));
     setRemovals(removal({ status: "approved", approved_by: "u3", approved_at: "2026-12-23T04:00:00Z" }));
     await userEvent.click(button("해임 승인")!);
+    await answer("해임 승인");
     const alert = await screen.findByText(/임원 목록을 불러오지 못했습니다/);
     expect(screen.queryByRole("region", { name: "해임 요청 이력" })).toBeNull();
     expect(screen.getByText("해임 요청 진행 중")).toBeInTheDocument();

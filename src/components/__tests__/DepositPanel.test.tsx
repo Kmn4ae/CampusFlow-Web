@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { DepositMatch } from "../../lib/bankMatch";
 import { createFromDeposit, PartialDepositError } from "../../lib/db/deposits";
 import { listCategories } from "../../lib/db/ledger";
+import { answer, mountConfirm } from "../../test/confirm";
 import { makeCtx } from "../../test/orgFixtures";
 import type { BankRow } from "../../types/bank";
 import type { Category, Student, Transaction } from "../../types/ledger";
@@ -31,11 +32,17 @@ const renderPanel = (matches: DepositMatch[]) => {
   return onChanged;
 };
 
+/** Presses 만들기 and answers the question. */
+const make = async (n: number, button = `${n}건 만들기`) => {
+  await userEvent.click(screen.getByRole("button", { name: `선택한 ${n}건 만들기` }));
+  return answer(button);
+};
+
 beforeEach(() => {
   vi.mocked(notify).mockReset();
   vi.mocked(createFromDeposit).mockReset().mockResolvedValue(1);
   vi.mocked(listCategories).mockReset().mockResolvedValue([{ id: 3, student_fee: true, event_fee: false } as Category]);
-  vi.spyOn(window, "confirm").mockReturnValue(true);
+  mountConfirm();
 });
 
 describe("DepositPanel", () => {
@@ -52,8 +59,7 @@ describe("DepositPanel", () => {
     expect(screen.getByLabelText("홍길동001 입금 선택")).toBeChecked();
     expect(screen.getByLabelText("김철수 입금 선택")).not.toBeChecked();
     expect(screen.getByText(/학번 숫자 없이 이름만 같습니다/)).toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "선택한 1건 만들기" }));
-    expect(window.confirm).toHaveBeenCalledWith(expect.stringContaining("선택한 1건"));
+    expect(await make(1)).toBe("학생회비 거래 1건을 만들까요?\n선택한 입금마다 거래를 만들어 제출하고 은행 입금과 연결합니다.");
     await waitFor(() => expect(onChanged).toHaveBeenCalled());
     expect(createFromDeposit).toHaveBeenCalledTimes(1);
     expect(createFromDeposit).toHaveBeenCalledWith(expect.objectContaining({ yearId: 2, feeCategoryId: 3, student: A }));
@@ -61,9 +67,8 @@ describe("DepositPanel", () => {
   });
 
   it("확인을 취소하면 아무것도 만들지 않는다", async () => {
-    vi.mocked(window.confirm).mockReturnValue(false);
     const onChanged = renderPanel([match(1, "홍길동001", [A])]);
-    await userEvent.click(screen.getByRole("button", { name: "선택한 1건 만들기" }));
+    await make(1, "취소");
     expect(createFromDeposit).not.toHaveBeenCalled();
     expect(onChanged).not.toHaveBeenCalled();
   });
@@ -77,7 +82,7 @@ describe("DepositPanel", () => {
     expect(box).toBeEnabled();
     expect(box).not.toBeChecked(); // still the officer's decision
     await userEvent.click(box);
-    await userEvent.click(screen.getByRole("button", { name: "선택한 1건 만들기" }));
+    await make(1);
     await waitFor(() => expect(createFromDeposit).toHaveBeenCalledWith(expect.objectContaining({ student: B })));
   });
 
@@ -92,7 +97,7 @@ describe("DepositPanel", () => {
   it("첫 실패에서 멈추고(뒤 건은 만들지 않음) 어디서 멈췄는지 알리고, 목록은 다시 읽는다", async () => {
     vi.mocked(createFromDeposit).mockResolvedValueOnce(1).mockRejectedValueOnce(new Error("제출할 수 없습니다"));
     const onChanged = renderPanel([match(1, "홍길동001", [A]), match(2, "김철수002", [B]), match(3, "박영희003", [C])]);
-    await userEvent.click(screen.getByRole("button", { name: "선택한 3건 만들기" }));
+    await make(3);
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent("1건을 처리했습니다.");
     expect(alert).toHaveTextContent("김철수002 입금에서 멈췄습니다.");
@@ -105,7 +110,7 @@ describe("DepositPanel", () => {
   it("제출 뒤 은행 연결만 실패하면 거래 번호를 보이고 목록을 다시 읽어 연결 후보로 뜨게 한다", async () => {
     vi.mocked(createFromDeposit).mockRejectedValue(new PartialDepositError(77, new Error("연결할 수 없습니다")));
     const onChanged = renderPanel([match(1, "홍길동001", [A])]);
-    await userEvent.click(screen.getByRole("button", { name: "선택한 1건 만들기" }));
+    await make(1);
     expect(await screen.findByRole("alert")).toHaveTextContent("거래 #77는 제출되었으나 은행 연결에 실패했습니다. '거래 연결'에서 연결해 주세요.");
     expect(onChanged).toHaveBeenCalledTimes(1);
   });
@@ -113,7 +118,7 @@ describe("DepositPanel", () => {
   it("학생회비 항목이 없으면 아무것도 만들지 않고 알린다", async () => {
     vi.mocked(listCategories).mockResolvedValue([]);
     renderPanel([match(1, "홍길동001", [A])]);
-    await userEvent.click(screen.getByRole("button", { name: "선택한 1건 만들기" }));
+    await make(1);
     expect(await screen.findByRole("alert")).toHaveTextContent("학생회비 항목을 찾지 못했습니다.");
     expect(createFromDeposit).not.toHaveBeenCalled();
   });
@@ -133,7 +138,7 @@ describe("DepositPanel", () => {
     await userEvent.selectOptions(select, "2");
     expect(screen.getByLabelText("홍길동001 입금 선택")).toBeEnabled();
     await userEvent.click(screen.getByLabelText("홍길동001 입금 선택"));
-    await userEvent.click(screen.getByRole("button", { name: "선택한 1건 만들기" }));
+    await make(1);
     await waitFor(() => expect(createFromDeposit).toHaveBeenCalledWith(expect.objectContaining({ student: B })));
   });
 
@@ -144,12 +149,43 @@ describe("DepositPanel", () => {
       <MemoryRouter><DepositPanel ctx={makeCtx()} matches={matches} onChanged={onChanged} /></MemoryRouter>
     );
     const { rerender } = render(ui(list));
-    await userEvent.click(screen.getByRole("button", { name: "선택한 1건 만들기" }));
+    await make(1);
     await waitFor(() => expect(onChanged).toHaveBeenCalled());
     expect(screen.getByRole("button", { name: "선택한 1건 만들기" })).toBeDisabled();
     expect(screen.getByLabelText("홍길동001 입금 선택")).toBeDisabled();
     expect(createFromDeposit).toHaveBeenCalledTimes(1);
     rerender(ui([match(2, "김철수002", [B])])); // the reload arrived
+    expect(screen.getByRole("button", { name: "선택한 1건 만들기" })).toBeEnabled();
+  });
+
+  it("묻는 동안 목록이 새로 읽히면 만들지 않고 다시 확인하게 한다", async () => {
+    const onChanged = vi.fn();
+    const ui = () => <MemoryRouter><DepositPanel ctx={makeCtx()} matches={[match(1, "홍길동001", [A])]} onChanged={onChanged} /></MemoryRouter>;
+    const { rerender } = render(ui());
+    await userEvent.click(screen.getByRole("button", { name: "선택한 1건 만들기" }));
+    await screen.findByRole("alertdialog");
+    rerender(ui()); // a pairing that was still running ended: the list was read again
+    await answer("1건 만들기");
+    expect(await screen.findByRole("alert")).toHaveTextContent("묻는 동안 입금 목록이 새로 읽혀 만들지 않았습니다.");
+    expect(createFromDeposit).not.toHaveBeenCalled();
+    expect(onChanged).not.toHaveBeenCalled();
+    await make(1); // the new list is not locked
+    await waitFor(() => expect(createFromDeposit).toHaveBeenCalledTimes(1));
+  });
+
+  it("만드는 동안 목록이 새로 읽혀도, 끝난 뒤 다시 읽을 때까지 잠겨 있다", async () => {
+    let release: (id: number) => void = () => {};
+    vi.mocked(createFromDeposit).mockImplementationOnce(() => new Promise((r) => (release = r)));
+    const onChanged = vi.fn();
+    const ui = () => <MemoryRouter><DepositPanel ctx={makeCtx()} matches={[match(1, "홍길동001", [A])]} onChanged={onChanged} /></MemoryRouter>;
+    const { rerender } = render(ui());
+    await make(1);
+    await waitFor(() => expect(createFromDeposit).toHaveBeenCalledTimes(1));
+    rerender(ui()); // read before the transaction was made: the deposit is still on it
+    release(1);
+    await waitFor(() => expect(onChanged).toHaveBeenCalled());
+    expect(screen.getByRole("button", { name: "선택한 1건 만들기" })).toBeDisabled();
+    rerender(ui());
     expect(screen.getByRole("button", { name: "선택한 1건 만들기" })).toBeEnabled();
   });
 
@@ -159,7 +195,7 @@ describe("DepositPanel", () => {
       <MemoryRouter><DepositPanel ctx={makeCtx()} matches={matches} onChanged={vi.fn()} /></MemoryRouter>
     );
     const { rerender } = render(ui([match(1, "홍길동001", [A])]));
-    await userEvent.click(screen.getByRole("button", { name: "선택한 1건 만들기" }));
+    await make(1);
     expect(await screen.findByRole("alert")).toHaveTextContent("거래 #77");
     rerender(ui([])); // the reload: the submitted transaction left the list
     expect(screen.getByRole("alert")).toHaveTextContent("거래 #77");
@@ -174,7 +210,7 @@ describe("DepositPanel", () => {
     const view = render(
       <MemoryRouter><DepositPanel ctx={makeCtx()} matches={[match(1, "홍길동001", [A]), match(2, "김철수002", [B])]} onChanged={vi.fn()} /></MemoryRouter>,
     );
-    await userEvent.click(screen.getByRole("button", { name: "선택한 2건 만들기" }));
+    await make(2);
     await waitFor(() => expect(createFromDeposit).toHaveBeenCalledTimes(1));
     view.unmount();
     release(1);

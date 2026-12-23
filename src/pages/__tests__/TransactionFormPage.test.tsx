@@ -1,4 +1,4 @@
-import { cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -32,6 +32,7 @@ import { listClosings } from "../../lib/db/closing";
 import type { BudgetExecution, ExecutionLine } from "../../types/budget";
 import type { FiscalYearClosing } from "../../types/closing";
 import type { ReceiptOut } from "../../types/receipt";
+import { answer, mountConfirm, moveAway } from "../../test/confirm";
 import { makeCtx, role, year } from "../../test/orgFixtures";
 import type { Category, EventFee, EventParticipant, EventPayment, FeeData, LedgerEvent, Student, StudentPayment, Transaction } from "../../types/ledger";
 import { notify } from "../../components/Toast";
@@ -83,6 +84,7 @@ afterEach(() => {
 });
 
 beforeEach(() => {
+  mountConfirm();
   vi.mocked(listClosings).mockReset().mockResolvedValue({ closings: [], names: new Map() });
   vi.mocked(getBudgetExecution).mockReset().mockResolvedValue(null);
   vi.mocked(loadFeeData).mockResolvedValue({ students: [], fees: [], payments: [], entries: [], refunds: [], refundEntries: [] });
@@ -451,7 +453,6 @@ describe("TransactionFormPage", () => {
 
   it("중복 경고를 취소하면 제출하지 않고, 다시 저장하면 올린 파일을 재사용해 허용으로 붙인다", async () => {
     vi.mocked(attachEvidence).mockRejectedValueOnce(new Error("이미 장부에 같은 증빙이 있습니다"));
-    const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(false);
     const user = userEvent.setup();
     renderPage();
     await screen.findByLabelText("금액");
@@ -459,19 +460,71 @@ describe("TransactionFormPage", () => {
     await screen.findByDisplayValue("12000");
     await user.selectOptions(screen.getByLabelText("항목"), "2");
     await user.type(screen.getByLabelText("적요"), "회의 간식");
-    await user.click(screen.getByRole("button", { name: "저장 후 제출" }));
+    const submit = screen.getByRole("button", { name: "저장 후 제출" });
+    await user.click(submit);
+    expect(await answer("취소")).toBe("이미 장부에 같은 증빙이 있습니다\n그래도 붙이면 중복 의심으로 표시되고, 해제 전에는 승인할 수 없습니다.");
     expect(await screen.findByText(/증빙은 붙이지 않았습니다/)).toBeInTheDocument();
+    expect(submit).toHaveFocus(); // off while saving: the dialog cannot give it back
     expect(submitTransaction).not.toHaveBeenCalled();
 
     vi.mocked(attachEvidence).mockRejectedValueOnce(new Error("이미 장부에 같은 증빙이 있습니다"));
-    confirm.mockReturnValueOnce(true);
     await user.click(screen.getByRole("button", { name: "저장 후 제출" }));
+    await answer("그래도 붙이기");
     expect(await screen.findByText("상세 화면")).toBeInTheDocument();
     expect(uploadEvidence).toHaveBeenCalledTimes(1);
     expect(saveDraft).toHaveBeenLastCalledWith(expect.objectContaining({ id: 11 })); // same draft, not a second one
     expect(attachEvidence).toHaveBeenLastCalledWith(11, expect.objectContaining({ path: "me/evidence/f.jpg" }), true);
     expect(submitTransaction).toHaveBeenCalledWith(11);
-    confirm.mockRestore();
+  });
+
+  describe("중복 증빙이 확인되기 전에 화면을 떠나면", () => {
+    const start = async () => {
+      vi.mocked(notify).mockClear();
+      vi.mocked(submitTransaction).mockClear();
+      let refuse!: (e: Error) => void;
+      vi.mocked(attachEvidence).mockReturnValueOnce(new Promise((_, r) => (refuse = r)));
+      const user = userEvent.setup();
+      renderPage();
+      await screen.findByLabelText("금액");
+      await user.upload(screen.getByLabelText(/증빙/), photo());
+      await screen.findByDisplayValue("12000");
+      await user.selectOptions(screen.getByLabelText("항목"), "2");
+      await user.type(screen.getByLabelText("적요"), "회의 간식");
+      await user.click(screen.getByRole("button", { name: "저장 후 제출" }));
+      await waitFor(() => expect(attachEvidence).toHaveBeenCalledOnce());
+      return { refuse: () => act(async () => refuse(new Error("이미 장부에 같은 증빙이 있습니다"))), leave: () => user.click(screen.getByRole("link", { name: /장부/ })) };
+    };
+    const notAttached = async () => {
+      await waitFor(() => expect(notify).toHaveBeenCalledExactlyOnceWith("임시저장은 했지만 증빙은 붙이지 않았습니다."));
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+      expect(attachEvidence).toHaveBeenCalledOnce(); // never the second time, which would let the duplicate in
+      expect(submitTransaction).not.toHaveBeenCalled();
+    };
+
+    it("다른 화면 위에서 묻지 않고, 증빙을 붙이지 않았다고 알린다", async () => {
+      const { refuse, leave } = await start();
+      await leave();
+      await refuse();
+      await notAttached();
+    });
+
+    it("폼만 사라지고 창이 남았으면, 붙이라고 답해도 붙이지 않는다", async () => {
+      const { refuse, leave } = await start();
+      await refuse();
+      await screen.findByRole("alertdialog");
+      await leave();
+      await answer("그래도 붙이기");
+      await notAttached();
+    });
+
+    it("묻던 창은 닫히고, 증빙을 붙이지 않았다고 알린다", async () => {
+      const { refuse, leave } = await start();
+      await refuse();
+      await screen.findByRole("alertdialog");
+      await leave();
+      moveAway();
+      await notAttached();
+    });
   });
 
   it("수정본은 원본 증빙을 이어받고, 떼면 붙이지 않는다", async () => {
@@ -665,7 +718,6 @@ describe("학생 연결 (학생회비 수입)", () => {
 
   it("중복 증빙을 거절해 제출이 멈춰도 학생 연결은 이미 저장되어 있다", async () => {
     vi.mocked(attachEvidence).mockRejectedValueOnce(new Error("이미 장부에 같은 증빙이 있습니다"));
-    const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(false);
     const user = userEvent.setup();
     renderPage();
     await feeRow(user, "300000");
@@ -676,10 +728,12 @@ describe("학생 연결 (학생회비 수입)", () => {
     await user.type(screen.getByLabelText("2026000001 김가나 금액"), "300000");
     await user.click(screen.getByRole("button", { name: "저장 후 제출" }));
     await user.click(within(dialog()).getByRole("button", { name: "제출" }));
+    await screen.findByRole("alertdialog"); // over 제출 확인
+    await user.keyboard("{Escape}");
     expect(await screen.findByText(/증빙은 붙이지 않았습니다/)).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "저장 후 제출" })).toHaveFocus();
     expect(setPaymentLinks).toHaveBeenCalledWith(11, [{ student_id: 1, amount: 300000 }]);
     expect(submitTransaction).not.toHaveBeenCalled();
-    confirm.mockRestore();
   });
 
   it("연결 합이 거래 금액보다 크면 경고하고 저장할 수 없다", async () => {
@@ -975,7 +1029,6 @@ describe("참가자 연결 (행사 참가비 수입)", () => {
 
   it("중복 증빙을 거절해 제출이 멈춰도 참가자 연결은 이미 저장되어 있다", async () => {
     vi.mocked(attachEvidence).mockRejectedValueOnce(new Error("이미 장부에 같은 증빙이 있습니다"));
-    const confirm = vi.spyOn(window, "confirm").mockReturnValueOnce(false);
     const user = userEvent.setup();
     renderPage();
     await eventRow(user, "10000");
@@ -985,10 +1038,10 @@ describe("참가자 연결 (행사 참가비 수입)", () => {
     await user.type(screen.getByLabelText("2026000001 김가나 금액"), "10000");
     await user.click(screen.getByRole("button", { name: "저장 후 제출" }));
     await user.click(within(dialog()).getByRole("button", { name: "제출" }));
+    await answer("취소");
     expect(await screen.findByText(/증빙은 붙이지 않았습니다/)).toBeInTheDocument();
     expect(setEventPayments).toHaveBeenCalledWith(11, [{ participant_id: 10, amount: 10000 }]);
     expect(submitTransaction).not.toHaveBeenCalled();
-    confirm.mockRestore();
   });
 
   it("수정 화면은 기존 연결을 채우고, 연결을 못 불러오면 폼을 열지 않아 빈 목록으로 덮어쓰지 않는다", async () => {

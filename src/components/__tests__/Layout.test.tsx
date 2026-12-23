@@ -7,11 +7,12 @@ import { listClosings } from "../../lib/db/closing";
 import type { FiscalYearClosing } from "../../types/closing";
 import { LEDGER_CHANGED, listCategories, listEvents, listTransactions, loadFeeData, myInbox, myRequestInbox } from "../../lib/db/ledger";
 import { allowMotion } from "../../test/motion";
-import { makeCtx, org, role } from "../../test/orgFixtures";
+import { makeCtx, org, role, year } from "../../test/orgFixtures";
 import type { BankRow } from "../../types/bank";
 import type { ChangeRequest, Transaction } from "../../types/ledger";
 import type { OrgContextValue } from "../../types/org";
 import Layout from "../Layout";
+import { confirmDialog } from "../ui/ConfirmDialog";
 
 vi.mock("../../lib/db/ledger");
 vi.mock("../../lib/db/bank");
@@ -529,6 +530,63 @@ describe("Layout", () => {
     renderLayout(makeCtx());
     await waitFor(() => expect(myInbox).toHaveBeenCalled());
     expect(screen.getByRole("button", { name: "알림" })).toBeInTheDocument();
+  });
+
+  describe("묻는 중에 자리를 옮기면 확인 창은 '아니요'로 닫힌다", () => {
+    let go!: NavigateFunction;
+    const Page = () => ((go = useNavigate()), null);
+    const ui = (ctx: OrgContextValue) => (
+      <MemoryRouter initialEntries={["/ledger/3", "/settings"]} initialIndex={1}>
+        <Routes>
+          <Route element={<Layout ctx={ctx} email="me@x.kr" onSignOut={vi.fn()} />}>
+            <Route path="*" element={<Page />} />
+          </Route>
+        </Routes>
+      </MemoryRouter>
+    );
+    const open = (ctx = makeCtx()) => {
+      const view = render(ui(ctx));
+      const answered = vi.fn();
+      act(() => void confirmDialog({ title: "실행할까요?", message: "설명" }).then(answered));
+      expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+      return { ...view, answered, refused: () => waitFor(() => expect(answered).toHaveBeenCalledExactlyOnceWith(false)) };
+    };
+
+    it.each([
+      ["다른 화면", "/ledger"],
+      ["뒤로 가기", -1],
+      ["같은 화면의 다른 구역(#)", "/settings#officers"],
+      ["같은 화면의 다른 내용(?)", "/settings?like=7"],
+    ] as const)("%s", async (_, to) => {
+      const { refused } = open();
+      act(() => void go(to as string));
+      await refused();
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+    });
+
+    it.each([
+      ["다른 연도", makeCtx({ year: year(1, 2025) })],
+      ["다른 학과", makeCtx({ organization: { ...org, id: 9 } })],
+    ])("%s", async (_, next) => {
+      const { rerender, refused } = open();
+      rerender(ui(next));
+      await refused();
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+    });
+
+    it("로그아웃(화면 전체가 사라짐)", async () => {
+      const { unmount, refused } = open();
+      unmount();
+      await refused();
+    });
+
+    it("같은 연도·학과를 새로 읽은 것만으로는 닫히지 않는다", async () => {
+      const { rerender, answered } = open();
+      rerender(ui(makeCtx({ organization: { ...org } }))); // new objects, same ids
+      await act(async () => {});
+      expect(screen.getByRole("alertdialog")).toBeInTheDocument();
+      expect(answered).not.toHaveBeenCalled();
+    });
   });
 
   describe("마감 요청 중 동결 안내", () => {

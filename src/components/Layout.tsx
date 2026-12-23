@@ -15,6 +15,7 @@ import Alert from "./ui/Alert";
 import Badge from "./ui/Badge";
 import BrandMark from "./ui/BrandMark";
 import Button from "./ui/Button";
+import ConfirmDialog from "./ui/ConfirmDialog";
 import FormField from "./ui/FormField";
 import Select from "./ui/Select";
 import { READ_ONLY_LABELS, type OrgContextValue } from "../types/org";
@@ -90,7 +91,7 @@ export default function Layout({
 }) {
   const { organizations, organization, years, year, myRoles, readOnlyReason } = ctx;
   const yearId = year?.id;
-  const { pathname } = useLocation();
+  const { pathname, key } = useLocation();
   // 승인 요청 badge and the bell: my transactions and change requests waiting, none on failure
   const [waiting, setWaiting] = useState({ transactions: 0, requests: 0 });
   // Bumped after every ledger write (a sign-off may empty the inbox in place) and when the tab is shown again (someone
@@ -445,6 +446,8 @@ export default function Layout({
         )}
       </aside>
       <Toast />
+      {/* Any move elsewhere is a no: what was asked on one screen, in one year or department, must not run in the next */}
+      <ConfirmDialog scope={`${key}:${organization?.id}:${yearId}`} />
     </div>
   );
 }

@@ -19,6 +19,7 @@ import Alert from "./ui/Alert";
 import Badge from "./ui/Badge";
 import Button from "./ui/Button";
 import Card, { CARD } from "./ui/Card";
+import { confirmDialog } from "./ui/ConfirmDialog";
 import FormField from "./ui/FormField";
 import { Table, Td, Th } from "./ui/Table";
 import Textarea from "./ui/Textarea";
@@ -128,25 +129,44 @@ function YearOfficers({ ctx, year }: { ctx: OrgContextValue; year: FiscalYear })
     }
   }
 
-  function submit(o: Officer, reason: string) {
+  async function submit(o: Officer, reason: string) {
     const { id } = o.membership;
     if (canResign(o, userId)) {
-      const ask = `${year.year}년도 ${o.role.name} 자리에서 사직합니다. 이 역할의 권한이 즉시 회수되며 되돌릴 수 없습니다.\n\n사유: ${brief(reason)}\n\n사직할까요?`;
-      if (window.confirm(ask)) void run(() => resignMembership(id, reason), `${o.role.name} 자리에서 사직했습니다.`);
+      const ok = await confirmDialog({
+        title: `${o.role.name} 자리에서 사직할까요?`,
+        message: `${year.year}년도 ${o.role.name} 권한이 즉시 회수되며 되돌릴 수 없습니다.\n\n사유: ${brief(reason)}`,
+        confirmLabel: "사직하기",
+        tone: "danger",
+      });
+      if (ok) void run(() => resignMembership(id, reason), `${o.role.name} 자리에서 사직했습니다.`);
     } else {
-      const ask = `${nameOf(o)}님의 ${o.role.name} 자리 해임을 요청합니다. 다른 임원 1명이 승인하면 확정됩니다.\n\n사유: ${brief(reason)}\n\n요청할까요?`;
-      if (window.confirm(ask)) void run(() => requestMembershipRemoval(id, reason), "해임을 요청했습니다. 다른 임원의 승인을 기다립니다.");
+      const ok = await confirmDialog({
+        title: `${nameOf(o)}님의 해임을 요청할까요?`,
+        message: `${o.role.name} 자리의 해임은 다른 임원 1명이 승인하면 확정됩니다.\n\n사유: ${brief(reason)}`,
+        confirmLabel: "해임 요청하기",
+        tone: "danger",
+      });
+      if (ok) void run(() => requestMembershipRemoval(id, reason), "해임을 요청했습니다. 다른 임원의 승인을 기다립니다.");
     }
   }
 
-  function approve(r: MembershipRemoval) {
-    const ask = `${who(r.target_user_id)}님을 ${seatOf(r)} 자리에서 해임합니다. 승인하면 권한이 즉시 회수되며 되돌릴 수 없습니다. 승인할까요?`;
-    if (window.confirm(ask)) void run(() => approveMembershipRemoval(r.id), "해임을 승인했습니다.");
+  async function approve(r: MembershipRemoval) {
+    const ok = await confirmDialog({
+      title: `${who(r.target_user_id)}님의 해임을 승인할까요?`,
+      message: `승인하면 ${seatOf(r)} 권한이 즉시 회수되며 되돌릴 수 없습니다.`,
+      confirmLabel: "해임 승인",
+      tone: "danger",
+    });
+    if (ok) void run(() => approveMembershipRemoval(r.id), "해임을 승인했습니다.");
   }
 
-  function withdraw(r: MembershipRemoval) {
-    if (!window.confirm(`${who(r.target_user_id)}님의 ${seatOf(r)} 자리 해임 요청을 철회할까요?`)) return;
-    void run(() => cancelMembershipRemoval(r.id), "해임 요청을 철회했습니다.");
+  async function withdraw(r: MembershipRemoval) {
+    const ok = await confirmDialog({
+      title: "해임 요청을 철회할까요?",
+      message: `${who(r.target_user_id)}님의 ${seatOf(r)} 자리 해임 요청입니다.`,
+      confirmLabel: "요청 철회",
+    });
+    if (ok) void run(() => cancelMembershipRemoval(r.id), "해임 요청을 철회했습니다.");
   }
 
   return (
@@ -211,7 +231,7 @@ function YearOfficers({ ctx, year }: { ctx: OrgContextValue; year: FiscalYear })
             }
             action={canResign(target, userId) ? "사직하기" : "해임 요청하기"}
             busy={busy}
-            onSubmit={(reason) => submit(target, reason)}
+            onSubmit={(reason) => void submit(target, reason)}
             onClose={() => setFormId(null)}
           />
         )}
@@ -240,10 +260,10 @@ function YearOfficers({ ctx, year }: { ctx: OrgContextValue; year: FiscalYear })
                     {changeable && block && <p className="text-warning">{block}</p>}
                     <div className="flex flex-wrap gap-2">
                       {changeable && canApproveRemoval(r, userId, officers) && (
-                        <Button variant="danger" size="sm" disabled={busy} onClick={() => approve(r)}>해임 승인</Button>
+                        <Button variant="danger" size="sm" disabled={busy} onClick={() => void approve(r)}>해임 승인</Button>
                       )}
                       {canWithdrawRemoval(r, userId, officers) && (
-                        <Button size="sm" disabled={busy} onClick={() => withdraw(r)}>요청 철회</Button>
+                        <Button size="sm" disabled={busy} onClick={() => void withdraw(r)}>요청 철회</Button>
                       )}
                     </div>
                   </Card>
