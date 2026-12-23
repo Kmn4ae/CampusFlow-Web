@@ -717,6 +717,7 @@ describe("인수인계 확인: 넘겨받는 연도", () => {
     await userEvent.type(await screen.findByLabelText("인계 메모"), "2027년의 메모");
     vi.mocked(acknowledgeHandover).mockReturnValue(new Promise((_, rej) => (refuse = rej)));
     await userEvent.click(form()!);
+    await answer("인계 확인");
     // 2028 takes over 2027: its confirmations answer late
     const y2028 = year(4, 2028);
     vi.mocked(listClosings).mockImplementation(async (id) => ({
