@@ -288,7 +288,8 @@ function CategoryTable({ title, rows }: { title: string; rows: PublicCategorySum
               </tr>
             ))}
             <tr className="bg-surface/50 font-semibold print:bg-slate-50">
-              <Th scope="row" className={HEAD}>
+              {/* The row is shaded already: the cell's own shade on top would make it darker than the rest */}
+              <Th scope="row" className={`${HEAD} not-print:bg-transparent!`}>
                 합계
               </Th>
               <Td numeric className={TD}>{rows.reduce((n, r) => n + r.count, 0)}</Td>

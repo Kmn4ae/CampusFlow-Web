@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter, Route, Routes } from "react-router";
+import { MemoryRouter, Route, Routes, useNavigate, type NavigateFunction } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { countEvidenceNeeded, listBankRows } from "../../lib/db/bank";
 import { listClosings } from "../../lib/db/closing";
@@ -32,23 +32,25 @@ beforeEach(() => {
 const waiting = (id: number) =>
   ({ id, kind: "expense", summary: `회의 간식 ${id}`, amount: 1000, occurred_on: "2026-04-01", status: "confirming" }) as Transaction;
 
+const layout = (ctx: OrgContextValue, path = "/", onSignOut = vi.fn()) => (
+  <MemoryRouter initialEntries={[path]}>
+    <Routes>
+      <Route element={<Layout ctx={ctx} email="me@x.kr" onSignOut={onSignOut} />}>
+        <Route index element={<p>대시보드 본문</p>} />
+        <Route path="ledger" element={<p>장부 목록 본문</p>} />
+        <Route path="ledger/:id" element={<p>장부 본문</p>} />
+        <Route path="settings" element={<p>설정 본문</p>} />
+        <Route path="inbox" element={<p>승인 요청 본문</p>} />
+        <Route path="ledger/bank" element={<p>은행 대조 본문</p>} />
+        <Route path="ledger/closing" element={<p>마감 본문</p>} />
+      </Route>
+    </Routes>
+  </MemoryRouter>
+);
+
 function renderLayout(ctx: OrgContextValue, path = "/") {
   const onSignOut = vi.fn();
-  render(
-    <MemoryRouter initialEntries={[path]}>
-      <Routes>
-        <Route element={<Layout ctx={ctx} email="me@x.kr" onSignOut={onSignOut} />}>
-          <Route index element={<p>대시보드 본문</p>} />
-          <Route path="ledger" element={<p>장부 목록 본문</p>} />
-          <Route path="ledger/:id" element={<p>장부 본문</p>} />
-          <Route path="settings" element={<p>설정 본문</p>} />
-          <Route path="inbox" element={<p>승인 요청 본문</p>} />
-          <Route path="ledger/bank" element={<p>은행 대조 본문</p>} />
-          <Route path="ledger/closing" element={<p>마감 본문</p>} />
-        </Route>
-      </Routes>
-    </MemoryRouter>,
-  );
+  render(layout(ctx, path, onSignOut));
   return onSignOut;
 }
 
@@ -234,6 +236,7 @@ describe("Layout", () => {
     for (const close of [
       () => userEvent.click(toggle),
       () => userEvent.click(screen.getByText("대시보드 본문")),
+      () => userEvent.click(document.querySelector("header")!), // the bare part of the top bar
       () => userEvent.click(document.getElementById("notifications")!.previousElementSibling!),
       () => userEvent.keyboard("{Escape}"),
       () => userEvent.click(screen.getByRole("link", { name: "대시보드" })), // the screen it is already on
@@ -248,6 +251,51 @@ describe("Layout", () => {
     expect(toggle).toHaveAttribute("aria-expanded", "true");
     await userEvent.keyboard("{Escape}");
     expect(toggle).toHaveFocus();
+  });
+
+  it("모바일 메뉴에는 키보드로도 들어간다: 톱 바를 지나는 동안 열려 있고, 본문으로 나가면 닫힌다", async () => {
+    renderLayout(makeCtx());
+    const toggle = screen.getByRole("button", { name: "메뉴" });
+    await userEvent.click(toggle);
+    for (const next of [screen.getByRole("link", { name: /CampusFlow/ }), screen.getByRole("button", { name: "알림" }), screen.getByRole("button", { name: "내 정보" }), screen.getByLabelText("회계연도")]) {
+      await userEvent.tab();
+      expect(next).toHaveFocus();
+      expect(toggle).toHaveAttribute("aria-expanded", "true");
+    }
+    fireEvent.focusIn(screen.getByText("대시보드 본문"));
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("뒤로 가기로 화면이 바뀌어도 열린 메뉴는 닫힌다", async () => {
+    let go!: NavigateFunction;
+    const Page = () => ((go = useNavigate()), null);
+    render(
+      <MemoryRouter initialEntries={["/ledger", "/"]}>
+        <Routes>
+          <Route element={<Layout ctx={makeCtx()} email="me@x.kr" onSignOut={vi.fn()} />}>
+            <Route path="*" element={<Page />} />
+          </Route>
+        </Routes>
+      </MemoryRouter>,
+    );
+    const toggle = screen.getByRole("button", { name: "메뉴" });
+    await userEvent.click(toggle);
+    act(() => void go(-1));
+    await waitFor(() => expect(toggle).toHaveAttribute("aria-expanded", "false"));
+  });
+
+  it("모바일 메뉴에서 연도를 바꿔도 메뉴는 열려 있다(초점이 있는 연도 선택이 사라지지 않게)", async () => {
+    const ctx = makeCtx();
+    const { rerender } = render(layout(ctx));
+    const toggle = screen.getByRole("button", { name: "메뉴" });
+    await userEvent.click(toggle);
+    rerender(layout({ ...ctx, year: ctx.years[1] }));
+    expect(screen.getByLabelText("회계연도")).toHaveValue("1");
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    // The other panels are about the year that was on screen
+    await userEvent.click(screen.getByRole("button", { name: "내 정보" }));
+    rerender(layout(ctx));
+    expect(screen.queryByRole("dialog", { name: "내 정보" })).toBeNull();
   });
 
   it("톱 바에 로고 하나와 '나의 역할'(겸직이면 모두)을 보여준다", () => {

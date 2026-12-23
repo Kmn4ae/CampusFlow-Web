@@ -132,10 +132,12 @@ export default function Layout({
   const frozen = useFrozenYear(ctx, `${writes}:${pathname}`);
   const alerts = pending + evidence + deposits;
   // One top-bar panel at a time: the menu (a phone keeps it closed), the notification drawer or my profile. Its button
-  // toggles it; a click or the keyboard going elsewhere, Esc, or moving to another screen or year closes it.
+  // toggles it; a click or the keyboard going elsewhere, Esc, or moving to another screen or year closes it. Only the menu
+  // outlives a new year: the year is chosen in it.
   type Panel = "menu" | "notifications" | "profile";
   const [panel, setPanel] = useState<Panel | null>(null);
   const toggle = (p: Panel) => setPanel((cur) => (cur === p ? null : p));
+  const header = useRef<HTMLElement>(null);
   const menu = useRef<HTMLElement>(null);
   const menuButton = useRef<HTMLButtonElement>(null);
   const drawer = useRef<HTMLElement>(null);
@@ -147,11 +149,14 @@ export default function Layout({
   const drawerOpen = panel === "notifications";
   const covered = menuOpen || drawerOpen;
   const dimmed = usePresence(covered); // the backdrop fades out before it goes
-  useEffect(() => setPanel(null), [pathname, yearId]);
+  useEffect(() => setPanel(null), [pathname]);
+  useEffect(() => setPanel((p) => (p === "menu" ? p : null)), [yearId]);
   useEffect(() => {
     if (!panel) return;
     const away = (e: Event) => {
       const t = e.target as Node;
+      // From its button into the menu, the keyboard goes through the rest of the top bar
+      if (panel === "menu" && e.type === "focusin" && header.current?.contains(t)) return;
       // The backdrop closes on its click, not here: gone at pointerdown, the click would land on what is under it
       if (![menu, menuButton, drawer, bell, profile, backdrop].some((r) => r.current?.contains(t))) setPanel(null);
     };
@@ -211,7 +216,7 @@ export default function Layout({
       >
         본문으로 건너뛰기
       </a>
-      <header className="sticky top-0 z-30 flex h-14 items-center justify-between gap-2 border-b border-surface-muted bg-card/90 px-3 backdrop-blur-sm sm:px-4 print:hidden">
+      <header ref={header} className="sticky top-0 z-30 flex h-14 items-center justify-between gap-2 border-b border-surface-muted bg-card/90 px-3 backdrop-blur-sm sm:px-4 print:hidden">
         <div className="flex shrink-0 items-center gap-1 sm:gap-2">
           <button
             ref={menuButton}

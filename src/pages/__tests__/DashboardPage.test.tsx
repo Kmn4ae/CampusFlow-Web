@@ -1,4 +1,4 @@
-import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -152,6 +152,18 @@ describe("DashboardPage", () => {
     expect(screen.getByRole("img", { name: `월별 누적 잔액 추이, ${last} 말 700원` })).toBeInTheDocument();
     expect(within(screen.getByRole("list", { name: "월별 금액" })).getAllByRole("listitem")).toHaveLength(count);
     expect(within(screen.getByRole("table", { name: "월별 수입·지출 요약" })).getAllByRole("row")).toHaveLength(count + 1);
+  });
+
+  it("그래프의 마지막 달을 가리킨 채 달 수가 적은 연도로 옮겨도 화면이 깨지지 않는다", async () => {
+    vi.setSystemTime("2026-06-30T15:30:00Z");
+    vi.mocked(listLedgerEntries).mockResolvedValue([tx(1, "carryover", 1000)]);
+    const ctx = makeCtx();
+    const { rerender } = renderDash({ ...ctx, year: ctx.years[1] }); // 2025: over, all twelve months
+    await userEvent.click(await screen.findByRole("button", { name: /현재 잔액/ }));
+    fireEvent.mouseEnter(within(screen.getByRole("list", { name: "월별 금액" })).getAllByRole("listitem")[11]);
+    expect(screen.getByRole("tooltip")).toBeInTheDocument();
+    rerender(<MemoryRouter><DashboardPage ctx={ctx} /></MemoryRouter>); // 2026: five so far
+    expect(await screen.findByRole("button", { name: /현재 잔액/ })).toBeInTheDocument();
   });
 
   it("최근 승인 거래는 이월금을 뺀 수입·지출 5건을 거래일이 늦은 순(같은 날은 나중에 적은 순)으로 보인다", async () => {

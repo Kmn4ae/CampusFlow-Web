@@ -103,7 +103,8 @@ function BalanceLine({ rows }: { rows: MonthRow[] }) {
               />
             ))}
           </ul>
-          {at != null && (
+          {/* Another year can have fewer months than the one the pointer was on */}
+          {at != null && rows[at] && (
             <div
               role="tooltip"
               className={`pointer-events-none absolute top-1 z-10 whitespace-nowrap rounded-md bg-ink px-2 py-1 text-xs tabular-nums text-white shadow ${
