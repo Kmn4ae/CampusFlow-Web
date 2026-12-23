@@ -24,6 +24,16 @@ export function listOfficerInvites(orgId: number): Promise<InviteList> {
   });
 }
 
+/** The user id of whoever manages the year's invites, as the database decides it. For the next year, whose officers and removals
+ * cannot be read from this one. null = nobody, or a year the caller has no part in. */
+export function getYearInviteManager(yearId: number): Promise<string | null> {
+  return cached(`invite_manager:${yearId}`, async () => {
+    const { data, error } = await supabase.rpc("get_year_invite_manager", { p_year: yearId });
+    if (error) throw new Error("초대 권한을 확인하지 못했습니다. 잠시 후 다시 시도해 주세요.");
+    return (data as string | null) ?? null;
+  });
+}
+
 /** The year's invite manager only (lib/officers.ts inviteManager). The token in the answer is never shown again. */
 export function createOfficerInvite(yearId: number, roleId: number, email: string): Promise<CreatedInvite> {
   return write<CreatedInvite>("create_officer_invite", { p_year: yearId, p_role_id: roleId, p_target_email: email });
