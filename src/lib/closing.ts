@@ -97,9 +97,12 @@ export interface CheckRow {
 }
 
 const won = (n: number) => `${n.toLocaleString("ko-KR")}원`;
-/** "1,230,000원, 차액 -4,000원 (은행 − 장부)": the same sign as on the bank reconciliation sheet. */
-export const bankBalanceText = (bank: number, diff: number) =>
-  `${won(bank)}, ${diff === 0 ? "장부와 일치" : `차액 ${diff > 0 ? "+" : ""}${won(diff)} (은행 − 장부)`}`;
+/** "1,230,000원, 차액 -4,000원 (은행 − 장부)": the same sign as on the bank reconciliation sheet. It subtracts the two
+ *  balances itself, because balance_diff_krw has the opposite sign until Engine 20261231 is applied. */
+export function bankBalanceText(bank: number, ledger: number): string {
+  const diff = bank - ledger;
+  return `${won(bank)}, ${diff === 0 ? "장부와 일치" : `차액 ${diff > 0 ? "+" : ""}${won(diff)} (은행 − 장부)`}`;
+}
 
 /** The readiness as screen rows: the hard blocks first, then the warnings that need a note. */
 export function checkRows(r: ClosingReadiness): CheckRow[] {
@@ -145,7 +148,7 @@ export function checkRows(r: ClosingReadiness): CheckRow[] {
       detail:
         r.balance_diff_krw === 0
           ? `일치 (${won(r.bank_ending_balance_krw)})`
-          : `은행 ${bankBalanceText(r.bank_ending_balance_krw, r.balance_diff_krw)}`,
+          : `은행 ${bankBalanceText(r.bank_ending_balance_krw, r.closing_balance_krw)}`,
     });
   }
   return rows;

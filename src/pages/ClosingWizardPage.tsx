@@ -202,9 +202,9 @@ function Facts({ closing, names }: { closing: FiscalYearClosing; names: Map<stri
       <div>
         <dt className="inline text-ink-muted">은행 잔액 </dt>
         <dd className="inline">
-          {closing.bank_ending_balance_krw == null || closing.balance_diff_krw == null
+          {closing.bank_ending_balance_krw == null
             ? "은행 원장 없음"
-            : bankBalanceText(closing.bank_ending_balance_krw, closing.balance_diff_krw)}
+            : bankBalanceText(closing.bank_ending_balance_krw, closing.closing_balance_krw)}
         </dd>
       </div>
       {closing.reported_bank_balance_krw != null && (

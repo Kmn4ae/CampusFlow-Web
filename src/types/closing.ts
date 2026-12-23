@@ -14,7 +14,7 @@ export interface FiscalYearClosing {
   duplicate_suspect_count: number; // CHK-04
   unlinked_bank_row_count: number; // CHK-04
   bank_ending_balance_krw: number | null; // CHK-05; null when the organization has no bank rows
-  balance_diff_krw: number | null; // bank minus ledger (Engine 20261231); null together with the balance above
+  balance_diff_krw: number | null; // bank minus ledger (the opposite before Engine 20261231); null together with the balance above
   reported_bank_balance_krw: number | null;
   requested_by: string;
   requested_at: string;
