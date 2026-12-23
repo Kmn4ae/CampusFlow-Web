@@ -59,16 +59,18 @@ const approved: Transaction = {
 };
 const ev = (id: number, name: string, hidden = false): LedgerEvent => ({ id, org_id: 1, fiscal_year_id: 2, name, hidden, created_at: "" });
 
-function renderPage(ctx = makeCtx(), path = "/ledger/new") {
-  render(
+function renderPage(first = makeCtx(), path = "/ledger/new") {
+  const page = (ctx: typeof first) => (
     <MemoryRouter initialEntries={[path]}>
       <Routes>
         <Route path="/ledger/new" element={<TransactionFormPage ctx={ctx} />} />
         <Route path="/ledger/:id/edit" element={<TransactionFormPage ctx={ctx} />} />
         <Route path="/ledger/:id" element={<p>상세 화면</p>} />
       </Routes>
-    </MemoryRouter>,
+    </MemoryRouter>
   );
+  const { rerender } = render(page(first));
+  return { change: (ctx: typeof first) => rerender(page(ctx)) };
 }
 
 const closed2025 = [year(2, 2026), year(1, 2025, { status: "closed" })];
@@ -484,7 +486,7 @@ describe("TransactionFormPage", () => {
       let refuse!: (e: Error) => void;
       vi.mocked(attachEvidence).mockReturnValueOnce(new Promise((_, r) => (refuse = r)));
       const user = userEvent.setup();
-      renderPage();
+      const { change } = renderPage();
       await screen.findByLabelText("금액");
       await user.upload(screen.getByLabelText(/증빙/), photo());
       await screen.findByDisplayValue("12000");
@@ -492,7 +494,7 @@ describe("TransactionFormPage", () => {
       await user.type(screen.getByLabelText("적요"), "회의 간식");
       await user.click(screen.getByRole("button", { name: "저장 후 제출" }));
       await waitFor(() => expect(attachEvidence).toHaveBeenCalledOnce());
-      return { refuse: () => act(async () => refuse(new Error("이미 장부에 같은 증빙이 있습니다"))), leave: () => user.click(screen.getByRole("link", { name: /장부/ })) };
+      return { change, refuse: () => act(async () => refuse(new Error("이미 장부에 같은 증빙이 있습니다"))), leave: () => user.click(screen.getByRole("link", { name: /장부/ })) };
     };
     const notAttached = async () => {
       await waitFor(() => expect(notify).toHaveBeenCalledExactlyOnceWith("임시저장은 했지만 증빙은 붙이지 않았습니다."));
@@ -504,6 +506,13 @@ describe("TransactionFormPage", () => {
     it("다른 화면 위에서 묻지 않고, 증빙을 붙이지 않았다고 알린다", async () => {
       const { refuse, leave } = await start();
       await leave();
+      await refuse();
+      await notAttached();
+    });
+
+    it("같은 화면에서 연도만 바꿔도 새 연도 위에서 묻지 않는다", async () => {
+      const { refuse, change } = await start();
+      change(makeCtx({ year: year(3, 2027) }));
       await refuse();
       await notAttached();
     });
