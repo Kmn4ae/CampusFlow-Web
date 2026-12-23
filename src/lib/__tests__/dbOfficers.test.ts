@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { cached, clearDbCache } from "../db/cache";
 import {
-  acceptOfficerInvite, approveMembershipRemoval, cancelMembershipRemoval, cancelOfficerInvite, createOfficerInvite, listMembershipRemovals,
-  listOfficerInvites, previewOfficerInvite, requestMembershipRemoval, resignMembership,
+  acceptOfficerInvite, approveMembershipRemoval, cancelMembershipRemoval, cancelOfficerInvite, createOfficerInvite, getYearInviteManager,
+  listMembershipRemovals, listOfficerInvites, previewOfficerInvite, requestMembershipRemoval, resignMembership,
 } from "../db/officers";
 import { supabase } from "../supabase";
 
@@ -46,6 +46,21 @@ describe("임원 초대 래퍼", () => {
   it("목록 읽기 실패는 한국어 오류", async () => {
     tables.officer_invites = { data: null, error: { message: "x" } };
     await expect(listOfficerInvites(1)).rejects.toThrow("초대 목록을 불러오지 못했습니다");
+  });
+  it("초대 관리자: 연도로 묻고, null은 null, 연도마다 따로 캐시하며 쓰기가 비운다", async () => {
+    await expect(getYearInviteManager(7)).resolves.toBeNull();
+    expect(supabase.rpc).toHaveBeenCalledWith("get_year_invite_manager", { p_year: 7 });
+    vi.mocked(supabase.rpc).mockResolvedValue({ data: "u9", error: null } as never);
+    await expect(getYearInviteManager(7)).resolves.toBeNull();
+    await expect(getYearInviteManager(8)).resolves.toBe("u9");
+    await cancelOfficerInvite(5);
+    await expect(getYearInviteManager(7)).resolves.toBe("u9");
+  });
+  it("초대 관리자를 읽지 못하면 권한 없음(null)이 아니라 오류이고, 다시 물을 수 있다", async () => {
+    vi.mocked(supabase.rpc).mockResolvedValue({ data: null, error: { message: "Could not find the function" } } as never);
+    await expect(getYearInviteManager(7)).rejects.toThrow("초대 권한을 확인하지 못했습니다");
+    vi.mocked(supabase.rpc).mockResolvedValue({ data: "u9", error: null } as never);
+    await expect(getYearInviteManager(7)).resolves.toBe("u9");
   });
   it("만들기·취소의 RPC 이름과 인자", async () => {
     vi.mocked(supabase.rpc).mockResolvedValue({ data: { id: 1, token: "t" }, error: null } as never);

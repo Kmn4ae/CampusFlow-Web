@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useFrozenYear } from "../../hooks/useFrozenYear";
 import { cached, clearDbCache } from "../../lib/db/cache";
 import { listClosings, prepareNextFiscalYear } from "../../lib/db/closing";
-import { cancelOfficerInvite, createOfficerInvite, listOfficerInvites } from "../../lib/db/officers";
+import { cancelOfficerInvite, createOfficerInvite, getYearInviteManager, listOfficerInvites } from "../../lib/db/officers";
 import { listYearOfficers } from "../../lib/db/org";
 import { makeCtx, officer, role, year } from "../../test/orgFixtures";
 import type { CreatedInvite, OfficerInvite } from "../../types/officers";
@@ -67,6 +67,7 @@ beforeEach(() => {
   vi.mocked(listOfficerInvites).mockClear();
   vi.mocked(listClosings).mockReset().mockResolvedValue({ closings: [], names });
   vi.mocked(listYearOfficers).mockReset().mockResolvedValue([officer(8, president, "전학회")]);
+  vi.mocked(getYearInviteManager).mockReset().mockResolvedValue("u2");
   vi.mocked(createOfficerInvite).mockReset().mockResolvedValue(created);
   vi.mocked(cancelOfficerInvite).mockReset().mockResolvedValue();
   vi.mocked(prepareNextFiscalYear).mockReset().mockResolvedValue(3);
@@ -350,6 +351,148 @@ describe("다음 연도 초대", () => {
     await waitFor(() => expect(createOfficerInvite).toHaveBeenCalledWith(7, 1, "new@x.kr"));
     expect(prepareNextFiscalYear).not.toHaveBeenCalled();
     expect(region(NEXT).getByText(url).parentElement).toHaveTextContent("총무 ·");
+  });
+
+  it("다음 연도가 아직 없으면 관리자를 묻지 않고, 이 연도의 학회장 자리가 초대한다", async () => {
+    setInvites(invite(1)); // this year's own invite does not name the next year
+    mount();
+    expect((await ready(NEXT)).getByLabelText("이메일")).toBeInTheDocument();
+    expect(getYearInviteManager).not.toHaveBeenCalled();
+  });
+
+  describe("다음 연도 번호를 알면 DB가 알려 주는 관리자를 따른다", () => {
+    const vice = role(3, "부학회장", { can_proxy_approve: true });
+    const team = [...officers, officer(9, vice, "전부회")];
+    const byBoth = () => setInvites(invite(2, { fiscal_year_id: 7, created_by: "u9" }), invite(1, { fiscal_year_id: 7, role_id: 1 }));
+    const badges = () => region(NEXT).getAllByRole("listitem").map((li) => li.querySelector("span")!.textContent);
+
+    it("이 연도 학회장이 다음 연도에서 해임됐으면 부학회장에게 폼이 있고 그 초대가 유효하다", async () => {
+      byBoth();
+      vi.mocked(getYearInviteManager).mockResolvedValue("u9");
+      mount(ctxAs("u9"), team);
+      const r = await ready(NEXT);
+      expect(getYearInviteManager).toHaveBeenCalledWith(7);
+      expect(r.getByLabelText("이메일")).toBeInTheDocument();
+      expect(badges()).toEqual(["대기 중", "무효"]);
+      expect(r.getAllByRole("button", { name: "초대 취소" })).toHaveLength(2);
+      // this year is still the 학회장's
+      expect(region(THIS).queryByLabelText("이메일")).toBeNull();
+    });
+
+    it("해임된 학회장에게는 폼이 없고 이유를 알 수 있으며, 자기 초대만 취소할 수 있다", async () => {
+      byBoth();
+      vi.mocked(getYearInviteManager).mockResolvedValue("u9");
+      mount(ctxAs("u2"), team);
+      const r = await ready(NEXT);
+      expect(r.queryByLabelText("이메일")).toBeNull();
+      expect(r.getByText("초대는 학회장(공석이거나 다음 연도에서 해임됐으면 부학회장)만 만들 수 있습니다.")).toBeInTheDocument();
+      expect(badges()).toEqual(["대기 중", "무효"]);
+      const [byVice, own] = r.getAllByRole("listitem");
+      expect(within(byVice).queryByRole("button")).toBeNull();
+      expect(within(own).getByRole("button", { name: "초대 취소" })).toBeInTheDocument();
+      expect(region(THIS).getByLabelText("이메일")).toBeInTheDocument();
+    });
+
+    it("관리할 사람이 없으면(null) 아무에게도 폼이 없다", async () => {
+      byBoth();
+      vi.mocked(getYearInviteManager).mockResolvedValue(null);
+      mount(ctxAs("u2"), team);
+      expect((await ready(NEXT)).queryByLabelText("이메일")).toBeNull();
+      expect(badges()).toEqual(["무효", "무효"]);
+    });
+
+    it("답을 받기 전에는 폼도 배지도 보이지 않는다", async () => {
+      let answer!: (id: string | null) => void;
+      vi.mocked(getYearInviteManager).mockReturnValue(new Promise((r) => (answer = r)));
+      byBoth();
+      mount(ctxAs("u2"), team);
+      await ready(THIS);
+      const r = region(NEXT);
+      expect(r.getByText("불러오는 중…")).toBeInTheDocument();
+      expect(r.queryByRole("listitem")).toBeNull();
+      expect(r.queryByLabelText("이메일")).toBeNull();
+      await act(async () => answer("u2"));
+      expect(badges()).toEqual(["무효", "대기 중"]);
+      expect(r.getByLabelText("이메일")).toBeInTheDocument();
+    });
+
+    it("읽지 못하면 권한 없음으로 단정하지 않고, 다음 연도 구역에만 오류와 다시 시도", async () => {
+      byBoth();
+      vi.mocked(getYearInviteManager).mockRejectedValueOnce(new Error("초대 권한을 확인하지 못했습니다."));
+      mount(ctxAs("u2"), team);
+      const r = region(NEXT);
+      expect(await r.findByRole("alert")).toHaveTextContent("초대 권한을 확인하지 못했습니다.");
+      expect(r.queryByText("불러오는 중…")).toBeNull();
+      expect(r.queryByText(/초대는 학회장/)).toBeNull();
+      expect(r.queryByRole("listitem")).toBeNull();
+      expect(region(THIS).queryByRole("alert")).toBeNull();
+      expect(region(THIS).getByLabelText("이메일")).toBeInTheDocument();
+      await userEvent.click(r.getByRole("button", { name: "다시 시도" }));
+      expect(await r.findByLabelText("이메일")).toBeInTheDocument();
+      expect(r.queryByRole("alert")).toBeNull();
+    });
+
+    it("첫 초대로 다음 연도 번호가 생기면 그때 묻고, 한 번만 보이는 링크는 그대로 있다", async () => {
+      let answer!: (id: string | null) => void;
+      vi.mocked(getYearInviteManager).mockReturnValue(new Promise((r) => (answer = r)));
+      mount();
+      await ready(NEXT);
+      setInvites(invite(50, { fiscal_year_id: 3, role_id: 1 }));
+      await make(NEXT, "총무");
+      const r = region(NEXT);
+      expect(await r.findByText("불러오는 중…")).toBeInTheDocument();
+      expect(getYearInviteManager).toHaveBeenCalledExactlyOnceWith(3);
+      expect(r.getByText(url)).toBeInTheDocument();
+      await act(async () => answer("u2"));
+      expect(r.getByText("대기 중")).toBeInTheDocument();
+      expect(r.getByText(url)).toBeInTheDocument();
+    });
+
+    it("새로고침하면 다시 묻고, 그동안 앞의 답을 지우지 않는다", async () => {
+      byBoth();
+      mount(ctxAs("u2"), team);
+      expect((await ready(NEXT)).getByLabelText("이메일")).toBeInTheDocument();
+      let answer!: (id: string | null) => void;
+      vi.mocked(getYearInviteManager).mockReturnValue(new Promise((r) => (answer = r)));
+      await userEvent.click(within(region(NEXT).getAllByRole("listitem")[1]).getByRole("button", { name: "초대 취소" }));
+      await waitFor(() => expect(getYearInviteManager).toHaveBeenCalledTimes(2));
+      expect(region(NEXT).getByLabelText("이메일")).toBeInTheDocument();
+      await act(async () => answer("u9")); // removed in the meantime
+      expect(region(NEXT).queryByLabelText("이메일")).toBeNull();
+      expect(badges()).toEqual(["대기 중", "무효"]);
+    });
+
+    it.each([
+      ["답", (late: { ok(id: string): void; fail(e: Error): void }) => late.ok("u2")],
+      ["오류", (late: { ok(id: string): void; fail(e: Error): void }) => late.fail(new Error("끊김"))],
+    ])("새로고침 전에 물은 것의 %s이 늦게 와도 새 답을 덮지 않는다", async (_, arrive) => {
+      let late!: { ok(id: string): void; fail(e: Error): void };
+      vi.mocked(getYearInviteManager)
+        .mockReturnValueOnce(new Promise((ok, fail) => (late = { ok, fail })))
+        .mockResolvedValue("u9");
+      setInvites(invite(2, { fiscal_year_id: 7, created_by: "u9" }), invite(1));
+      mount(ctxAs("u2"), team);
+      await userEvent.click((await ready(THIS)).getByRole("button", { name: "초대 취소" })); // reads everything again
+      expect((await ready(NEXT)).queryByLabelText("이메일")).toBeNull();
+      await act(async () => arrive(late));
+      expect(region(NEXT).queryByLabelText("이메일")).toBeNull();
+      expect(region(NEXT).queryByRole("alert")).toBeNull();
+      expect(badges()).toEqual(["대기 중"]);
+    });
+
+    it("초대 목록을 읽지 못하면 다음 연도 구역도 이유를 보인다", async () => {
+      vi.mocked(listOfficerInvites).mockRejectedValueOnce(new Error("초대 목록을 불러오지 못했습니다."));
+      mount(ctxAs("u2"), team);
+      expect(await region(NEXT).findByRole("alert")).toHaveTextContent("초대 목록을 불러오지 못했습니다.");
+      expect(getYearInviteManager).not.toHaveBeenCalled();
+    });
+
+    it("다음 연도 구역이 없으면 묻지 않는다", async () => {
+      byBoth();
+      mount(ctxAs("u5", { myRoles: [] }), team);
+      await ready();
+      expect(getYearInviteManager).not.toHaveBeenCalled();
+    });
   });
 
   it("두 구역의 입력은 따로", async () => {

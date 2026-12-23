@@ -2,7 +2,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import { kstText } from "../lib/bank";
 import { seatHolders } from "../lib/closing";
 import { prepareNextFiscalYear } from "../lib/db/closing";
-import { cancelOfficerInvite, createOfficerInvite, listOfficerInvites, type InviteList } from "../lib/db/officers";
+import { cancelOfficerInvite, createOfficerInvite, getYearInviteManager, listOfficerInvites, type InviteList } from "../lib/db/officers";
 import { listYearOfficers } from "../lib/db/org";
 import { invitableRoles, inviteManager, inviteState, inviteUrl, nextInviteYearId, type InviteState } from "../lib/officers";
 import type { CreatedInvite, OfficerInvite } from "../types/officers";
@@ -42,6 +42,7 @@ export default function OfficerInvites({
   const orgId = ctx.organization!.id;
   const [list, setList] = useState<{ data: InviteList } | { error: string } | null>(null);
   const [prior, setPrior] = useState<{ officers: Officer[] } | { error: string } | null>(null);
+  const [next, setNext] = useState<{ manager: string | null } | { error: string } | null>(null);
 
   // The year before decides who manages a pending year, or an open one with both seats empty
   const needPrior = year.status === "pending" || (year.status === "open" && !seatHolders(officers).approve);
@@ -79,6 +80,21 @@ export default function OfficerInvites({
   const showNext = (year.status === "open" || year.status === "closed") && ctx.myRoles.length > 0 && isLatest;
   const nextId = nextInviteYearId(invites, ctx.years, year);
   const nextInvites = invites.filter((i) => i.fiscal_year_id === nextId);
+
+  // Whoever was removed from the next year does not manage it, and that cannot be read from this year: the database says who does
+  const askedYearId = showNext ? nextId : null;
+  useEffect(() => {
+    if (askedYearId == null) return;
+    let live = true;
+    getYearInviteManager(askedYearId).then(
+      (manager) => live && setNext({ manager }),
+      (e) => live && setNext({ error: message(e, "초대 권한을 확인하지 못했습니다.") }),
+    );
+    return () => {
+      live = false;
+    };
+  }, [askedYearId, tick]);
+
   // undefined = not known yet: never call a link void or a manager a stranger before the year before is read, and who was
   // removed from this one (that only matters when the year before stands in)
   const priorOfficers = priorId == null ? [] : prior && "officers" in prior ? prior.officers : undefined;
@@ -99,6 +115,7 @@ export default function OfficerInvites({
           invites={invites.filter((i) => i.fiscal_year_id === year.id)}
           manager={manager}
           error={listError ?? priorError}
+          managedBy="학회장(공석이면 부학회장)"
           blocked={frozen ? "마감 요청 중에는 이 연도의 임원을 초대할 수 없습니다." : null}
           options={invitableRoles(ctx.roles, held, invites.filter((i) => i.fiscal_year_id === year.id))}
           create={(roleId, email) => createOfficerInvite(year.id, roleId, email)}
@@ -109,11 +126,11 @@ export default function OfficerInvites({
           {...shared}
           title={`다음 연도(${year.year + 1}년도) 임원 초대`}
           invites={nextInvites}
-          // shortcut: whoever was removed from the next year still counts here (its removals cannot be read from this year). The
-          // database refuses them and lets this year's 부학회장 invite, who gets no form and whose good links read 무효.
-          // Upgrade: an RPC that names a year's manager.
-          manager={seatHolders(officers).approve?.membership.user_id ?? null}
-          error={listError}
+          // No id: no next year yet, and this year's 학회장 prepares it. Or one whose invites the caller sees none of: a 학회장 who was
+          // removed from it still gets the form then, and the database refuses what they send.
+          manager={nextId == null ? (seatHolders(officers).approve?.membership.user_id ?? null) : next && "manager" in next ? next.manager : undefined}
+          error={listError ?? (next && "error" in next ? next.error : null)}
+          managedBy="학회장(공석이거나 다음 연도에서 해임됐으면 부학회장)"
           blocked={null}
           // the next year's officers cannot be read from here, so held roles stay on offer and are only marked
           options={invitableRoles(ctx.roles, new Set(), nextInvites).map((r) =>
@@ -132,11 +149,12 @@ export default function OfficerInvites({
 }
 
 function InviteSection({
-  title, invites, manager, userId, roles, names, options, blocked, error, create, reload, formNote, note,
+  title, invites, manager, managedBy, userId, roles, names, options, blocked, error, create, reload, formNote, note,
 }: {
   title: string;
   invites: OfficerInvite[];
   manager: string | null | undefined; // undefined = still loading
+  managedBy: string; // the rule behind it, for everyone else
   userId: string;
   roles: OrgRole[];
   names: Map<string, string> | undefined; // undefined = the list is not read yet
@@ -233,7 +251,7 @@ function InviteSection({
           {blocked ? (
             <p className="text-warning">{blocked}</p>
           ) : !isManager ? (
-            <p className="text-ink-muted">초대는 학회장(공석이면 부학회장)만 만들 수 있습니다.</p>
+            <p className="text-ink-muted">초대는 {managedBy}만 만들 수 있습니다.</p>
           ) : options.length === 0 ? (
             <p className="text-ink-muted">초대할 수 있는 빈 역할이 없습니다.</p>
           ) : (
