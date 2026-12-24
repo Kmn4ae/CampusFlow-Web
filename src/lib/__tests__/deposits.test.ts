@@ -69,9 +69,21 @@ describe("createFromDeposit", () => {
     vi.mocked(linkBankRow).mockRejectedValue(new Error("이미 다른 은행 내역과 연결된 거래입니다"));
     const err = await make().catch((e: unknown) => e);
     expect(err).toBeInstanceOf(PartialDepositError);
-    expect((err as PartialDepositError).txId).toBe(77);
-    expect((err as Error).message).toContain("거래 #77는 제출되었으나 은행 연결에 실패했습니다. '거래 연결'에서 연결해 주세요.");
+    expect(err).toMatchObject({ txId: 77, duplicate: false }); // the words are close, but here it is the transaction that is taken
+    expect((err as Error).message).toContain("거래(#77)는 제출되었으나 은행 연결에 실패했습니다. '거래 찾기'에서 연결해 주세요.");
     expect((err as Error).message).toContain("이미 다른 은행 내역과 연결된 거래입니다");
+    expect(cancelTransaction).not.toHaveBeenCalled();
+  });
+
+  it("그 사이 다른 거래와 연결된 입금이면 방금 제출한 거래가 중복이라 알리고 취소를 안내한다(스스로 취소하지는 않는다)", async () => {
+    vi.mocked(linkBankRow).mockRejectedValue(new Error("이미 다른 거래와 연결된 은행 내역입니다")); // the text of link_bank_row, Engine 20261235
+    const err = await make().catch((e: unknown) => e);
+    expect(err).toBeInstanceOf(PartialDepositError);
+    expect(err).toMatchObject({
+      txId: 77,
+      duplicate: true,
+      message: "이 입금은 이미 다른 거래와 연결되어 있어, 방금 제출한 거래(#77)는 중복입니다. 승인되기 전에 거래를 열어 '작성 취소'를 눌러 주세요.",
+    });
     expect(cancelTransaction).not.toHaveBeenCalled();
   });
 });

@@ -19,6 +19,7 @@ import { useDeposits } from "../hooks/useDeposits";
 import { fileError, parseKbPdf } from "../lib/api";
 import { kstText, needsEvidence, suggestions, summarize } from "../lib/bank";
 import { importBankRows, linkBankRow, listBankRows, NOT_CONTINUOUS, unlinkBankRow } from "../lib/db/bank";
+import { clearDbCache } from "../lib/db/cache";
 import { listTransactions } from "../lib/db/ledger";
 import { formatWon } from "../lib/ledgerFormat";
 import type { BankRow, ParsedBankRow } from "../types/bank";
@@ -203,10 +204,11 @@ function MatchTab({ ctx, tick, onChanged }: { ctx: OrgContextValue; tick: number
   const [open, setOpen] = useState<number | null>(null); // the row whose candidates are shown
   const [busy, setBusy] = useState(false);
 
+  useEffect(() => setData(null), [orgId, year]); // another scope: never show the old list
+  // Read again under what is on the screen: neither the refusal above the list nor the reader's place in it goes away
   useEffect(() => {
     if (orgId == null || !year) return;
     let stale = false;
-    setData(null);
     setError(null);
     Promise.all([listBankRows(orgId, year.starts_on, year.ends_on), listTransactions(year.id)]).then(
       ([rows, txs]) => !stale && setData({ rows, txs }),
@@ -220,8 +222,7 @@ function MatchTab({ ctx, tick, onChanged }: { ctx: OrgContextValue; tick: number
   const linked = useMemo(() => new Set((data?.rows ?? []).flatMap((r) => (r.transaction_id == null ? [] : [r.transaction_id]))), [data]);
   const txById = useMemo(() => new Map((data?.txs ?? []).map((t) => [t.id, t])), [data]);
   if (!year) return <p className="text-sm text-ink-muted">선택된 회계연도가 없습니다.</p>;
-  if (error) return <Alert tone="danger" role="alert">{error}</Alert>;
-  if (!data) return <p className="text-sm text-ink-muted">불러오는 중…</p>;
+  if (!data) return error ? <Alert tone="danger" role="alert">{error}</Alert> : <p className="text-sm text-ink-muted">불러오는 중…</p>;
 
   const evidence = data.rows.filter(needsEvidence).length;
   const shown = data.rows.filter((r) =>
@@ -238,11 +239,11 @@ function MatchTab({ ctx, tick, onChanged }: { ctx: OrgContextValue; tick: number
       await fn();
       notify(done);
       setOpen(null);
-      onChanged();
     } catch (e) {
       setActionError(errorText(e));
     } finally {
       setBusy(false);
+      onChanged(); // a refusal too: somebody else changed the row, so the list is out of date
     }
   };
   const unlink = async (r: BankRow, tx: string) => {
@@ -276,7 +277,7 @@ function MatchTab({ ctx, tick, onChanged }: { ctx: OrgContextValue; tick: number
           </button>
         ))}
       </div>
-      {actionError && <Alert tone="danger" role="alert">{actionError}</Alert>}
+      {(actionError ?? error) && <Alert tone="danger" role="alert" reveal>{actionError ?? error}</Alert>}
       {data.rows.length === 0 ? (
         <EmptyState title="이 연도에 가져온 거래내역이 없습니다. '+ KB PDF 가져오기'로 PDF를 올려 주세요." />
       ) : shown.length === 0 ? (
@@ -379,6 +380,11 @@ export default function BankPage({ ctx }: { ctx: OrgContextValue }) {
   const [tick, setTick] = useState(0);
   const opened = useRef(0); // which opening of the panel is showing: a save that finishes late closes only its own
   const deposits = useDeposits(ctx, tick);
+  // write() forgets the cache only on success; after a refusal the rows may have changed under us too
+  const reload = () => {
+    clearDbCache();
+    setTick((t) => t + 1);
+  };
   if (!ctx.canReadRoster) return <p className="text-sm text-ink-muted">은행 거래내역은 현재·차기 임원만 볼 수 있습니다.</p>;
   return (
     <div className="space-y-6 break-words break-keep">
@@ -412,8 +418,8 @@ export default function BankPage({ ctx }: { ctx: OrgContextValue }) {
           />
         </section>
       </Collapse>
-      <DepositPanel ctx={ctx} matches={deposits} onChanged={() => setTick((t) => t + 1)} />
-      <MatchTab ctx={ctx} tick={tick} onChanged={() => setTick((t) => t + 1)} />
+      <DepositPanel ctx={ctx} matches={deposits} onChanged={reload} />
+      <MatchTab ctx={ctx} tick={tick} onChanged={reload} />
     </div>
   );
 }

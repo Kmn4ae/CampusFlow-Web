@@ -9,7 +9,7 @@ import Select from "./ui/Select";
 import { Table, Td, Th } from "./ui/Table";
 import type { DepositMatch } from "../lib/bankMatch";
 import { kstText } from "../lib/bank";
-import { createFromDeposit } from "../lib/db/deposits";
+import { createFromDeposit, PartialDepositError } from "../lib/db/deposits";
 import { listCategories } from "../lib/db/ledger";
 import { formatWon } from "../lib/ledgerFormat";
 import type { OrgContextValue } from "../types/org";
@@ -24,6 +24,8 @@ export default function DepositPanel({ ctx, matches, onChanged }: { ctx: OrgCont
   const [chosen, setChosen] = useState<Map<number, number>>(new Map()); // row id → student id, when several fit
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Transactions submitted for a deposit that had one already: they have to be cancelled, so they stay through the next runs
+  const [duplicates, setDuplicates] = useState<{ id: number; text: string }[]>([]);
   // The list on screen when a run ended: its rows stay locked until the reload brings a new list, or a second click
   // would make the same deposit again
   const [spent, setSpent] = useState<DepositMatch[] | null>(null);
@@ -38,7 +40,7 @@ export default function DepositPanel({ ctx, matches, onChanged }: { ctx: OrgCont
     };
   }, []);
   // After a partial failure the reload can empty the list: the message about what was and was not made stays
-  if ((!matches || matches.length === 0) && !error) return null;
+  if ((!matches || matches.length === 0) && !error && duplicates.length === 0) return null;
   const rows = matches ?? [];
 
   const studentOf = (m: DepositMatch) => (m.candidates.length === 1 ? m.candidates[0] : m.candidates.find((c) => c.student.id === chosen.get(m.row.id)));
@@ -58,7 +60,7 @@ export default function DepositPanel({ ctx, matches, onChanged }: { ctx: OrgCont
       confirmLabel: `${todo.length}건 만들기`,
     });
     if (!ok) return;
-    // One of these deposits may have its transaction by now, and the database would pair it with a second one
+    // One of these deposits may have its transaction by now. The database refuses the pairing, but only after a second one is submitted
     if (shown.current !== matches) return setError("묻는 동안 입금 목록이 새로 읽혀 만들지 않았습니다. 선택을 확인하고 다시 눌러 주세요.");
     setBusy(true);
     setError(null);
@@ -76,7 +78,9 @@ export default function DepositPanel({ ctx, matches, onChanged }: { ctx: OrgCont
       notify(mounted.current ? `${done}건의 학생회비 거래를 만들어 제출했습니다.` : `화면을 벗어나 ${done}건에서 멈췄습니다.`);
     } catch (e) {
       const where = at ? `${kstText(at.row.occurred_at)} ${at.row.counterparty} 입금에서 멈췄습니다. ` : "";
-      setError(`${done}건을 처리했습니다. ${where}${e instanceof Error ? e.message : "요청을 처리하지 못했습니다."}`);
+      const text = `${done}건을 처리했습니다. ${where}${e instanceof Error ? e.message : "요청을 처리하지 못했습니다."}`;
+      if (e instanceof PartialDepositError && e.duplicate) setDuplicates((d) => [...d, { id: e.txId, text }]);
+      else setError(text);
     } finally {
       setBusy(false);
       setSpent(shown.current);
@@ -92,7 +96,19 @@ export default function DepositPanel({ ctx, matches, onChanged }: { ctx: OrgCont
       <p className="text-xs text-ink-muted">
         이름과 학번 뒤 3자리(또는 전체 학번)가 맞는 학생회비 입금입니다. 체크한 입금마다 학생회비 거래를 만들어 제출하고 은행 입금과 연결하며, 승인은 건마다 총무·학회장이 합니다.
       </p>
-      {error && <Alert tone="danger" role="alert">{error}</Alert>}
+      {duplicates.map((d) => (
+        <Alert
+          key={d.id}
+          tone="danger"
+          role="alert"
+          reveal
+          // The ledger list shows no numbers: without the link nobody would find it again
+          action={<Link to={`/ledger/${d.id}`} className="focus-ring shrink-0 rounded font-medium underline">거래 #{d.id} 열기</Link>}
+        >
+          {d.text}
+        </Alert>
+      ))}
+      {error && <Alert tone="danger" role="alert" reveal>{error}</Alert>}
       {rows.length > 0 && (
         <>
           <Table>

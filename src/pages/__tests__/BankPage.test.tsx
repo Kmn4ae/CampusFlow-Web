@@ -5,10 +5,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { notify } from "../../components/Toast";
 import { BankPdfError, parseKbPdf } from "../../lib/api";
 import { importBankRows, linkBankRow, listBankRows, NOT_CONTINUOUS, unlinkBankRow } from "../../lib/db/bank";
+import { cached } from "../../lib/db/cache";
 import { cancelTransaction, listCategories, listTransactions, loadFeeData, saveDraft, setPaymentLinks, submitTransaction } from "../../lib/db/ledger";
 import { answer, mountConfirm } from "../../test/confirm";
 import { allowMotion } from "../../test/motion";
-import { makeCtx } from "../../test/orgFixtures";
+import { makeCtx, year } from "../../test/orgFixtures";
 import type { BankRow, ParsedBankRow } from "../../types/bank";
 import type { Category, FeeData, Transaction } from "../../types/ledger";
 import BankPage from "../BankPage";
@@ -97,6 +98,73 @@ describe("대조", () => {
     await userEvent.click(screen.getByRole("button", { name: "간식 연결" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("이미 다른 은행 내역과 연결된 거래입니다");
     expect(notify).not.toHaveBeenCalled();
+  });
+
+  it("연결이 거절되면 목록을 다시 읽어, 남이 먼저 연결한 줄을 뺀다. 읽는 동안에도 거절 이유와 목록은 그대로다", async () => {
+    let rows = [bank(1, {}), bank(2, { counterparty: "문구점", out_amount: 700 })];
+    let reading = Promise.resolve();
+    // behind the real cache, as in the app: it keeps an answer for 3 seconds, and a refused write does not clear it
+    vi.mocked(listBankRows).mockImplementation(() => cached("rows", async () => {
+      const answer = rows;
+      await reading;
+      return answer;
+    }));
+    vi.mocked(listTransactions).mockResolvedValue([tx(5, {})]);
+    let finish!: () => void;
+    vi.mocked(linkBankRow).mockImplementation(async () => {
+      rows = [bank(1, { transaction_id: 9 }), rows[1]];
+      reading = new Promise((r) => (finish = r));
+      throw new Error("이미 다른 거래와 연결된 은행 내역입니다");
+    });
+    renderPage();
+    await userEvent.click((await screen.findAllByRole("button", { name: "거래 찾기" }))[0]);
+    const scrolled = vi.spyOn(Element.prototype, "scrollIntoView");
+    await userEvent.click(screen.getByRole("button", { name: "간식 연결" }));
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("이미 다른 거래와 연결된 은행 내역입니다");
+    expect(scrolled.mock.contexts).toEqual([alert]); // down a long list the row would vanish as if it had been paired
+    expect(screen.getByText("편의점")).toBeInTheDocument();
+    await act(async () => finish());
+    expect(await screen.findByText("증빙 필요 1건")).toBeInTheDocument();
+    expect(screen.queryByText("편의점")).not.toBeInTheDocument();
+    expect(screen.getByText("문구점")).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toBe(alert);
+    expect(notify).not.toHaveBeenCalled();
+  });
+
+  it("다시 읽기까지 실패해도 목록은 남는다: 거절 이유가 먼저고, 연결은 됐는데 읽지 못했으면 그것을 알린다", async () => {
+    vi.mocked(listBankRows).mockResolvedValue([bank(1, {})]);
+    vi.mocked(listTransactions).mockResolvedValue([tx(5, {})]);
+    renderPage();
+    await reads(2);
+    await userEvent.click(await screen.findByRole("button", { name: "거래 찾기" }));
+    vi.mocked(listBankRows).mockRejectedValue(new Error("은행 거래내역을 불러오지 못했습니다."));
+    vi.mocked(linkBankRow).mockRejectedValueOnce(new Error("요청을 처리하지 못했습니다."));
+    await userEvent.click(screen.getByRole("button", { name: "간식 연결" }));
+    await reads(4);
+    expect(screen.getByRole("alert")).toHaveTextContent("요청을 처리하지 못했습니다.");
+    await userEvent.click(screen.getByRole("button", { name: "간식 연결" })); // back online: the same button
+    expect(notify).toHaveBeenCalledWith("거래와 연결했습니다.");
+    await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("은행 거래내역을 불러오지 못했습니다."));
+    expect(screen.getByText("편의점")).toBeInTheDocument();
+  });
+
+  it("처음부터 읽지 못하면 그 이유를 보인다", async () => {
+    vi.mocked(listBankRows).mockRejectedValue(new Error("은행 거래내역을 불러오지 못했습니다."));
+    renderPage();
+    expect(await screen.findByRole("alert")).toHaveTextContent("은행 거래내역을 불러오지 못했습니다.");
+    expect(screen.queryByText("불러오는 중…")).not.toBeInTheDocument();
+  });
+
+  it("다른 연도로 바꾸면 새 목록이 올 때까지 앞 연도의 목록을 보이지 않는다", async () => {
+    vi.mocked(listBankRows).mockResolvedValue([bank(1, {})]);
+    const ui = (ctx = makeCtx()) => <MemoryRouter><BankPage ctx={ctx} /></MemoryRouter>;
+    const { rerender } = render(ui());
+    expect(await screen.findByText("편의점")).toBeInTheDocument();
+    vi.mocked(listBankRows).mockReturnValue(new Promise(() => {}));
+    rerender(ui(makeCtx({ year: year(1, 2025) })));
+    expect(screen.queryByText("편의점")).not.toBeInTheDocument();
+    expect(screen.getByText("불러오는 중…")).toBeInTheDocument();
   });
 
   it("연결된 행은 거래로 가는 링크와 해제 버튼이 있고, 해제는 확인을 거친다", async () => {
@@ -424,7 +492,7 @@ describe("입금 정리", () => {
     renderPage();
     await userEvent.click(await screen.findByRole("button", { name: "선택한 1건 만들기" }));
     await answer("1건 만들기");
-    expect(await screen.findByText(/거래 #77는 제출되었으나 은행 연결에 실패했습니다. '거래 연결'에서 연결해 주세요./)).toBeInTheDocument();
+    expect(await screen.findByText(/거래\(#77\)는 제출되었으나 은행 연결에 실패했습니다. '거래 찾기'에서 연결해 주세요./)).toBeInTheDocument();
     expect(cancelTransaction).not.toHaveBeenCalled();
     // reloaded: the panel no longer offers to make it again, and 거래 찾기 lists the submitted transaction
     expect(await screen.findByText(/이 학생의 같은 금액 거래가 이미 제출되어 있습니다/)).toBeInTheDocument();
@@ -434,6 +502,24 @@ describe("입금 정리", () => {
     await userEvent.click(screen.getByRole("button", { name: "거래 찾기" }));
     expect(screen.getByRole("button", { name: "학생회비 납부 (1명) 연결" })).toBeInTheDocument();
     expect(saveDraft).toHaveBeenCalledTimes(1);
+  });
+
+  it("그 사이 다른 거래와 연결된 입금이면, 다시 읽은 목록에서 빠지고 취소할 거래로 가는 링크가 남는다", async () => {
+    let row = deposit();
+    vi.mocked(listBankRows).mockImplementation(() => cached("rows", async () => [row]));
+    vi.mocked(linkBankRow).mockImplementation(async () => {
+      await listBankRows(1, "", ""); // the badges read the rows while the pairing waits for the other officer's
+      row = deposit({ transaction_id: 9 });
+      throw new Error("이미 다른 거래와 연결된 은행 내역입니다");
+    });
+    renderPage();
+    await userEvent.click(await screen.findByRole("button", { name: "선택한 1건 만들기" }));
+    await answer("1건 만들기");
+    const link = await screen.findByRole("link", { name: "거래 #77 열기" });
+    await waitFor(() => expect(screen.queryByLabelText("홍길동 001 입금 선택")).not.toBeInTheDocument());
+    expect(link).toHaveAttribute("href", "/ledger/77");
+    expect(link).toBeInTheDocument();
+    expect(cancelTransaction).not.toHaveBeenCalled();
   });
 
   it("읽기 전용 연도에서는 정리 목록을 읽지도 보이지도 않는다", async () => {

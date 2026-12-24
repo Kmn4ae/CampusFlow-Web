@@ -6,6 +6,8 @@ import { fetchAll, write } from "./ledger";
 
 /** The DB message for a file that neither overlaps nor continues the stored rows (retry with allowGap). */
 export const NOT_CONTINUOUS = "이미 있는 내역과 이어지지 않습니다";
+/** The DB message for pairing a bank row that has another transaction already. */
+export const ROW_ALREADY_PAIRED = "이미 다른 거래와 연결된 은행 내역입니다";
 const LOAD_FAILED = "은행 거래내역을 불러오지 못했습니다. 잠시 후 다시 시도해 주세요.";
 
 /** Stored rows of a year's dates (Korean time), oldest first. Readable by whoever can read the roster. */
