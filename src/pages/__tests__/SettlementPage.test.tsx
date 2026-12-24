@@ -109,6 +109,12 @@ describe("SettlementPage", () => {
     expect(sheet.parentElement).toHaveClass("font-sheet", "text-black");
   });
 
+  it("휴대폰보다 넓은 출력물은 페이지가 아니라 제 자리에서 옆으로 밀리고, 인쇄에서는 잘리지 않는다", async () => {
+    renderPage();
+    const sheet = await screen.findByRole("article");
+    expect(sheet.parentElement).toHaveClass("overflow-x-auto", "not-print:[&_section]:overflow-x-auto", "print:overflow-visible");
+  });
+
   it("인쇄 버튼은 브라우저 인쇄를 연다", async () => {
     renderPage();
     await screen.findByRole("heading", { name: /수지결산서/ });
