@@ -9,6 +9,7 @@ afterEach(() => {
   clearDbCache(); // a cached read must never leak into the next test
 });
 
-// jsdom has no object URLs; tests can spy on these.
+// jsdom has no object URLs and no layout; tests can spy on these.
 if (!URL.createObjectURL) URL.createObjectURL = () => "blob:mock";
 if (!URL.revokeObjectURL) URL.revokeObjectURL = () => {};
+if (!Element.prototype.scrollIntoView) Element.prototype.scrollIntoView = () => {};

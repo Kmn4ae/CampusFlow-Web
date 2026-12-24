@@ -19,6 +19,7 @@ import { useDeposits } from "../hooks/useDeposits";
 import { fileError, parseKbPdf } from "../lib/api";
 import { kstText, needsEvidence, suggestions, summarize } from "../lib/bank";
 import { importBankRows, linkBankRow, listBankRows, NOT_CONTINUOUS, unlinkBankRow } from "../lib/db/bank";
+import { clearDbCache } from "../lib/db/cache";
 import { listTransactions } from "../lib/db/ledger";
 import { formatWon } from "../lib/ledgerFormat";
 import type { BankRow, ParsedBankRow } from "../types/bank";
@@ -196,7 +197,7 @@ function ImportPanel({ ctx, onImported }: { ctx: OrgContextValue; onImported(): 
 function MatchTab({ ctx, tick, onChanged }: { ctx: OrgContextValue; tick: number; onChanged(): void }) {
   const orgId = ctx.organization?.id;
   const year = ctx.year;
-  const [data, setData] = useState<{ rows: BankRow[]; txs: Transaction[] } | null>(null);
+  const [data, setData] = useState<{ rows: BankRow[]; txs: Transaction[]; tick: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [filter, setFilter] = useState<Filter>("evidence");
@@ -204,12 +205,16 @@ function MatchTab({ ctx, tick, onChanged }: { ctx: OrgContextValue; tick: number
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
+    setData(null); // another scope: never show the old list, nor what was refused in it
+    setActionError(null);
+  }, [orgId, year]);
+  // Read again under what is on the screen: neither the refusal above the list nor the reader's place in it goes away
+  useEffect(() => {
     if (orgId == null || !year) return;
     let stale = false;
-    setData(null);
     setError(null);
     Promise.all([listBankRows(orgId, year.starts_on, year.ends_on), listTransactions(year.id)]).then(
-      ([rows, txs]) => !stale && setData({ rows, txs }),
+      ([rows, txs]) => !stale && setData({ rows, txs, tick }),
       (e: unknown) => !stale && setError(errorText(e)),
     );
     return () => {
@@ -220,14 +225,15 @@ function MatchTab({ ctx, tick, onChanged }: { ctx: OrgContextValue; tick: number
   const linked = useMemo(() => new Set((data?.rows ?? []).flatMap((r) => (r.transaction_id == null ? [] : [r.transaction_id]))), [data]);
   const txById = useMemo(() => new Map((data?.txs ?? []).map((t) => [t.id, t])), [data]);
   if (!year) return <p className="text-sm text-ink-muted">선택된 회계연도가 없습니다.</p>;
-  if (error) return <Alert tone="danger" role="alert">{error}</Alert>;
-  if (!data) return <p className="text-sm text-ink-muted">불러오는 중…</p>;
+  if (!data) return error ? <Alert tone="danger" role="alert">{error}</Alert> : <p className="text-sm text-ink-muted">불러오는 중…</p>;
 
   const evidence = data.rows.filter(needsEvidence).length;
   const shown = data.rows.filter((r) =>
     filter === "all" ? true : filter === "evidence" ? needsEvidence(r) : filter === "deposit" ? r.in_amount > 0 && r.transaction_id == null : r.transaction_id != null,
   );
   const canWrite = !ctx.readOnlyReason;
+  // Rows from before the last change are not to be acted on: locked until the new list is here, or cannot be read
+  const locked = busy || (data.tick !== tick && !error);
   // 전년도 정정 rows are dated before the year: they belong to last year's bank rows, not to this year's
   const inYear = (t: Transaction) => t.occurred_on >= year.starts_on && t.occurred_on <= year.ends_on;
 
@@ -238,11 +244,11 @@ function MatchTab({ ctx, tick, onChanged }: { ctx: OrgContextValue; tick: number
       await fn();
       notify(done);
       setOpen(null);
-      onChanged();
     } catch (e) {
       setActionError(errorText(e));
     } finally {
       setBusy(false);
+      onChanged(); // a refusal too: somebody else changed the row, so the list is out of date
     }
   };
   const unlink = async (r: BankRow, tx: string) => {
@@ -276,7 +282,7 @@ function MatchTab({ ctx, tick, onChanged }: { ctx: OrgContextValue; tick: number
           </button>
         ))}
       </div>
-      {actionError && <Alert tone="danger" role="alert">{actionError}</Alert>}
+      {(actionError ?? error) && <Alert tone="danger" role="alert" reveal>{actionError ?? error}</Alert>}
       {data.rows.length === 0 ? (
         <EmptyState title="이 연도에 가져온 거래내역이 없습니다. '+ KB PDF 가져오기'로 PDF를 올려 주세요." />
       ) : shown.length === 0 ? (
@@ -322,7 +328,7 @@ function MatchTab({ ctx, tick, onChanged }: { ctx: OrgContextValue; tick: number
                             {txName}
                           </Link>
                           {canWrite && (
-                            <Button size="sm" disabled={busy} onClick={() => void unlink(r, txName)}>연결 해제</Button>
+                            <Button size="sm" disabled={locked} onClick={() => void unlink(r, txName)}>연결 해제</Button>
                           )}
                         </div>
                       ) : canWrite ? (
@@ -349,7 +355,7 @@ function MatchTab({ ctx, tick, onChanged }: { ctx: OrgContextValue; tick: number
                                   <span>{t.occurred_on} {t.summary}</span>
                                   <Button
                                     size="sm"
-                                    disabled={busy}
+                                    disabled={locked}
                                     aria-label={`${t.summary} 연결`}
                                     onClick={() => void act(() => linkBankRow(r.id, t.id), "거래와 연결했습니다.")}
                                   >
@@ -379,6 +385,11 @@ export default function BankPage({ ctx }: { ctx: OrgContextValue }) {
   const [tick, setTick] = useState(0);
   const opened = useRef(0); // which opening of the panel is showing: a save that finishes late closes only its own
   const deposits = useDeposits(ctx, tick);
+  // write() forgets the cache only on success; after a refusal the rows may have changed under us too
+  const reload = () => {
+    clearDbCache();
+    setTick((t) => t + 1);
+  };
   if (!ctx.canReadRoster) return <p className="text-sm text-ink-muted">은행 거래내역은 현재·차기 임원만 볼 수 있습니다.</p>;
   return (
     <div className="space-y-6 break-words break-keep">
@@ -412,8 +423,8 @@ export default function BankPage({ ctx }: { ctx: OrgContextValue }) {
           />
         </section>
       </Collapse>
-      <DepositPanel ctx={ctx} matches={deposits} onChanged={() => setTick((t) => t + 1)} />
-      <MatchTab ctx={ctx} tick={tick} onChanged={() => setTick((t) => t + 1)} />
+      <DepositPanel ctx={ctx} matches={deposits} onChanged={reload} />
+      <MatchTab ctx={ctx} tick={tick} onChanged={reload} />
     </div>
   );
 }

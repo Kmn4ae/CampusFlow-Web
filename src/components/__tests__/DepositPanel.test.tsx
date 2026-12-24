@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -110,9 +110,46 @@ describe("DepositPanel", () => {
   it("제출 뒤 은행 연결만 실패하면 거래 번호를 보이고 목록을 다시 읽어 연결 후보로 뜨게 한다", async () => {
     vi.mocked(createFromDeposit).mockRejectedValue(new PartialDepositError(77, new Error("연결할 수 없습니다")));
     const onChanged = renderPanel([match(1, "홍길동001", [A])]);
+    const scrolled = vi.spyOn(Element.prototype, "scrollIntoView");
     await make(1);
-    expect(await screen.findByRole("alert")).toHaveTextContent("거래 #77는 제출되었으나 은행 연결에 실패했습니다. '거래 연결'에서 연결해 주세요.");
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("거래(#77)는 제출되었으나 은행 연결에 실패했습니다. '거래 찾기'에서 연결해 주세요.");
+    expect(within(alert).queryByRole("link")).toBeNull(); // paired in the list below, not on the transaction's own screen
+    expect(scrolled.mock.contexts).toEqual([alert]); // the button is under the list, the message above it
     expect(onChanged).toHaveBeenCalledTimes(1);
+  });
+
+  it("그 사이 다른 거래와 연결된 입금이면 방금 제출한 거래의 취소를 안내하고, 나머지를 이어서 만들어도 그 안내와 링크는 남는다", async () => {
+    vi.mocked(createFromDeposit).mockRejectedValueOnce(new PartialDepositError(77, new Error("이미 다른 거래와 연결된 은행 내역입니다")));
+    const ui = (matches: DepositMatch[]) => (
+      <MemoryRouter><DepositPanel ctx={makeCtx()} matches={matches} onChanged={vi.fn()} /></MemoryRouter>
+    );
+    const { rerender } = render(ui([match(1, "홍길동001", [A]), match(2, "김철수002", [B]), match(3, "박영희003", [C])]));
+    const scrolled = vi.spyOn(Element.prototype, "scrollIntoView");
+    await make(3);
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent(
+      "0건을 처리했습니다. 2026-06-11 10:00 홍길동001 입금에서 멈췄습니다. 이 입금은 이미 다른 거래와 연결되어 있어, 방금 제출한 거래(#77)는 중복입니다. 승인되기 전에 거래를 열어 '작성 취소'를 눌러 주세요.",
+    );
+    const link = within(alert).getByRole("link", { name: "거래 #77 새 탭에서 열기" });
+    expect(link).toHaveAttribute("href", "/ledger/77");
+    expect(link).toHaveAttribute("target", "_blank"); // this screen keeps the notices and the ticks: it must not be left
+    expect(scrolled.mock.contexts).toEqual([alert]);
+
+    vi.mocked(createFromDeposit).mockResolvedValueOnce(78).mockRejectedValueOnce(new Error("제출할 수 없습니다"));
+    rerender(ui([match(2, "김철수002", [B]), match(3, "박영희003", [C])])); // the reload
+    await make(2);
+    await waitFor(() => expect(screen.getAllByRole("alert")).toHaveLength(2));
+    expect(screen.getAllByRole("alert")[0]).toBe(alert);
+    expect(screen.getAllByRole("alert")[1]).toHaveTextContent("1건을 처리했습니다. 2026-06-13 10:00 박영희003 입금에서 멈췄습니다. 제출할 수 없습니다");
+
+    vi.mocked(createFromDeposit).mockRejectedValueOnce(new PartialDepositError(90, new Error("이미 다른 거래와 연결된 은행 내역입니다")));
+    rerender(ui([match(3, "박영희003", [C])]));
+    await make(1);
+    await screen.findByRole("link", { name: "거래 #90 새 탭에서 열기" });
+    rerender(ui([]));
+    expect(screen.getAllByRole("link").map((a) => a.getAttribute("href"))).toEqual(["/ledger/77", "/ledger/90"]); // both still have to go
+    expect(screen.getAllByRole("alert")).toHaveLength(2); // the other failure is history
   });
 
   it("학생회비 항목이 없으면 아무것도 만들지 않고 알린다", async () => {
@@ -196,12 +233,12 @@ describe("DepositPanel", () => {
     );
     const { rerender } = render(ui([match(1, "홍길동001", [A])]));
     await make(1);
-    expect(await screen.findByRole("alert")).toHaveTextContent("거래 #77");
+    expect(await screen.findByRole("alert")).toHaveTextContent("거래(#77)");
     rerender(ui([])); // the reload: the submitted transaction left the list
-    expect(screen.getByRole("alert")).toHaveTextContent("거래 #77");
+    expect(screen.getByRole("alert")).toHaveTextContent("거래(#77)");
     expect(screen.queryByRole("button", { name: /만들기/ })).not.toBeInTheDocument();
     rerender(ui(null));
-    expect(screen.getByRole("alert")).toHaveTextContent("거래 #77");
+    expect(screen.getByRole("alert")).toHaveTextContent("거래(#77)");
   });
 
   it("화면을 벗어나면 다음 입금은 만들지 않는다", async () => {

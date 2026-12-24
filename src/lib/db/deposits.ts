@@ -1,17 +1,25 @@
 import { kstDate } from "../bank";
 import type { BankRow } from "../../types/bank";
 import type { Student } from "../../types/ledger";
-import { linkBankRow } from "./bank";
+import { linkBankRow, ROW_ALREADY_PAIRED } from "./bank";
 import { cancelTransaction, ledgerErrorMessage, saveDraft, setPaymentLinks, submitTransaction } from "./ledger";
 
 /** The transaction was submitted but pairing it with the bank row failed. Doing the whole thing again would make a
- * second transaction: the screen shows this message and the row is paired by hand (거래 찾기) instead. */
+ * second transaction: the screen shows this message and the row is paired by hand (거래 찾기) instead.
+ * `duplicate`: the deposit got another transaction meanwhile, so this one has to be cancelled, not paired. */
 export class PartialDepositError extends Error {
+  readonly duplicate: boolean;
   constructor(
     public txId: number,
     cause: unknown,
   ) {
-    super(`거래 #${txId}는 제출되었으나 은행 연결에 실패했습니다. '거래 연결'에서 연결해 주세요. (${ledgerErrorMessage(cause as Error)})`);
+    const duplicate = (cause as Error).message.includes(ROW_ALREADY_PAIRED);
+    super(
+      duplicate
+        ? `이 입금은 이미 다른 거래와 연결되어 있어, 방금 제출한 거래(#${txId})는 중복입니다. 승인되기 전에 거래를 열어 '작성 취소'를 눌러 주세요.`
+        : `거래(#${txId})는 제출되었으나 은행 연결에 실패했습니다. '거래 찾기'에서 연결해 주세요. (${ledgerErrorMessage(cause as Error)})`,
+    );
+    this.duplicate = duplicate;
   }
 }
 

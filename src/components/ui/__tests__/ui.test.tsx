@@ -162,6 +162,17 @@ describe("표시용", () => {
     expect(screen.getByRole("cell", { name: "3월" })).not.toHaveClass("text-right");
   });
 
+  it("Alert: reveal은 나타날 때 한 번만 화면 안으로 옮긴다. 다시 그릴 때나 reveal이 없을 때는 옮기지 않는다", () => {
+    const scrolled = vi.spyOn(Element.prototype, "scrollIntoView");
+    const { rerender } = render(<Alert role="alert">실패</Alert>);
+    expect(scrolled).not.toHaveBeenCalled();
+    rerender(<Alert key="new" role="alert" reveal>실패</Alert>);
+    rerender(<Alert key="new" role="alert" reveal>또 실패</Alert>); // the reader may have scrolled on by now
+    expect(scrolled.mock.contexts).toEqual([screen.getByRole("alert")]);
+    expect(scrolled).toHaveBeenCalledWith({ block: "nearest" }); // no jump when it is in view already
+    expect(screen.getByRole("alert")).toHaveClass("scroll-mt-20"); // not under the bar at the top of the screen
+  });
+
   it("Alert: role은 준 것만 붙는다", () => {
     render(
       <>
