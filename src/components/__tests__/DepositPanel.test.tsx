@@ -131,7 +131,9 @@ describe("DepositPanel", () => {
     expect(alert).toHaveTextContent(
       "0건을 처리했습니다. 2026-06-11 10:00 홍길동001 입금에서 멈췄습니다. 이 입금은 이미 다른 거래와 연결되어 있어, 방금 제출한 거래(#77)는 중복입니다. 승인되기 전에 거래를 열어 '작성 취소'를 눌러 주세요.",
     );
-    expect(within(alert).getByRole("link", { name: "거래 #77 열기" })).toHaveAttribute("href", "/ledger/77");
+    const link = within(alert).getByRole("link", { name: "거래 #77 새 탭에서 열기" });
+    expect(link).toHaveAttribute("href", "/ledger/77");
+    expect(link).toHaveAttribute("target", "_blank"); // this screen keeps the notices and the ticks: it must not be left
     expect(scrolled.mock.contexts).toEqual([alert]);
 
     vi.mocked(createFromDeposit).mockResolvedValueOnce(78).mockRejectedValueOnce(new Error("제출할 수 없습니다"));
@@ -144,7 +146,7 @@ describe("DepositPanel", () => {
     vi.mocked(createFromDeposit).mockRejectedValueOnce(new PartialDepositError(90, new Error("이미 다른 거래와 연결된 은행 내역입니다")));
     rerender(ui([match(3, "박영희003", [C])]));
     await make(1);
-    await screen.findByRole("link", { name: "거래 #90 열기" });
+    await screen.findByRole("link", { name: "거래 #90 새 탭에서 열기" });
     rerender(ui([]));
     expect(screen.getAllByRole("link").map((a) => a.getAttribute("href"))).toEqual(["/ledger/77", "/ledger/90"]); // both still have to go
     expect(screen.getAllByRole("alert")).toHaveLength(2); // the other failure is history

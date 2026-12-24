@@ -102,8 +102,8 @@ export default function DepositPanel({ ctx, matches, onChanged }: { ctx: OrgCont
           tone="danger"
           role="alert"
           reveal
-          // The ledger list shows no numbers: without the link nobody would find it again
-          action={<Link to={`/ledger/${d.id}`} className="focus-ring shrink-0 rounded font-medium underline">거래 #{d.id} 열기</Link>}
+          // The ledger list shows no numbers to find it by. A new tab: leaving would take the other notices and the ticks along
+          action={<Link to={`/ledger/${d.id}`} target="_blank" className="focus-ring shrink-0 rounded font-medium underline">거래 #{d.id} 새 탭에서 열기</Link>}
         >
           {d.text}
         </Alert>

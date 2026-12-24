@@ -109,7 +109,7 @@ describe("대조", () => {
       await reading;
       return answer;
     }));
-    vi.mocked(listTransactions).mockResolvedValue([tx(5, {})]);
+    vi.mocked(listTransactions).mockResolvedValue([tx(5, {}), tx(6, { amount: 700, summary: "펜" })]);
     let finish!: () => void;
     vi.mocked(linkBankRow).mockImplementation(async () => {
       rows = [bank(1, { transaction_id: 9 }), rows[1]];
@@ -124,12 +124,15 @@ describe("대조", () => {
     expect(alert).toHaveTextContent("이미 다른 거래와 연결된 은행 내역입니다");
     expect(scrolled.mock.contexts).toEqual([alert]); // down a long list the row would vanish as if it had been paired
     expect(screen.getByText("편의점")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "간식 연결" })).toBeDisabled(); // the old list is there to be read only
     await act(async () => finish());
     expect(await screen.findByText("증빙 필요 1건")).toBeInTheDocument();
     expect(screen.queryByText("편의점")).not.toBeInTheDocument();
     expect(screen.getByText("문구점")).toBeInTheDocument();
     expect(screen.getByRole("alert")).toBe(alert);
     expect(notify).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "거래 찾기" }));
+    expect(screen.getByRole("button", { name: "펜 연결" })).toBeEnabled();
   });
 
   it("다시 읽기까지 실패해도 목록은 남는다: 거절 이유가 먼저고, 연결은 됐는데 읽지 못했으면 그것을 알린다", async () => {
@@ -156,15 +159,23 @@ describe("대조", () => {
     expect(screen.queryByText("불러오는 중…")).not.toBeInTheDocument();
   });
 
-  it("다른 연도로 바꾸면 새 목록이 올 때까지 앞 연도의 목록을 보이지 않는다", async () => {
+  it("다른 연도로 바꾸면 새 목록이 올 때까지 앞 연도의 목록을 보이지 않고, 앞 연도에서 거절된 이유도 따라오지 않는다", async () => {
     vi.mocked(listBankRows).mockResolvedValue([bank(1, {})]);
+    vi.mocked(listTransactions).mockResolvedValue([tx(5, {})]);
+    vi.mocked(linkBankRow).mockRejectedValue(new Error("요청을 처리하지 못했습니다."));
     const ui = (ctx = makeCtx()) => <MemoryRouter><BankPage ctx={ctx} /></MemoryRouter>;
     const { rerender } = render(ui());
-    expect(await screen.findByText("편의점")).toBeInTheDocument();
-    vi.mocked(listBankRows).mockReturnValue(new Promise(() => {}));
+    await userEvent.click(await screen.findByRole("button", { name: "거래 찾기" }));
+    await userEvent.click(screen.getByRole("button", { name: "간식 연결" }));
+    expect(await screen.findByRole("alert")).toBeInTheDocument();
+    let arrive!: (rows: BankRow[]) => void;
+    vi.mocked(listBankRows).mockReturnValue(new Promise((r) => (arrive = r)));
     rerender(ui(makeCtx({ year: year(1, 2025) })));
     expect(screen.queryByText("편의점")).not.toBeInTheDocument();
     expect(screen.getByText("불러오는 중…")).toBeInTheDocument();
+    await act(async () => arrive([bank(2, { counterparty: "문구점" })]));
+    expect(await screen.findByText("문구점")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
   });
 
   it("연결된 행은 거래로 가는 링크와 해제 버튼이 있고, 해제는 확인을 거친다", async () => {
@@ -176,9 +187,12 @@ describe("대조", () => {
     await userEvent.click(screen.getByRole("button", { name: "연결 해제" }));
     expect(await answer("취소")).toBe("거래와의 연결을 해제할까요?\n2026-06-16 간식\n\n연결만 풀리고 거래는 그대로 남습니다.");
     expect(unlinkBankRow).not.toHaveBeenCalled();
+    vi.mocked(listBankRows).mockReturnValue(new Promise(() => {})); // the reading that follows takes its time
     await userEvent.click(screen.getByRole("button", { name: "연결 해제" }));
     await answer("연결 해제");
     expect(unlinkBankRow).toHaveBeenCalledExactlyOnceWith(1);
+    await waitFor(() => expect(notify).toHaveBeenCalledWith("연결을 해제했습니다."));
+    expect(screen.getByRole("button", { name: "연결 해제" })).toBeDisabled(); // again from the old list, it could undo a newer pairing
   });
 
   it("읽기 전용 연도에서는 연결 버튼이 없다", async () => {
@@ -515,7 +529,7 @@ describe("입금 정리", () => {
     renderPage();
     await userEvent.click(await screen.findByRole("button", { name: "선택한 1건 만들기" }));
     await answer("1건 만들기");
-    const link = await screen.findByRole("link", { name: "거래 #77 열기" });
+    const link = await screen.findByRole("link", { name: "거래 #77 새 탭에서 열기" });
     await waitFor(() => expect(screen.queryByLabelText("홍길동 001 입금 선택")).not.toBeInTheDocument());
     expect(link).toHaveAttribute("href", "/ledger/77");
     expect(link).toBeInTheDocument();

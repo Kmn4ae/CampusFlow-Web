@@ -197,21 +197,24 @@ function ImportPanel({ ctx, onImported }: { ctx: OrgContextValue; onImported(): 
 function MatchTab({ ctx, tick, onChanged }: { ctx: OrgContextValue; tick: number; onChanged(): void }) {
   const orgId = ctx.organization?.id;
   const year = ctx.year;
-  const [data, setData] = useState<{ rows: BankRow[]; txs: Transaction[] } | null>(null);
+  const [data, setData] = useState<{ rows: BankRow[]; txs: Transaction[]; tick: number } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [filter, setFilter] = useState<Filter>("evidence");
   const [open, setOpen] = useState<number | null>(null); // the row whose candidates are shown
   const [busy, setBusy] = useState(false);
 
-  useEffect(() => setData(null), [orgId, year]); // another scope: never show the old list
+  useEffect(() => {
+    setData(null); // another scope: never show the old list, nor what was refused in it
+    setActionError(null);
+  }, [orgId, year]);
   // Read again under what is on the screen: neither the refusal above the list nor the reader's place in it goes away
   useEffect(() => {
     if (orgId == null || !year) return;
     let stale = false;
     setError(null);
     Promise.all([listBankRows(orgId, year.starts_on, year.ends_on), listTransactions(year.id)]).then(
-      ([rows, txs]) => !stale && setData({ rows, txs }),
+      ([rows, txs]) => !stale && setData({ rows, txs, tick }),
       (e: unknown) => !stale && setError(errorText(e)),
     );
     return () => {
@@ -229,6 +232,8 @@ function MatchTab({ ctx, tick, onChanged }: { ctx: OrgContextValue; tick: number
     filter === "all" ? true : filter === "evidence" ? needsEvidence(r) : filter === "deposit" ? r.in_amount > 0 && r.transaction_id == null : r.transaction_id != null,
   );
   const canWrite = !ctx.readOnlyReason;
+  // Rows from before the last change are not to be acted on: locked until the new list is here, or cannot be read
+  const locked = busy || (data.tick !== tick && !error);
   // 전년도 정정 rows are dated before the year: they belong to last year's bank rows, not to this year's
   const inYear = (t: Transaction) => t.occurred_on >= year.starts_on && t.occurred_on <= year.ends_on;
 
@@ -323,7 +328,7 @@ function MatchTab({ ctx, tick, onChanged }: { ctx: OrgContextValue; tick: number
                             {txName}
                           </Link>
                           {canWrite && (
-                            <Button size="sm" disabled={busy} onClick={() => void unlink(r, txName)}>연결 해제</Button>
+                            <Button size="sm" disabled={locked} onClick={() => void unlink(r, txName)}>연결 해제</Button>
                           )}
                         </div>
                       ) : canWrite ? (
@@ -350,7 +355,7 @@ function MatchTab({ ctx, tick, onChanged }: { ctx: OrgContextValue; tick: number
                                   <span>{t.occurred_on} {t.summary}</span>
                                   <Button
                                     size="sm"
-                                    disabled={busy}
+                                    disabled={locked}
                                     aria-label={`${t.summary} 연결`}
                                     onClick={() => void act(() => linkBankRow(r.id, t.id), "거래와 연결했습니다.")}
                                   >
