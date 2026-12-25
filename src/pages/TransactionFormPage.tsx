@@ -28,7 +28,7 @@ import {
   removeTransactionEvidence,
   setRefundLink,
 } from "../lib/db/refunds";
-import { ALLOWED_EXTENSIONS, fileError, heicToJpeg, isHeic, ocrReceipt } from "../lib/api";
+import { ALLOWED_EXTENSIONS, ApiError, fileError, heicToJpeg, isHeic, ocrReceipt } from "../lib/api";
 import { KIND_LABELS, canWriteCarryover, counterpartyLabel, formatWon, parseAmount, priorYearForCorrection } from "../lib/ledgerFormat";
 import { notify } from "../components/Toast";
 import EvidenceView from "../components/EvidenceView";
@@ -51,6 +51,7 @@ import RefundCalculator from "../components/RefundCalculator";
 import StudentPicker from "../components/StudentPicker";
 import { useFrozenYear } from "../hooks/useFrozenYear";
 import { checkPaymentAgainstCohort, countedRefunds, studentFees } from "../lib/fees";
+import { receiptDate } from "../lib/receiptDate";
 import {
   INITIAL_CALC,
   MAX_ADJUST_REASON,
@@ -81,6 +82,7 @@ import type {
   TransactionKind,
 } from "../types/ledger";
 import type { FiscalYear, OrgContextValue } from "../types/org";
+import type { ReceiptOut } from "../types/receipt";
 
 interface Loaded {
   categories: Category[];
@@ -174,8 +176,15 @@ type Evidence =
   | { kind: "keep"; path: string; total: number | null } // the row's own file, or the original's on a correction
   | { kind: "new"; file: File; fingerprint: string; total: number | null };
 const NO_EVIDENCE: Evidence = { kind: "none" };
-const NO_TOTAL = "합계를 읽지 못했습니다. 금액을 직접 입력해 주세요.";
 const NOT_ATTACHED = "임시저장은 했지만 증빙은 붙이지 않았습니다.";
+
+/** What became of the last receipt: the line under the file box. "" = nothing to say. */
+interface OcrNote {
+  head: string; // the fields it filled in, or why it could not be read
+  unread: string;
+  date: string; // why the date is still today's: said until the user sets it
+  kept: string; // fields that already had a value
+}
 
 function TransactionForm({ ctx, year, data, editing }: { ctx: OrgContextValue; year: FiscalYear; data: Loaded; editing: boolean }) {
   const navigate = useNavigate();
@@ -246,6 +255,8 @@ function TransactionForm({ ctx, year, data, editing }: { ctx: OrgContextValue; y
   const picked = useRef<File | null>(null); // an older file's late OCR result must not fill the form
   const [fileKey, setFileKey] = useState(0); // remounts the file input when the evidence is removed
   const [fileNote, setFileNote] = useState<string | null>(null);
+  const [ocr, setOcr] = useState<OcrNote | null>(null);
+  const autoFilled = useRef(new Set<"amount" | "counterparty" | "date">()); // what the attached receipt filled in and nobody has typed over
   const [reading, setReading] = useState(false);
   const [converting, setConverting] = useState(false); // a HEIC is being turned into a JPEG: the evidence is not attached yet
   const [extraBusy, setExtraBusy] = useState(false);
@@ -274,8 +285,9 @@ function TransactionForm({ ctx, year, data, editing }: { ctx: OrgContextValue; y
   const range = correction && prior ? prior : year;
   const amountResult = parseAmount(amount, kind);
   const actualDate = carryover ? year.starts_on : date;
-  const latest = useRef({ dateTouched, range }); // read after the OCR await: the user may change them meanwhile
-  latest.current = { dateTouched, range };
+  const now = { kind, range, amount, counterparty, dateTouched };
+  const latest = useRef(now); // read after the OCR await: the user may change them meanwhile
+  latest.current = now;
   const evidenceTotal = carryover || evidence.kind === "none" ? null : evidence.total;
   const mismatch = evidenceTotal != null && amountResult.value != null && evidenceTotal !== amountResult.value;
   // Only 학생회비 income rows take links; on any other row save_draft drops them, so nothing is sent
@@ -422,6 +434,7 @@ function TransactionForm({ ctx, year, data, editing }: { ctx: OrgContextValue; y
     }
     picked.current = file;
     setConverting(false);
+    dropAutoFilled();
     setEvidence({ kind: "new", file, fingerprint: "", total: null });
     if (transfer) {
       setFileNote(null); // a transfer capture: no OCR, so no receipt server needed
@@ -435,26 +448,76 @@ function TransactionForm({ ctx, year, data, editing }: { ctx: OrgContextValue; y
       const r = await ocrReceipt(file, ctx.organization?.id);
       if (picked.current !== file) return;
       setEvidence({ kind: "new", file, fingerprint: r.receipt_fingerprint, total: r.total_amount });
-      if (r.total_amount == null) {
-        setFileNote(NO_TOTAL);
-        return;
-      }
+      setOcr(fillFrom(r));
       setFileNote(null);
-      // Only fields still empty: what the user typed wins
-      setAmount((a) => (a === "" ? String(r.total_amount) : a));
-      setCounterparty((c) => (c === "" ? r.merchant_name : c));
-      const d = r.transaction_date.slice(0, 10);
-      const now = latest.current;
-      if (!now.dateTouched && /^\d{4}-\d{2}-\d{2}$/.test(d) && d >= now.range.starts_on && d <= now.range.ends_on) setDate(d);
-    } catch {
-      if (picked.current === file) setFileNote(NO_TOTAL);
+    } catch (e) {
+      if (picked.current !== file) return;
+      setOcr({
+        head: `자동 입력을 하지 못했습니다.${e instanceof ApiError ? ` ${e.message}` : ""}`,
+        unread: "빈 칸은 직접 입력해 주세요",
+        date: "날짜는 오늘 날짜 그대로입니다. 확인해 주세요",
+        kept: "",
+      });
+      setFileNote(null);
     } finally {
       if (picked.current === file) setReading(false);
     }
   }
 
+  /** Fills in the fields that are still empty (what the user typed wins) and says what became of each. */
+  function fillFrom(r: ReceiptOut): OcrNote {
+    const at = latest.current;
+    const filled: string[] = [];
+    const unread: string[] = [];
+    const kept: string[] = [];
+    if (at.amount !== "") kept.push("금액");
+    else if (r.total_amount == null) unread.push("금액");
+    else {
+      setAmount(String(r.total_amount));
+      autoFilled.current.add("amount");
+      filled.push("금액");
+    }
+    const who = counterpartyLabel(at.kind);
+    if (at.counterparty !== "") kept.push(who);
+    else if (r.merchant_name === "") unread.push(who);
+    else {
+      setCounterparty(r.merchant_name);
+      autoFilled.current.add("counterparty");
+      filled.push(who);
+    }
+    const day = receiptDate(r.transaction_date);
+    let date = "";
+    if (at.dateTouched) kept.push("날짜");
+    else if (day == null) date = "날짜는 읽지 못해 오늘 날짜 그대로입니다. 확인해 주세요";
+    else if (day < at.range.starts_on || day > at.range.ends_on) date = `영수증 날짜(${day})가 이 회계연도 밖이라 오늘 날짜 그대로입니다. 확인해 주세요`;
+    else {
+      setDate(day);
+      autoFilled.current.add("date");
+      filled.push("날짜");
+    }
+    return {
+      head: `자동 입력: ${filled.join(" · ") || "없음"}`,
+      unread: unread.length > 0 ? `${unread.join(" · ")} 칸은 읽지 못했습니다. 직접 입력해 주세요` : "",
+      date,
+      kept: kept.length > 0 ? `${kept.join(" · ")} 칸은 이미 적힌 값 그대로입니다` : "",
+    };
+  }
+
+  /** Another file, or none: the last receipt's values go with it. What the user typed or a saved row holds stays. */
+  function dropAutoFilled() {
+    const was = autoFilled.current;
+    const at = latest.current;
+    autoFilled.current = new Set();
+    setOcr(null);
+    // In the ref too: the next receipt may be read before this is drawn
+    if (was.has("amount")) setAmount((at.amount = ""));
+    if (was.has("counterparty")) setCounterparty((at.counterparty = ""));
+    if (was.has("date") && !at.dateTouched) setDate(today());
+  }
+
   function removeEvidence() {
     picked.current = null;
+    dropAutoFilled();
     setEvidence(NO_EVIDENCE);
     setFileNote(null);
     setReading(false);
@@ -599,6 +662,9 @@ function TransactionForm({ ctx, year, data, editing }: { ctx: OrgContextValue; y
   // A hidden category or event stays offered only as the row's saved value, so picking another can be undone
   const categories = data.categories.filter((c) => c.kind === kind && (!c.hidden || c.id === tx?.category_id));
   const events = data.events.filter((e) => !e.hidden || e.id === tx?.event_id);
+  const ocrTodo = ocr ? [ocr.unread, dateTouched ? "" : ocr.date].filter(Boolean) : [];
+  const ocrRest = ocr ? [...ocrTodo, ocr.kept].filter(Boolean).join(". ") : "";
+  const note = fileNote ?? (ocr && (ocrRest ? `${ocr.head} (${ocrRest})` : ocr.head));
 
   return (
     <>
@@ -648,7 +714,7 @@ function TransactionForm({ ctx, year, data, editing }: { ctx: OrgContextValue; y
                   증빙 떼기
                 </Button>
               )}
-              {fileNote && <p role="status" className="text-warning">{fileNote}</p>}
+              {note && <p role="status" className={fileNote != null || ocrTodo.length > 0 ? "text-warning" : "text-ink-muted"}>{note}</p>}
               {mismatch && (
                 <p role="status" className="text-warning">
                   영수증 합계 {formatWon(evidenceTotal)}과 금액이 다릅니다. 그대로 저장할 수 있습니다.
@@ -744,7 +810,7 @@ function TransactionForm({ ctx, year, data, editing }: { ctx: OrgContextValue; y
               <Input type="date" required={false} aria-required={!carryover} value={actualDate} disabled={carryover} min={range.starts_on} max={range.ends_on} onChange={(e) => { setDate(e.target.value); setDateTouched(true); }} />
             </FormField>
             <FormField label="금액" required error={amount !== "" ? amountResult.error : null}>
-              <Input inputMode="numeric" required={false} aria-required="true" className="text-right tabular-nums" value={amount} onChange={(e) => { setAmount(e.target.value); setAmountTouched(true); }} />
+              <Input inputMode="numeric" required={false} aria-required="true" className="text-right tabular-nums" value={amount} onChange={(e) => { setAmount(e.target.value); setAmountTouched(true); autoFilled.current.delete("amount"); }} />
             </FormField>
           </div>
           {kind === "expense" && (
@@ -779,7 +845,7 @@ function TransactionForm({ ctx, year, data, editing }: { ctx: OrgContextValue; y
                 <Input required={false} aria-required="true" value={summary} onChange={(e) => setSummary(e.target.value)} />
               </FormField>
               <FormField label={counterpartyLabel(kind)}>
-                <Input value={counterparty} onChange={(e) => setCounterparty(e.target.value)} />
+                <Input value={counterparty} onChange={(e) => { setCounterparty(e.target.value); autoFilled.current.delete("counterparty"); }} />
               </FormField>
             </>
           )}
