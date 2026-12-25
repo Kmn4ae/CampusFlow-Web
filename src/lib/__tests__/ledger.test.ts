@@ -1,4 +1,5 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { newestBankRow } from "../db/bank";
 import {
   LEDGER_CHANGED,
   attachEvidence,
@@ -131,6 +132,22 @@ describe("writes", () => {
     expect(calls[0].ops).toContainEqual(["select", ["id, amount, status, replaces_id", { count: "exact" }]]);
     expect(calls[0].ops.filter(([op]) => op === "eq").map(([, a]) => a)).toEqual([["org_id", 1], ["kind", "expense"], ["category_id", 8], ["action", "record"]]);
     expect(calls[0].ops).toContainEqual(["in", ["status", ["draft", "confirming", "approving", "rejected", "approved"]]]);
+  });
+
+  it("newestBankRow asks for one row of the whole department (not of a year) and tells 'nothing stored' from 'could not be read'", async () => {
+    results.bank_rows = { data: [{ occurred_at: "2026-06-16T01:03:00+00:00", balance: 1000000 }], error: null };
+    expect(await newestBankRow(1)).toEqual({ occurred_at: "2026-06-16T01:03:00+00:00", balance: 1000000 });
+    expect(calls).toEqual([{ table: "bank_rows", ops: [
+      ["select", ["occurred_at, balance"]],
+      ["eq", ["org_id", 1]],
+      ["order", ["occurred_at", { ascending: false }]],
+      ["order", ["id", { ascending: false }]],
+      ["limit", [1]],
+    ] }]);
+    results.bank_rows = { data: [], error: null };
+    expect(await newestBankRow(1)).toBeNull();
+    results.bank_rows = { data: null, error: { message: "x" } };
+    await expect(newestBankRow(1)).rejects.toThrow("은행 거래내역을 불러오지 못했습니다");
   });
 
   it("loadFeeData keeps the undecided and rejected refunds apart from the approved ones, with no request more than before", async () => {

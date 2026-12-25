@@ -45,6 +45,13 @@ export function countedRefunds(refunds: StudentRefund[], entries: Pick<Transacti
   return refunds.flatMap((r) => (r.transaction_id !== excludeTx && amount.has(r.transaction_id) ? [{ student_id: r.student_id, amount: amount.get(r.transaction_id)! }] : []));
 }
 
+/** The students a 학생회비 or 환불 transaction is linked to: "홍길동(2024000001) 외 2명", '' when it has none. */
+export function linkedStudents(data: Pick<FeeData, "students" | "payments" | "refunds">, txId: number): string {
+  const ids = [...data.payments, ...data.refunds].filter((l) => l.transaction_id === txId).map((l) => l.student_id);
+  const first = data.students.find((s) => s.id === ids[0]);
+  return first ? `${first.name}(${first.student_no})${ids.length > 1 ? ` 외 ${ids.length - 1}명` : ""}` : "";
+}
+
 export const REFUNDS_UNREAD = "이 학생의 다른 환불이 있는지 확인하지 못했습니다. 이미 송금한 환불이 없는지 장부에서 확인해 주세요.";
 
 /**

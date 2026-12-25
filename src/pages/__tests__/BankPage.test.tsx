@@ -4,7 +4,7 @@ import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { notify } from "../../components/Toast";
 import { BankPdfError, parseKbPdf } from "../../lib/api";
-import { importBankRows, linkBankRow, listBankRows, NOT_CONTINUOUS, unlinkBankRow } from "../../lib/db/bank";
+import { importBankRows, linkBankRow, listBankRows, newestBankRow, NOT_CONTINUOUS, unlinkBankRow } from "../../lib/db/bank";
 import { cached } from "../../lib/db/cache";
 import { cancelTransaction, listCategories, listTransactions, loadFeeData, saveDraft, setPaymentLinks, submitTransaction } from "../../lib/db/ledger";
 import { answer, mountConfirm } from "../../test/confirm";
@@ -45,6 +45,7 @@ beforeEach(() => {
   vi.mocked(linkBankRow).mockReset().mockResolvedValue();
   vi.mocked(unlinkBankRow).mockReset().mockResolvedValue();
   vi.mocked(importBankRows).mockReset().mockResolvedValue({ added: 2, skipped: 0 });
+  vi.mocked(newestBankRow).mockReset().mockResolvedValue(null);
   vi.mocked(parseKbPdf).mockReset();
   vi.restoreAllMocks();
   mountConfirm();
@@ -75,10 +76,50 @@ describe("대조", () => {
     await reads(2);
     await userEvent.click(await screen.findByRole("button", { name: "거래 찾기" }));
     expect(screen.queryByText(/다른 금액/)).not.toBeInTheDocument();
-    await userEvent.click(screen.getByRole("button", { name: "간식 연결" }));
+    await userEvent.click(screen.getByRole("button", { name: "#5 간식 연결" }));
     expect(linkBankRow).toHaveBeenCalledWith(1, 5);
     expect(notify).toHaveBeenCalledWith("거래와 연결했습니다.");
     await reads(4);
+  });
+
+  describe("같은 날·같은 금액의 학생회비 후보", () => {
+    const pupil = (id: number, name: string) => ({ id, name, student_no: `202400000${id}` }) as FeeData["students"][number];
+    const paid = (student_id: number, transaction_id: number) => ({ student_id, transaction_id }) as FeeData["payments"][number];
+    const income = (id: number, over: Partial<Transaction> = {}) => tx(id, { kind: "income", amount: 30000, summary: "학생회비 납부 (1명)", counterparty: "", ...over });
+    beforeEach(() => {
+      vi.mocked(listBankRows).mockResolvedValue([bank(1, { out_amount: 0, in_amount: 30000, counterparty: "모바일입금" })]);
+      vi.mocked(listTransactions).mockResolvedValue([income(41), income(42), income(43, { summary: "학생회비 납부 (3명)" }), income(44, { summary: "후원금", counterparty: "테스트상점" })]);
+      vi.mocked(loadFeeData).mockReset().mockResolvedValue({
+        students: [pupil(1, "홍길동"), pupil(2, "김철수"), pupil(3, "박영희")], fees: [], entries: [], refunds: [], refundEntries: [], openRefunds: [],
+        payments: [paid(1, 41), paid(2, 42), paid(3, 43), paid(1, 43), paid(2, 43)],
+      });
+    });
+    const openRow = async () => {
+      renderPage();
+      await reads(2);
+      await userEvent.click(screen.getByRole("button", { name: "미연결 입금" }));
+      await userEvent.click(screen.getByRole("button", { name: "거래 찾기" }));
+      return screen.getAllByRole("listitem").map((li) => li.textContent);
+    };
+
+    it("거래 번호와 연결된 학생으로 구별되고, 누른 그 거래와 연결된다. 학생을 따로 더 읽지 않는다", async () => {
+      expect(await openRow()).toEqual([
+        "#41 2026-06-16 학생회비 납부 (1명) · 홍길동(2024000001)연결",
+        "#42 2026-06-16 학생회비 납부 (1명) · 김철수(2024000002)연결",
+        "#43 2026-06-16 학생회비 납부 (3명) · 박영희(2024000003) 외 2명연결",
+        "#44 2026-06-16 후원금 · 테스트상점연결",
+      ]);
+      expect(screen.getByRole("link", { name: "#42" })).toHaveAttribute("href", "/ledger/42");
+      expect(loadFeeData).toHaveBeenCalledTimes(1); // the reading behind 입금 정리
+      await userEvent.click(screen.getByRole("button", { name: "#42 학생회비 납부 (1명) · 김철수(2024000002) 연결" }));
+      expect(linkBankRow).toHaveBeenCalledWith(1, 42);
+    });
+
+    it("학생을 읽지 못해도 후보는 거래 번호와 함께 그대로 나온다", async () => {
+      vi.mocked(loadFeeData).mockRejectedValue(new Error("down"));
+      expect((await openRow())[0]).toBe("#41 2026-06-16 학생회비 납부 (1명)연결");
+      expect(screen.getAllByRole("listitem")).toHaveLength(4);
+    });
   });
 
   it("후보가 없으면 안내하고, 연결 실패는 그 자리에 보인다", async () => {
@@ -95,7 +136,7 @@ describe("대조", () => {
     vi.mocked(linkBankRow).mockRejectedValue(new Error("이미 다른 은행 내역과 연결된 거래입니다"));
     renderPage();
     await userEvent.click(await screen.findByRole("button", { name: "거래 찾기" }));
-    await userEvent.click(screen.getByRole("button", { name: "간식 연결" }));
+    await userEvent.click(screen.getByRole("button", { name: "#5 간식 연결" }));
     expect(await screen.findByRole("alert")).toHaveTextContent("이미 다른 은행 내역과 연결된 거래입니다");
     expect(notify).not.toHaveBeenCalled();
   });
@@ -119,12 +160,12 @@ describe("대조", () => {
     renderPage();
     await userEvent.click((await screen.findAllByRole("button", { name: "거래 찾기" }))[0]);
     const scrolled = vi.spyOn(Element.prototype, "scrollIntoView");
-    await userEvent.click(screen.getByRole("button", { name: "간식 연결" }));
+    await userEvent.click(screen.getByRole("button", { name: "#5 간식 연결" }));
     const alert = await screen.findByRole("alert");
     expect(alert).toHaveTextContent("이미 다른 거래와 연결된 은행 내역입니다");
     expect(scrolled.mock.contexts).toEqual([alert]); // down a long list the row would vanish as if it had been paired
     expect(screen.getByText("편의점")).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "간식 연결" })).toBeDisabled(); // the old list is there to be read only
+    expect(screen.getByRole("button", { name: "#5 간식 연결" })).toBeDisabled(); // the old list is there to be read only
     await act(async () => finish());
     expect(await screen.findByText("증빙 필요 1건")).toBeInTheDocument();
     expect(screen.queryByText("편의점")).not.toBeInTheDocument();
@@ -132,7 +173,7 @@ describe("대조", () => {
     expect(screen.getByRole("alert")).toBe(alert);
     expect(notify).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole("button", { name: "거래 찾기" }));
-    expect(screen.getByRole("button", { name: "펜 연결" })).toBeEnabled();
+    expect(screen.getByRole("button", { name: "#6 펜 연결" })).toBeEnabled();
   });
 
   it("다시 읽기까지 실패해도 목록은 남는다: 거절 이유가 먼저고, 연결은 됐는데 읽지 못했으면 그것을 알린다", async () => {
@@ -143,10 +184,10 @@ describe("대조", () => {
     await userEvent.click(await screen.findByRole("button", { name: "거래 찾기" }));
     vi.mocked(listBankRows).mockRejectedValue(new Error("은행 거래내역을 불러오지 못했습니다."));
     vi.mocked(linkBankRow).mockRejectedValueOnce(new Error("요청을 처리하지 못했습니다."));
-    await userEvent.click(screen.getByRole("button", { name: "간식 연결" }));
+    await userEvent.click(screen.getByRole("button", { name: "#5 간식 연결" }));
     await reads(4);
     expect(screen.getByRole("alert")).toHaveTextContent("요청을 처리하지 못했습니다.");
-    await userEvent.click(screen.getByRole("button", { name: "간식 연결" })); // back online: the same button
+    await userEvent.click(screen.getByRole("button", { name: "#5 간식 연결" })); // back online: the same button
     expect(notify).toHaveBeenCalledWith("거래와 연결했습니다.");
     await waitFor(() => expect(screen.getByRole("alert")).toHaveTextContent("은행 거래내역을 불러오지 못했습니다."));
     expect(screen.getByText("편의점")).toBeInTheDocument();
@@ -166,7 +207,7 @@ describe("대조", () => {
     const ui = (ctx = makeCtx()) => <MemoryRouter><BankPage ctx={ctx} /></MemoryRouter>;
     const { rerender } = render(ui());
     await userEvent.click(await screen.findByRole("button", { name: "거래 찾기" }));
-    await userEvent.click(screen.getByRole("button", { name: "간식 연결" }));
+    await userEvent.click(screen.getByRole("button", { name: "#5 간식 연결" }));
     expect(await screen.findByRole("alert")).toBeInTheDocument();
     let arrive!: (rows: BankRow[]) => void;
     vi.mocked(listBankRows).mockReturnValue(new Promise((r) => (arrive = r)));
@@ -220,8 +261,8 @@ describe("대조", () => {
     ]);
     renderPage();
     await userEvent.click(await screen.findByRole("button", { name: "거래 찾기" }));
-    expect(screen.getByRole("button", { name: "올해 간식 연결" })).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "작년 정정 연결" })).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "#6 올해 간식 연결" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /작년 정정/ })).not.toBeInTheDocument();
   });
 });
 
@@ -267,6 +308,53 @@ describe("가져오기", () => {
     await reads(4);
   });
 
+  describe("되돌릴 수 없는 가져오기", () => {
+    const FOR_GOOD = "가져온 은행 내역은 삭제할 수 없습니다. 학과 통장 파일이 맞는지 확인해 주세요.";
+    const preview = async () => {
+      vi.mocked(parseKbPdf).mockResolvedValue([parsed("2026-06-16 10:00:00", 30000, 0, 970000), parsed("2026-06-17 09:00:00", 0, 5000, 975000)]);
+      await openImport();
+      await upload();
+      await userEvent.click(screen.getByRole("button", { name: "PDF 읽기" }));
+      return screen.findByRole("region", { name: "가져오기 미리보기" });
+    };
+
+    it("미리보기에 지울 수 없다고 적고, 저장된 마지막 내역과 파일의 첫 내역을 나란히 보인다(거래 전 잔액도)", async () => {
+      vi.mocked(newestBankRow).mockResolvedValue({ occurred_at: "2026-06-15T15:30:00+00:00", balance: 1000000 }); // 06-16 00:30 KST
+      const region = await preview();
+      expect(newestBankRow).toHaveBeenCalledWith(1);
+      expect(region).toHaveTextContent(FOR_GOOD);
+      expect(within(region).getByText("저장된 마지막 내역").closest("div")).toHaveTextContent("2026-06-16 00:30 · 잔액 1,000,000원");
+      expect(within(region).getByText("가져올 파일의 첫 내역").closest("div")).toHaveTextContent("2026-06-16 10:00 · 잔액 970,000원 (거래 전 1,000,000원)");
+    });
+
+    it("저장된 내역이 없으면 비교는 없고 경고만 있다", async () => {
+      const region = await preview();
+      expect(region).toHaveTextContent(FOR_GOOD);
+      expect(within(region).queryByText("저장된 마지막 내역")).toBeNull();
+    });
+
+    it("마지막 내역을 읽지 못하면 '없음'처럼 보이지 않게 알리고, 미리보기는 그대로 된다", async () => {
+      vi.mocked(newestBankRow).mockRejectedValue(new Error("down"));
+      const region = await preview();
+      expect(within(region).getByText("저장된 마지막 내역").closest("div")).toHaveTextContent("불러오지 못했습니다");
+      expect(screen.getByRole("button", { name: "2건 가져오기" })).toBeEnabled();
+      expect(screen.queryByRole("alert")).toBeNull();
+    });
+
+    it("이어지지 않는다고 물을 때도 두 내역과 지울 수 없음을 함께 보인다", async () => {
+      vi.mocked(newestBankRow).mockResolvedValue({ occurred_at: "2026-06-01T00:00:00+00:00", balance: 50000 });
+      vi.mocked(importBankRows).mockRejectedValueOnce(new Error(`가져온 내역이 ${NOT_CONTINUOUS}(빠진 기간이 있을 수 있습니다)`));
+      await preview();
+      await userEvent.click(screen.getByRole("button", { name: "2건 가져오기" }));
+      expect(await answer("취소")).toBe(
+        "빠진 기간이 있을 수 있습니다\n컴퓨터학과에 이미 있는 내역과 이어지지 않습니다.\n\n" +
+          "저장된 마지막 내역: 2026-06-01 09:00 · 잔액 50,000원\n가져올 파일의 첫 내역: 2026-06-16 10:00 · 잔액 970,000원 (거래 전 1,000,000원)\n\n" +
+          `${FOR_GOOD} 그래도 가져오면 빠진 기간의 거래는 나중에 따로 가져와야 합니다.`,
+      );
+      expect(importBankRows).toHaveBeenCalledTimes(1);
+    });
+  });
+
   it("파일을 고른 뒤에도 입력 칸은 그대로이고, 취소하면 비워진다", async () => {
     vi.mocked(parseKbPdf).mockResolvedValue([parsed("2026-06-16 10:00:00", 0, 300000, 1300000)]);
     await openImport();
@@ -309,7 +397,8 @@ describe("가져오기", () => {
     await userEvent.click(await screen.findByRole("button", { name: "1건 가져오기" }));
     // says which department it saves into
     expect(await answer("그래도 가져오기")).toBe(
-      "빠진 기간이 있을 수 있습니다\n컴퓨터학과에 이미 있는 내역과 이어지지 않습니다.\n\n그래도 가져오면 빠진 기간의 거래는 나중에 따로 가져와야 합니다.",
+      "빠진 기간이 있을 수 있습니다\n컴퓨터학과에 이미 있는 내역과 이어지지 않습니다.\n\n" +
+        "가져온 은행 내역은 삭제할 수 없습니다. 학과 통장 파일이 맞는지 확인해 주세요. 그래도 가져오면 빠진 기간의 거래는 나중에 따로 가져와야 합니다.",
     );
     await waitFor(() => expect(importBankRows).toHaveBeenCalledTimes(2));
     expect(vi.mocked(importBankRows).mock.calls.map((c) => c[2])).toEqual([false, true]);
@@ -514,7 +603,7 @@ describe("입금 정리", () => {
     expect(screen.getByRole("button", { name: "선택한 0건 만들기" })).toBeDisabled();
     await userEvent.click(screen.getByRole("button", { name: "미연결 입금" }));
     await userEvent.click(screen.getByRole("button", { name: "거래 찾기" }));
-    expect(screen.getByRole("button", { name: "학생회비 납부 (1명) 연결" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "#77 학생회비 납부 (1명) · 홍길동(2024000001) 연결" })).toBeInTheDocument();
     expect(saveDraft).toHaveBeenCalledTimes(1);
   });
 

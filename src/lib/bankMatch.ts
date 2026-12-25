@@ -20,7 +20,11 @@ export interface DepositMatch {
   kind: "sure" | "review";
   candidates: DepositCandidate[]; // one for sure; for review the students to choose from
   reason: string; // why it needs a look, '' for sure
+  /** The candidates are different people who paid in one deposit: it is never made for one of them. */
+  combined: boolean;
 }
+
+const COMBINED = "여러 학생의 합산 입금으로 보입니다. '거래 작성'에서 학생별로 나누어 연결해 주세요.";
 
 const squash = (s: string) => s.replace(/\s+/g, "");
 
@@ -58,6 +62,19 @@ function matchStudents(texts: string[], students: Prepared[]): { exact: Student[
     else if (texts.some((t) => t.includes(name))) byName.push(s);
   }
   return { exact, byName };
+}
+
+/** Which of these names the texts hold on their own: one that only stands inside a longer one ("김민" in "김민수") is not there. */
+function separateNames(texts: string[], students: Student[]): Set<string> {
+  const names = [...new Set(students.map((s) => squash(s.name)))].filter((n) => n.length >= 2).sort((a, b) => b.length - a.length);
+  const found = new Set<string>();
+  let rest = texts;
+  for (const name of names) {
+    if (!rest.some((t) => t.includes(name))) continue;
+    found.add(name);
+    rest = rest.map((t) => t.split(name).join(" "));
+  }
+  return found;
 }
 
 /**
@@ -111,8 +128,17 @@ export function matchDeposits(
   for (const row of open) {
     const texts = [squash(row.counterparty), squash(row.remit_memo)];
     const { exact, byName } = matchStudents(texts, prepared);
-    const found = exact.length > 0 ? exact : byName;
-    if (found.length === 0) continue;
+    if (exact.length + byName.length === 0) continue;
+    // Different names are different people; one name twice is a choice between namesakes
+    const own = new Set(exact.map((s) => squash(s.name)));
+    const written = separateNames(texts, [...exact, ...byName]);
+    const people = [...exact, ...byName.filter((s) => !own.has(squash(s.name)) && written.has(squash(s.name)))];
+    const due = exact.length > 0 ? (fees.get(exact[0].id)?.due ?? null) : null;
+    const combined =
+      new Set(people.map((s) => squash(s.name))).size > 1 &&
+      // One student by 학번 and another by name alone: that may only be whose account it is, unless it is more than one fee
+      (own.size !== 1 || (due != null && row.in_amount > due));
+    const found = combined ? people : exact.length > 0 ? exact : byName;
     const close = suggestions(row, incomeByAmount.get(row.in_amount) ?? [], linkedTx);
     const candidates = found.map((student) => ({
       student,
@@ -121,13 +147,14 @@ export function matchDeposits(
     }));
 
     let reason = "";
-    if (exact.length === 0) reason = "학번 숫자 없이 이름만 같습니다. 학생을 확인해 주세요.";
+    if (combined) reason = COMBINED;
+    else if (exact.length === 0) reason = "학번 숫자 없이 이름만 같습니다. 학생을 확인해 주세요.";
     else if (exact.length > 1) reason = "이름과 학번 뒤 3자리가 같은 학생이 여럿입니다. 학생을 골라 주세요.";
     else reason = whyNotSure(exact[0], fees.get(exact[0].id), row.in_amount);
     if (!reason && waiting.has(exact[0].id)) reason = "승인 대기 중인 납부가 이미 있습니다.";
     if (!reason && sureFor.has(exact[0].id)) reason = "같은 학생의 입금이 여러 건입니다.";
     if (!reason) sureFor.add(exact[0].id);
-    out.push({ row, kind: reason ? "review" : "sure", candidates, reason });
+    out.push({ row, kind: reason ? "review" : "sure", candidates, reason, combined });
   }
   return out;
 }

@@ -18,12 +18,13 @@ import { Table, Td, Th } from "../components/ui/Table";
 import { useDeposits } from "../hooks/useDeposits";
 import { fileError, parseKbPdf } from "../lib/api";
 import { kstText, needsEvidence, suggestions, summarize } from "../lib/bank";
-import { importBankRows, linkBankRow, listBankRows, NOT_CONTINUOUS, unlinkBankRow } from "../lib/db/bank";
+import { importBankRows, linkBankRow, listBankRows, newestBankRow, NOT_CONTINUOUS, unlinkBankRow } from "../lib/db/bank";
 import { clearDbCache } from "../lib/db/cache";
 import { listTransactions } from "../lib/db/ledger";
+import { linkedStudents } from "../lib/fees";
 import { formatWon } from "../lib/ledgerFormat";
 import type { BankRow, ParsedBankRow } from "../types/bank";
-import type { Transaction } from "../types/ledger";
+import type { FeeData, Transaction } from "../types/ledger";
 import type { OrgContextValue } from "../types/org";
 
 const FILTERS = [
@@ -39,11 +40,25 @@ const PREVIEW_ROWS = 200;
 const pdfError = (f: File): string | null => (f.name.toLowerCase().endsWith(".pdf") ? fileError(f) : "PDF 파일만 올릴 수 있습니다.");
 const errorText = (e: unknown) => (e instanceof Error ? e.message : "요청을 처리하지 못했습니다. 잠시 후 다시 시도해 주세요.");
 
+const FOR_GOOD = "가져온 은행 내역은 삭제할 수 없습니다. 학과 통장 파일이 맞는지 확인해 주세요.";
+
+/** The end of what is stored beside the start of the file, to see whether it is the same account. The first row's own balance
+ * is after its amount: the one before it is what the stored one should be equal to. `last`: null = nothing stored, undefined = not known. */
+function compare(last: Pick<BankRow, "occurred_at" | "balance"> | null | undefined, rows: ParsedBankRow[]): [string, string][] {
+  if (last === null) return [];
+  const first = rows[0];
+  return [
+    ["저장된 마지막 내역", last ? `${kstText(last.occurred_at)} · 잔액 ${formatWon(last.balance)}` : "불러오지 못했습니다"],
+    ["가져올 파일의 첫 내역", `${first.occurred_at.slice(0, 16)} · 잔액 ${formatWon(first.balance)} (거래 전 ${formatWon(summarize(rows).opening)})`],
+  ];
+}
+
 function ImportPanel({ ctx, onImported }: { ctx: OrgContextValue; onImported(): void }) {
   const orgId = ctx.organization?.id;
   const [file, setFile] = useState<File | null>(null);
   const [password, setPassword] = useState("");
   const [rows, setRows] = useState<ParsedBankRow[] | null>(null);
+  const [last, setLast] = useState<Awaited<ReturnType<typeof newestBankRow>> | undefined>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   // null once this panel is gone (another department, another screen), inside an `inert` box from the moment it is closed
@@ -58,12 +73,14 @@ function ImportPanel({ ctx, onImported }: { ctx: OrgContextValue; onImported(): 
   };
 
   const read = async () => {
-    if (!file) return;
+    if (!file || orgId == null) return;
     setBusy(true);
     setError(null);
     setRows(null);
     try {
-      setRows(await parseKbPdf(file, password));
+      const [read, stored] = await Promise.all([parseKbPdf(file, password), newestBankRow(orgId).catch(() => undefined)]);
+      setLast(stored);
+      setRows(read);
     } catch (e) {
       setError(errorText(e));
       // A wrong password is retyped; the field never keeps what was typed
@@ -88,7 +105,11 @@ function ImportPanel({ ctx, onImported }: { ctx: OrgContextValue; onImported(): 
           !gone() &&
           (await confirmDialog({
             title: "빠진 기간이 있을 수 있습니다",
-            message: `${ctx.organization?.name ?? "이 학과"}에 이미 있는 내역과 이어지지 않습니다.\n\n그래도 가져오면 빠진 기간의 거래는 나중에 따로 가져와야 합니다.`,
+            message: [
+              `${ctx.organization?.name ?? "이 학과"}에 이미 있는 내역과 이어지지 않습니다.`,
+              compare(last, rows).map(([k, v]) => `${k}: ${v}`).join("\n"),
+              `${FOR_GOOD} 그래도 가져오면 빠진 기간의 거래는 나중에 따로 가져와야 합니다.`,
+            ].filter(Boolean).join("\n\n"),
             confirmLabel: "그래도 가져오기",
           })) &&
           !gone();
@@ -182,6 +203,17 @@ function ImportPanel({ ctx, onImported }: { ctx: OrgContextValue; onImported(): 
             </tbody>
           </Table>
           {rows.length > PREVIEW_ROWS && <p className="text-xs text-ink-muted">처음 {PREVIEW_ROWS}건만 표시했습니다. 가져오기는 {rows.length}건 모두 합니다.</p>}
+          {last !== null && (
+            <dl className="grid grid-cols-2 gap-x-4 text-sm tabular-nums">
+              {compare(last, rows).map(([k, v]) => (
+                <div key={k}>
+                  <dt className="text-xs text-ink-muted">{k}</dt>
+                  <dd>{v}</dd>
+                </div>
+              ))}
+            </dl>
+          )}
+          <Alert tone="warning">{FOR_GOOD}</Alert>
           <div className="flex flex-wrap gap-2">
             <Button ref={saveButton} variant="primary" disabled={busy} onClick={() => void save()}>
               {busy ? "가져오는 중…" : `${s.count}건 가져오기`}
@@ -194,7 +226,8 @@ function ImportPanel({ ctx, onImported }: { ctx: OrgContextValue; onImported(): 
   );
 }
 
-function MatchTab({ ctx, tick, onChanged }: { ctx: OrgContextValue; tick: number; onChanged(): void }) {
+/** `fees`: the links that tell apart payments of the same day and amount; null while they are not (or could not be) read. */
+function MatchTab({ ctx, tick, fees, onChanged }: { ctx: OrgContextValue; tick: number; fees: FeeData | null; onChanged(): void }) {
   const orgId = ctx.organization?.id;
   const year = ctx.year;
   const [data, setData] = useState<{ rows: BankRow[]; txs: Transaction[]; tick: number } | null>(null);
@@ -350,19 +383,24 @@ function MatchTab({ ctx, tick, onChanged }: { ctx: OrgContextValue; tick: number
                             </p>
                           ) : (
                             <ul className="space-y-1">
-                              {cands.map((t) => (
-                                <li key={t.id} className="flex flex-wrap items-center gap-2 text-xs">
-                                  <span>{t.occurred_on} {t.summary}</span>
-                                  <Button
-                                    size="sm"
-                                    disabled={locked}
-                                    aria-label={`${t.summary} 연결`}
-                                    onClick={() => void act(() => linkBankRow(r.id, t.id), "거래와 연결했습니다.")}
-                                  >
-                                    연결
-                                  </Button>
-                                </li>
-                              ))}
+                              {cands.map((t) => {
+                                const what = [t.summary, t.counterparty, fees && linkedStudents(fees, t.id)].filter(Boolean).join(" · ");
+                                return (
+                                  <li key={t.id} className="flex flex-wrap items-center gap-2 text-xs">
+                                    <span className="tabular-nums">
+                                      <Link to={`/ledger/${t.id}`} className="focus-ring rounded text-brand-strong underline">#{t.id}</Link> {t.occurred_on} {what}
+                                    </span>
+                                    <Button
+                                      size="sm"
+                                      disabled={locked}
+                                      aria-label={`#${t.id} ${what} 연결`}
+                                      onClick={() => void act(() => linkBankRow(r.id, t.id), "거래와 연결했습니다.")}
+                                    >
+                                      연결
+                                    </Button>
+                                  </li>
+                                );
+                              })}
                             </ul>
                         )}
                       </td>
@@ -423,8 +461,8 @@ export default function BankPage({ ctx }: { ctx: OrgContextValue }) {
           />
         </section>
       </Collapse>
-      <DepositPanel ctx={ctx} matches={deposits} onChanged={reload} />
-      <MatchTab ctx={ctx} tick={tick} onChanged={reload} />
+      <DepositPanel ctx={ctx} matches={deposits?.matches ?? null} onChanged={reload} />
+      <MatchTab ctx={ctx} tick={tick} fees={deposits?.data ?? null} onChanged={reload} />
     </div>
   );
 }
