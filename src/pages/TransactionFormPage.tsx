@@ -29,7 +29,7 @@ import {
   setRefundLink,
 } from "../lib/db/refunds";
 import { ALLOWED_EXTENSIONS, ApiError, fileError, heicToJpeg, isHeic, ocrReceipt } from "../lib/api";
-import { KIND_LABELS, canWriteCarryover, counterpartyLabel, formatWon, parseAmount, priorYearForCorrection } from "../lib/ledgerFormat";
+import { KIND_LABELS, canWriteCarryover, counterpartyLabel, formatWon, noEvidenceQuestion, parseAmount, priorYearForCorrection } from "../lib/ledgerFormat";
 import { notify } from "../components/Toast";
 import EvidenceView from "../components/EvidenceView";
 import Alert from "../components/ui/Alert";
@@ -604,6 +604,14 @@ function TransactionForm({ ctx, year, data, editing }: { ctx: OrgContextValue; y
     }
   }
 
+  /** 저장 후 제출. Student money has a dialog of its own; an expense with nothing attached is asked about once. */
+  async function submit() {
+    if (transfer) return setConfirming(true);
+    const bare = kind === "expense" && evidence.kind === "none";
+    if (bare && !(await confirmDialog(noEvidenceQuestion({ occurred_on: actualDate, amount: amountResult.value!, summary })))) return;
+    await save(true);
+  }
+
   async function save(thenSubmit: boolean) {
     if (!valid || amountResult.value == null) return;
     const from = document.activeElement as HTMLElement | null;
@@ -866,7 +874,7 @@ function TransactionForm({ ctx, year, data, editing }: { ctx: OrgContextValue; y
               variant="primary"
               disabled={!valid || busy || reading || extraBusy || noEvidence}
               aria-describedby={submitReason ? reasonId : undefined}
-              onClick={() => (transfer ? setConfirming(true) : void save(true))}
+              onClick={() => void submit()}
             >
               저장 후 제출
             </Button>

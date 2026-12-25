@@ -103,7 +103,135 @@ describe("TransactionDetailPage", () => {
     expect(loadTransactionDetail).toHaveBeenCalledTimes(2);
     await user.type(screen.getByLabelText("사유"), "중복");
     await user.click(screen.getByRole("button", { name: "취소 요청" }));
+    await answer("취소 요청");
     expect(requestVoid).toHaveBeenCalledWith(7, "중복");
+  });
+
+  it("취소 요청은 어떤 거래를 왜 빼려는지 보이고 묻는다. 닫으면 호출하지 않고 적은 사유는 남는다", async () => {
+    vi.mocked(loadTransactionDetail).mockResolvedValue(detail(["revise", "void"], { tx: { ...tx, status: "approved" } }));
+    renderPage();
+    await userEvent.type(await screen.findByLabelText("사유"), " 두 번 적었습니다 ");
+    const button = screen.getByRole("button", { name: "취소 요청" });
+    await userEvent.click(button);
+    expect(await answer("닫기")).toBe("이 거래의 취소를 요청할까요?\n2026-04-01 · 3,000원\n간식\n사유: 두 번 적었습니다\n\n승인되면 원본 거래가 장부에서 제외됩니다.");
+    expect(requestVoid).not.toHaveBeenCalled();
+    expect(button).toHaveFocus();
+    expect(screen.getByLabelText("사유")).toHaveValue(" 두 번 적었습니다 ");
+  });
+
+  it("감사 확인은 학회장에게 경고가 남는다는 것까지 묻고, 거절하면 서명하지 않는다", async () => {
+    vi.mocked(loadTransactionDetail).mockResolvedValue(detail(["audit", "reject"]));
+    renderPage();
+    await userEvent.click(await screen.findByRole("button", { name: "감사 확인" }));
+    expect(await answer("취소")).toBe(
+      "이 거래를 감사 확인할까요?\n2026-04-01 · 3,000원\n간식\n\n기한 초과 거래를 감사 확인하며, 첫 확인 시 학회장에게 지연 경고가 기록됩니다. 총무와 부학회장이 모두 확인하면 장부에 반영됩니다.",
+    );
+    expect(signTransaction).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "감사 확인" }));
+    await answer("감사 확인");
+    expect(signTransaction).toHaveBeenCalledWith(tx);
+  });
+
+  it.each([
+    ["approve", {}, "승인하면 장부에 반영됩니다."],
+    ["approve", { replaces_id: 3 }, "승인하면 원본 대신 장부에 반영됩니다."],
+    ["approve", { replaces_id: 3, action: "void" }, "승인하면 원본 거래가 장부에서 제외됩니다."],
+    ["confirm", {}, "확인하면 승인자에게 넘어갑니다. 따로 승인할 사람이 없으면 바로 장부에 반영됩니다."],
+  ] as [TransactionAction, Partial<Transaction>, string][])("%s %o: 버튼 곁에 무엇이 되는지 한 줄로 알리고, 확인 창은 띄우지 않는다", async (action, over, line) => {
+    vi.mocked(loadTransactionDetail).mockResolvedValue(detail([action], { tx: { ...tx, ...over } }));
+    renderPage();
+    const card = await screen.findByRole("region", { name: "이 거래 처리" });
+    expect(within(card).getByText(line)).toBeInTheDocument();
+    await userEvent.click(within(card).getByRole("button"));
+    await waitFor(() => expect(signTransaction).toHaveBeenCalledTimes(1));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+  });
+
+  it("서명할 차례가 아니면 그 안내도 없다", async () => {
+    vi.mocked(loadTransactionDetail).mockResolvedValue(detail(["cancel"]));
+    renderPage();
+    await screen.findByRole("button", { name: "작성 취소" });
+    expect(screen.queryByText(/승인하면|확인하면/)).toBeNull();
+  });
+
+  describe("취소 요청·수정본·증빙 없음 표시", () => {
+    const VOID = "이 요청이 승인되면 원본 거래가 장부에서 제외됩니다.";
+    const open = async (over: Partial<Transaction>, rest: Partial<TransactionDetail> = {}) => {
+      cleanup();
+      vi.mocked(loadTransactionDetail).mockResolvedValue(detail([], { tx: { ...tx, ...over }, ...rest }));
+      renderPage();
+      await screen.findByText("거래 상세");
+    };
+
+    it("취소 요청은 배지와 경고로 알리고, 메모 칸은 취소 사유로 읽힌다. 이미 끝난 요청에는 '승인되면'이 없다", async () => {
+      await open({ action: "void", replaces_id: 3, memo: "두 번 적음" });
+      expect(screen.getByText("취소 요청")).toHaveClass("text-danger");
+      expect(screen.getByText(VOID)).toBeInTheDocument();
+      expect(screen.getByText("취소 사유").nextSibling).toHaveTextContent("두 번 적음");
+      expect(screen.queryByText("수정본")).toBeNull();
+      expect(screen.queryByText("증빙 없음")).toBeNull(); // the request itself never carries one
+      for (const status of ["approved", "cancelled"] as const) {
+        await open({ action: "void", replaces_id: 3, status });
+        expect(screen.queryByText(VOID)).toBeNull();
+      }
+    });
+
+    it("수정본은 수정본으로, 보통 거래는 아무 배지 없이 보인다", async () => {
+      await open({ replaces_id: 3 });
+      expect(screen.getByText("수정본")).toHaveClass("text-brand-strong");
+      expect(screen.queryByText(VOID)).toBeNull();
+      await open({ memo: "메모입니다" });
+      expect(screen.queryByText("수정본")).toBeNull();
+      expect(screen.queryByText("취소 요청")).toBeNull();
+      expect(screen.getByText("메모").nextSibling).toHaveTextContent("메모입니다");
+    });
+
+    it("원본 화면의 링크는 취소 요청과 수정본을 나눠 부른다", async () => {
+      await open({ status: "approved" }, { revisions: [{ ...tx, id: 9, action: "void" }, { ...tx, id: 8, status: "rejected" }] });
+      expect(screen.getByRole("link", { name: "취소 요청 #9 (승인 대기)" })).toHaveAttribute("href", "/ledger/9");
+      expect(screen.getByRole("link", { name: "수정본 #8 (반려)" })).toHaveAttribute("href", "/ledger/8");
+    });
+
+    it("증빙 없는 일반 지출은 '증빙 없음'이라고 적고, 증빙이 있거나 수입이거나 환불이면 적지 않는다", async () => {
+      await open({});
+      expect(screen.getByText("증빙 없음")).toBeInTheDocument();
+      await open({ evidence_path: "u1/evidence/a.jpg" });
+      expect(screen.queryByText("증빙 없음")).toBeNull();
+      await open({ kind: "income" });
+      expect(screen.queryByText("증빙 없음")).toBeNull();
+      vi.mocked(listCategories).mockResolvedValue([{ id: 2, org_id: 1, kind: "expense", name: "환불", sort_order: 1, hidden: false, created_at: "", student_fee: false, event_fee: false, student_refund: true }]);
+      await open({});
+      expect(screen.queryByText("증빙 없음")).toBeNull();
+    });
+
+    it("추가 증빙으로만 붙어 있어도 없다고 하지 않는다", async () => {
+      vi.mocked(listTransactionEvidences).mockResolvedValue([{ id: 1, org_id: 1, transaction_id: 7, label: "이체확인증", path: "u1/evidence/b.pdf", file_hash: "h", created_at: "" }]);
+      await open({});
+      expect(screen.queryByText("증빙 없음")).toBeNull();
+    });
+
+    it("경고에 적힌 번호와 맞춰 볼 수 있게 거래 번호를 보인다", async () => {
+      await open({});
+      expect(screen.getByText("거래 번호").nextSibling).toHaveTextContent("#7");
+    });
+  });
+
+  it("임시저장한 지출에 증빙이 없으면 제출하기 전에 묻고, 있으면 묻지 않는다", async () => {
+    vi.mocked(submitTransaction).mockReset().mockResolvedValue("confirming");
+    vi.mocked(loadTransactionDetail).mockResolvedValue(detail(["submit"], { tx: { ...tx, status: "draft" } }));
+    renderPage();
+    await userEvent.click(await screen.findByRole("button", { name: "제출" }));
+    expect(await answer("취소")).toBe("증빙 사진 없이 제출할까요?\n2026-04-01 · 3,000원\n간식\n\n승인자가 반려하거나 마감 점검에서 경고가 뜰 수 있습니다.");
+    expect(submitTransaction).not.toHaveBeenCalled();
+    await userEvent.click(screen.getByRole("button", { name: "제출" }));
+    await answer("증빙 없이 제출");
+    await waitFor(() => expect(submitTransaction).toHaveBeenCalledTimes(1));
+    cleanup();
+    mountConfirm();
+    vi.mocked(loadTransactionDetail).mockResolvedValue(detail(["submit"], { tx: { ...tx, status: "draft", evidence_path: "u1/evidence/a.jpg" } }));
+    renderPage();
+    await userEvent.click(await screen.findByRole("button", { name: "제출" }));
+    await waitFor(() => expect(submitTransaction).toHaveBeenCalledTimes(2));
   });
 
   it("승인은 updated_at 원본이 든 tx로 서명한다", async () => {
@@ -209,15 +337,21 @@ describe("TransactionDetailPage", () => {
     vi.mocked(loadTransactionDetail).mockResolvedValue(detail(["reject"], { tx: suspect }));
     renderPage();
     expect(await screen.findByText("작성자가 중복 의심을 해제해야 최종 승인할 수 있습니다.")).toBeInTheDocument();
-    expect(screen.queryByLabelText("중복이 아님을 확인합니다")).toBeNull();
+    expect(screen.queryByRole("button", { name: "중복 의심 해제" })).toBeNull();
   });
 
-  it("작성자가 '중복이 아님을 확인합니다'를 체크하면 해제하고 알린다", async () => {
+  it("중복 의심 해제는 무엇이 달라지는지 묻고, 거절하면 그대로 둔다. 답하면 해제하고 알린다", async () => {
     vi.mocked(clearDuplicate).mockResolvedValue();
     vi.mocked(loadTransactionDetail).mockResolvedValue(detail(["cancel"], { tx: { ...tx, duplicate_suspect: true }, isAuthor: true }));
     const user = userEvent.setup();
     renderPage();
-    await user.click(await screen.findByLabelText("중복이 아님을 확인합니다"));
+    await user.click(await screen.findByRole("button", { name: "중복 의심 해제" }));
+    expect(await answer("취소")).toBe(
+      "중복 의심을 해제할까요?\n2026-04-01 · 3,000원\n간식\n\n장부에 이미 있는 증빙과 같은 증빙입니다. 중복이 아닌 것을 확인했을 때만 해제해 주세요. 해제하면 최종 승인할 수 있고, 해제한 사람은 변경 이력에 남습니다.",
+    );
+    expect(clearDuplicate).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "중복 의심 해제" }));
+    await answer("중복 의심 해제");
     expect(clearDuplicate).toHaveBeenCalledWith(expect.objectContaining({ id: 7, updated_at: tx.updated_at }));
     expect(notify).toHaveBeenCalledWith("중복 의심을 해제했습니다.");
   });
@@ -235,7 +369,7 @@ describe("TransactionDetailPage", () => {
     renderPage(makeCtx({ readOnlyReason: "closed" }));
     await screen.findByText("거래 상세");
     expect(screen.queryByRole("button", { name: "같은 항목·행사로 하나 더" })).toBeNull();
-    expect(screen.queryByLabelText("중복이 아님을 확인합니다")).toBeNull();
+    expect(screen.queryByRole("button", { name: "중복 의심 해제" })).toBeNull();
   });
 
   it("학생회비 거래는 연결된 학생을 보여주고, 명단을 못 읽으면 연결을 부르지 않는다(0행을 '없음'으로 보이지 않게)", async () => {

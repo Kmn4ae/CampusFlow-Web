@@ -263,12 +263,40 @@ describe("TransactionFormPage", () => {
     expect(category).toHaveValue("3");
   });
 
-  it("저장 후 제출은 저장한 id로 제출한다(학생회비가 아니면 확인 창 없음)", async () => {
+  it("증빙이 없는 지출은 제출하기 전에 한 번 묻고, 거절하면 저장도 하지 않는다. 답하면 저장한 id로 제출한다", async () => {
     const user = userEvent.setup();
     renderPage();
     await fill(user, "2000");
-    await user.click(screen.getByRole("button", { name: "저장 후 제출" }));
+    const submit = screen.getByRole("button", { name: "저장 후 제출" });
+    await user.click(submit);
+    expect(await answer("취소")).toBe("증빙 사진 없이 제출할까요?\n2026-06-15 · 2,000원\n회의 간식\n\n승인자가 반려하거나 마감 점검에서 경고가 뜰 수 있습니다.");
+    expect(saveDraft).not.toHaveBeenCalled();
+    expect(submit).toHaveFocus();
+    await user.click(submit);
+    await answer("증빙 없이 제출");
     expect(await screen.findByText("상세 화면")).toBeInTheDocument();
+    expect(submitTransaction).toHaveBeenCalledWith(11);
+    expect(notify).toHaveBeenLastCalledWith("제출했습니다.");
+  });
+
+  it("증빙을 붙인 지출과 증빙 없는 수입은 묻지 않고 제출한다", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await fill(user, "2000");
+    await user.upload(screen.getByLabelText(/증빙/), photo());
+    await user.click(screen.getByRole("button", { name: "저장 후 제출" }));
+    await waitFor(() => expect(submitTransaction).toHaveBeenCalledWith(11));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    cleanup();
+    mountConfirm();
+    vi.mocked(submitTransaction).mockClear();
+    vi.mocked(listCategories).mockResolvedValue([{ id: 3, org_id: 1, kind: "income", name: "후원금", sort_order: 1, hidden: false, created_at: "", student_fee: false, event_fee: false, student_refund: false }]);
+    renderPage();
+    await user.selectOptions(await screen.findByLabelText("종류"), "income");
+    await user.selectOptions(screen.getByLabelText("항목"), "3");
+    await user.type(screen.getByLabelText("금액"), "2000");
+    await user.type(screen.getByLabelText("적요"), "후원");
+    await user.click(screen.getByRole("button", { name: "저장 후 제출" }));
     expect(submitTransaction).toHaveBeenCalledWith(11);
     expect(notify).toHaveBeenLastCalledWith("제출했습니다.");
   });
