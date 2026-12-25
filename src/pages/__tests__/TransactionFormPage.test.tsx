@@ -90,7 +90,7 @@ beforeEach(() => {
   mountConfirm();
   vi.mocked(listClosings).mockReset().mockResolvedValue({ closings: [], names: new Map() });
   vi.mocked(getBudgetExecution).mockReset().mockResolvedValue(null);
-  vi.mocked(loadFeeData).mockResolvedValue({ students: [], fees: [], payments: [], entries: [], refunds: [], refundEntries: [] });
+  vi.mocked(loadFeeData).mockResolvedValue({ students: [], fees: [], payments: [], entries: [], refunds: [], refundEntries: [], openRefunds: [] });
   vi.mocked(listPaymentLinks).mockResolvedValue([]);
   vi.mocked(loadEventData).mockResolvedValue({ fees: [], participants: [], payments: [], approvedIds: new Set() });
   vi.mocked(listEventLinks).mockResolvedValue([]);
@@ -750,7 +750,7 @@ describe("학생 연결 (학생회비 수입)", () => {
     fees: [{ id: 1, org_id: 1, cohort: 2026, amount: 300000, created_at: "", updated_at: "" }],
     // 이다라 already paid 100,000 before the app
     payments: [{ id: 9, org_id: 1, student_id: 2, source: "legacy", transaction_id: null, amount: 100000, basis: "excel", request_id: 1, created_at: "" }],
-    entries: [], refunds: [], refundEntries: [],
+    entries: [], refunds: [], refundEntries: [], openRefunds: [],
   };
   beforeEach(() => {
     vi.mocked(listCategories).mockResolvedValue([...cats, feeCat, otherIncome]);
@@ -1125,7 +1125,7 @@ describe("참가자 연결 (행사 참가비 수입)", () => {
     students: [stu(1, "2026000001", "김가나"), stu(2, "2026000002", "이다라"), stu(3, "2025000003", "박마바", 2025)],
     fees: [{ id: 1, org_id: 1, cohort: 2026, amount: 300000, created_at: "", updated_at: "" }],
     payments: [{ id: 9, org_id: 1, student_id: 1, source: "legacy", transaction_id: null, amount: 300000, basis: "excel", request_id: 1, created_at: "" }],
-    entries: [], refunds: [], refundEntries: [],
+    entries: [], refunds: [], refundEntries: [], openRefunds: [],
   };
   const efee = (participant_kind: EventFee["participant_kind"], amount: number): EventFee => ({
     id: amount + 1, org_id: 1, fiscal_year_id: 2, event_id: 5, participant_kind, amount, created_at: "", updated_at: "",
@@ -1369,7 +1369,7 @@ describe("학생 환불 (5-2)", () => {
     students: [stu],
     fees: [{ id: 1, org_id: 1, cohort: 2026, amount: 200000, created_at: "", updated_at: "" }],
     payments: [{ id: 9, org_id: 1, student_id: 1, source: "legacy", transaction_id: null, amount: 200000, basis: "excel", request_id: 1, created_at: "" }],
-    entries: [], refunds: [], refundEntries: [],
+    entries: [], refunds: [], refundEntries: [], openRefunds: [],
   };
   const policy = {
     id: 5, org_id: 1, fiscal_year_id: 2, version: 1, request_id: 3, created_at: "",
@@ -1488,6 +1488,96 @@ describe("학생 환불 (5-2)", () => {
     const link = vi.mocked(setRefundLink).mock.calls[0][1]!;
     expect("policy_id" in link).toBe(false);
     expect(link).toMatchObject({ reason: "overpayment", applied_rate: 1, calculated_amount: 50000, deducted_items: [] });
+  });
+
+  describe("이중 송금 방지: 같은 학생의 다른 환불", () => {
+    const link = (transaction_id: number, student_id = 1) => ({ transaction_id, student_id }) as FeeData["refunds"][number];
+    const waiting: FeeData = { ...feeData, refunds: [link(41)], openRefunds: [{ id: 41, amount: 30000, status: "approving", replaces_id: null }] };
+    const text = "승인 대기 중인 환불 1건 (총 30,000원)이 있습니다. 이미 송금했는지 확인해 주세요. 거래 번호: #41";
+    /** Fills in a refund with its document and opens the dialog. */
+    const toDialog = async (user: ReturnType<typeof userEvent.setup>) => {
+      await openRefund(user);
+      await semesters(user, "1");
+      await user.upload(screen.getByLabelText("추가 증빙 파일"), photo());
+      await user.click(screen.getByRole("button", { name: "저장 후 제출" }));
+      return within(await screen.findByRole("dialog", { name: "학생 환불 제출 확인" }));
+    };
+
+    it("학생을 고르면 알리고, 제출 확인 창에서도 다시 알린 뒤 '그래도 제출'로만 제출한다", async () => {
+      vi.mocked(loadFeeData).mockResolvedValue(waiting);
+      const user = userEvent.setup();
+      renderPage();
+      const dialog = await toDialog(user);
+      expect(screen.getAllByText(text)).toHaveLength(2); // under the student, and in the dialog
+      expect(await dialog.findByText(text)).toBeInTheDocument();
+      expect(submitTransaction).not.toHaveBeenCalled();
+      await user.click(dialog.getByRole("button", { name: "그래도 제출" }));
+      await waitFor(() => expect(submitTransaction).toHaveBeenCalledWith(11));
+    });
+
+    it("대기 환불이 없으면 폼에도 창에도 아무 말이 없고 버튼은 그대로 '제출'이다", async () => {
+      vi.mocked(loadFeeData).mockResolvedValue({ ...waiting, refunds: [link(41, 9)] }); // another student's
+      const user = userEvent.setup();
+      renderPage();
+      const dialog = await toDialog(user);
+      expect(await dialog.findByRole("button", { name: "제출" })).toBeEnabled();
+      expect(screen.queryByText(/이미 송금했는지/)).toBeNull();
+      expect(dialog.queryByRole("status")).toBeNull();
+    });
+
+    it("폼을 연 뒤에 다른 임원이 올린 환불도 창을 열 때 새로 읽어 알리고, 읽는 동안에는 제출할 수 없다", async () => {
+      const user = userEvent.setup();
+      renderPage();
+      await screen.findByLabelText("금액");
+      let read!: (d: FeeData) => void;
+      vi.mocked(loadFeeData).mockReturnValue(new Promise((r) => (read = r)));
+      const dialog = await toDialog(user);
+      expect(screen.queryByText(text)).toBeNull();
+      expect(dialog.getByRole("status")).toHaveTextContent("이 학생의 다른 환불을 확인하는 중…");
+      expect(dialog.getByRole("button", { name: "제출" })).toBeDisabled();
+      await act(async () => read(waiting));
+      expect(dialog.getByRole("status")).toHaveTextContent(text);
+      expect(dialog.getByRole("button", { name: "그래도 제출" })).toBeEnabled();
+    });
+
+    it("새로 읽지 못하면 확인하지 못했다고 말하고, 제출은 막지 않는다", async () => {
+      const user = userEvent.setup();
+      renderPage();
+      await screen.findByLabelText("금액");
+      vi.mocked(loadFeeData).mockRejectedValue(new Error("down"));
+      const dialog = await toDialog(user);
+      expect(await dialog.findByText(/다른 환불이 있는지 확인하지 못했습니다/)).toBeInTheDocument();
+      expect(dialog.getByRole("button", { name: "그래도 제출" })).toBeEnabled();
+    });
+
+    it("고치고 있는 환불 자신이나, 방금 임시저장된 자신은 다른 환불로 세지 않는다", async () => {
+      vi.mocked(submitTransaction).mockRejectedValueOnce(new Error("제출할 수 없습니다"));
+      const user = userEvent.setup();
+      renderPage();
+      const dialog = await toDialog(user);
+      vi.mocked(loadFeeData).mockResolvedValue({ ...waiting, refunds: [link(11)], openRefunds: [{ ...waiting.openRefunds[0], id: 11 }] }); // the draft this visit saved
+      await user.click(dialog.getByRole("button", { name: "제출" }));
+      await waitFor(() => expect(submitTransaction).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      await user.click(screen.getByRole("button", { name: "저장 후 제출" }));
+      const again = within(await screen.findByRole("dialog", { name: "학생 환불 제출 확인" }));
+      expect(await again.findByRole("button", { name: "제출" })).toBeEnabled();
+      expect(again.queryByText(/승인 대기 중인 환불/)).toBeNull();
+    });
+
+    it("학생회비 납부의 제출 확인 창은 환불을 묻지 않는다", async () => {
+      vi.mocked(listCategories).mockResolvedValue([{ ...refundCat, id: 4, kind: "income", name: "학생회비", student_fee: true, student_refund: false }]);
+      vi.mocked(loadFeeData).mockResolvedValue(waiting);
+      const user = userEvent.setup();
+      renderPage();
+      await user.selectOptions(await screen.findByLabelText("종류"), "income");
+      await user.selectOptions(screen.getByLabelText("항목"), "4");
+      await user.type(screen.getByLabelText("금액"), "1000");
+      await user.click(screen.getByRole("button", { name: "저장 후 제출" }));
+      const dialog = within(await screen.findByRole("dialog", { name: "학생회비 제출 확인" }));
+      expect(dialog.getByRole("button", { name: "제출" })).toBeEnabled();
+      expect(dialog.queryByRole("status")).toBeNull();
+    });
   });
 
   it("증빙이 없는 환불은 제출 버튼에만 이유를 단다", async () => {

@@ -50,7 +50,7 @@ import ExtraEvidencesField, { draftKey, planEvidenceSync, type ExtraDraft } from
 import RefundCalculator from "../components/RefundCalculator";
 import StudentPicker from "../components/StudentPicker";
 import { useFrozenYear } from "../hooks/useFrozenYear";
-import { checkPaymentAgainstCohort, countedRefunds, studentFees } from "../lib/fees";
+import { REFUNDS_UNREAD, checkPaymentAgainstCohort, countedRefunds, openRefundWarning, studentFees } from "../lib/fees";
 import { receiptDate } from "../lib/receiptDate";
 import {
   INITIAL_CALC,
@@ -300,6 +300,7 @@ function TransactionForm({ ctx, year, data, editing }: { ctx: OrgContextValue; y
   const isRefund = kind === "expense" && data.categories.some((c) => String(c.id) === categoryId && c.student_refund);
   const refundStudentRow = fee?.students.find((s) => s.id === refundStudent) ?? null;
   const refundFee = refundStudentRow ? fees.get(refundStudentRow.id) : undefined;
+  const refundWarning = (from: FeeData) => refundStudentRow && openRefundWarning(from, refundStudentRow.id, savedId ?? (editing ? tx!.id : null));
   const refundInput =
     isRefund && refundStudentRow
       ? toInput(calc, refundStudentRow, { netPaid: refundFee?.paid ?? 0, due: refundFee?.due ?? null }, policy?.policy ?? null)
@@ -750,6 +751,7 @@ function TransactionForm({ ctx, year, data, editing }: { ctx: OrgContextValue; y
                       policy={policy?.policy ?? null}
                       state={calc}
                       result={refundResult}
+                      warning={refundWarning(fee)}
                       disabled={busy}
                       onChange={setCalc}
                     />
@@ -878,6 +880,8 @@ function TransactionForm({ ctx, year, data, editing }: { ctx: OrgContextValue; y
           listLabel={isRefund ? "환불받는 학생" : isEventFee ? "연결된 참가자" : "연결된 학생"}
           emptyText={isEventFee ? "연결된 참가자가 없습니다." : "연결된 학생이 없습니다."}
           note={needsAdjust ? `계산 금액 ${formatWon(calculated)}과 다른 금액입니다.` : undefined}
+          // Read again: another officer may have written one since this form was opened
+          check={isRefund ? () => loadFeeData(ctx.organization!.id).then(refundWarning, () => REFUNDS_UNREAD) : undefined}
           date={actualDate}
           amount={amountResult.value}
           rows={dialogRows}
@@ -907,12 +911,21 @@ function SubmitDialog(props: {
   amount: number;
   rows: DialogRow[];
   note?: string;
+  check?(): Promise<string | null>; // asked once, when the dialog opens: a warning to read before submitting, or null
   busy: boolean;
   onCancel(): void;
   onConfirm(): void;
 }) {
   const { busy, onCancel } = props;
   const [shownAt] = useState(() => performance.now());
+  const [warning, setWarning] = useState<string | null | undefined>(props.check ? undefined : null); // undefined = still being read
+  useEffect(() => {
+    let stale = false;
+    void props.check?.().then((w) => !stale && setWarning(w));
+    return () => {
+      stale = true;
+    };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps -- the form behind is inert: nothing it asks about can change
   const card = useRef<HTMLDivElement>(null);
   const cancel = useRef<HTMLButtonElement>(null);
   // Only the form behind is inert, not the menu around it: Tab goes round in here, and while it saves (no button is on) nowhere
@@ -976,13 +989,18 @@ function SubmitDialog(props: {
         )}
         {off > 0 && <p className="text-warning">기준과 다른 금액이 {off}명 있습니다.</p>}
         {props.note && <p className="text-warning">{props.note}</p>}
+        {warning !== null && (
+          <div role="status">
+            {warning === undefined ? <p className="text-ink-muted">이 학생의 다른 환불을 확인하는 중…</p> : <Alert tone="warning">{warning}</Alert>}
+          </div>
+        )}
         {props.rows.length > 0 && rest > 0 && <p className="text-warning">미연결 {formatWon(rest)}</p>}
         <div className="flex justify-end gap-2">
           <Button ref={cancel} autoFocus disabled={busy} onClick={onCancel}>
             취소
           </Button>
-          <Button variant="primary" disabled={busy} onClick={props.onConfirm}>
-            제출
+          <Button variant="primary" disabled={busy || warning === undefined} onClick={props.onConfirm}>
+            {warning ? "그래도 제출" : "제출"}
           </Button>
         </div>
       </div>

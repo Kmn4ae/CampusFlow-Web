@@ -12,6 +12,7 @@ import {
   requestChange,
   signRequest,
   listLedgerEntries,
+  loadFeeData,
   loadTransactionDetail,
   loadWarningCounts,
   rejectTransaction,
@@ -124,9 +125,22 @@ describe("writes", () => {
     expect(calls[0].ops).toContainEqual(["select", ["id, amount", { count: "exact" }]]);
   });
 
-  it("listRefundEntries reads only id and amount", async () => {
+  it("listRefundEntries reads four columns of the 환불 records that still count for something (no void request, no cancelled or replaced row)", async () => {
     await listRefundEntries(1, 8);
-    expect(calls[0].ops).toContainEqual(["select", ["id, amount", { count: "exact" }]]);
+    expect(calls.map((c) => c.table)).toEqual(["transactions"]);
+    expect(calls[0].ops).toContainEqual(["select", ["id, amount, status, replaces_id", { count: "exact" }]]);
+    expect(calls[0].ops.filter(([op]) => op === "eq").map(([, a]) => a)).toEqual([["org_id", 1], ["kind", "expense"], ["category_id", 8], ["action", "record"]]);
+    expect(calls[0].ops).toContainEqual(["in", ["status", ["draft", "confirming", "approving", "rejected", "approved"]]]);
+  });
+
+  it("loadFeeData keeps the undecided and rejected refunds apart from the approved ones, with no request more than before", async () => {
+    results.categories = { data: [{ id: 8, kind: "expense", student_refund: true }], error: null };
+    const row = (id: number, status: string) => ({ id, amount: 1000, status, replaces_id: null });
+    results.transactions = { data: null, error: null, all: [row(1, "approved"), row(2, "draft"), row(3, "approving"), row(4, "rejected")] };
+    const d = await loadFeeData(1);
+    expect(d.refundEntries.map((t) => t.id)).toEqual([1]); // only these are taken off what was paid
+    expect(d.openRefunds.map((t) => t.id)).toEqual([2, 3, 4]);
+    expect(calls.map((c) => c.table).sort()).toEqual(["categories", "cohort_fees", "student_payments", "student_refunds", "students", "transactions"]);
   });
 
   it("sends updated_at back as the exact string the DB returned", async () => {

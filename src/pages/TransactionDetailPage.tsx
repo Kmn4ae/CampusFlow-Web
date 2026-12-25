@@ -1,4 +1,5 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { Link, useNavigate, useParams } from "react-router";
 import {
   cancelTransaction,
@@ -7,6 +8,7 @@ import {
   listCategories,
   listEvents,
   listPaymentLinks,
+  loadFeeData,
   loadTransactionDetail,
   rejectTransaction,
   requestVoid,
@@ -28,6 +30,7 @@ import {
 import { listEventLinks, participantsByIds } from "../lib/db/events";
 import { getRefundLink, listLinkHistory, listTransactionEvidences } from "../lib/db/refunds";
 import { kstDate, kstText } from "../lib/bank";
+import { REFUNDS_UNREAD, openRefundWarning } from "../lib/fees";
 import { ENTRY_TYPE_LABELS, REFUND_REASON_LABELS } from "../lib/refund";
 import { notify } from "../components/Toast";
 import EvidenceView from "../components/EvidenceView";
@@ -138,6 +141,15 @@ export default function TransactionDetailPage({ ctx }: { ctx: OrgContextValue })
     };
   }, [id, orgId, yearId, tick, roster]);
 
+  // Another token with every row, organization and year, and once the screen is left: what was read for one is never asked on the next
+  const here = useRef({});
+  useLayoutEffect(() => {
+    here.current = {};
+    return () => {
+      here.current = {};
+    };
+  }, [id, orgId, yearId]);
+
   // The page's id changed: drop the previous row so its buttons cannot act on the new one.
   useEffect(() => {
     setDetail(undefined);
@@ -160,6 +172,7 @@ export default function TransactionDetailPage({ ctx }: { ctx: OrgContextValue })
     );
   }
   const actions = ctx.readOnlyReason ? [] : detail.actions;
+  const isRefund = categories.some((c) => c.id === tx.category_id && c.student_refund);
   const catNames = new Map(categories.map((c) => [c.id, c.name]));
   const eventNames = new Map(events.map((e) => [e.id, e.name]));
   const who = (uid: string | null) => (uid == null ? "운영자" : (names.get(uid) ?? "이름 미등록"));
@@ -169,16 +182,15 @@ export default function TransactionDetailPage({ ctx }: { ctx: OrgContextValue })
       navigate(action === "edit" ? `/ledger/${tx.id}/edit` : `/ledger/new?replaces=${tx.id}`);
       return;
     }
-    const ok =
-      action !== "cancel" ||
-      (await confirmDialog({
-        title: "거래 작성을 취소할까요?",
-        message: `${tx.occurred_on} · ${formatWon(tx.amount)}\n${tx.summary}\n\n취소하면 되돌릴 수 없습니다.`,
-        confirmLabel: "작성 취소",
-        cancelLabel: "닫기",
-        tone: "danger",
-      }));
-    if (!ok) return;
+    const [at, from] = [here.current, document.activeElement as HTMLElement | null];
+    setBusy(true); // no second click while it is worked out what to ask
+    const question = await questionFor(action);
+    if (here.current !== at) return setBusy(false);
+    if (question) {
+      flushSync(() => setBusy(false)); // the dialog gives the keyboard back to the button: it must be on again
+      from?.focus();
+      if (!(await confirmDialog(question))) return;
+    }
     setBusy(true);
     setActionError(null);
     try {
@@ -194,6 +206,21 @@ export default function TransactionDetailPage({ ctx }: { ctx: OrgContextValue })
       setActionError(ledgerErrorMessage(e as Error));
     }
     setBusy(false);
+  }
+
+  /** What the user has to say yes to first; null = nothing. */
+  async function questionFor(action: TransactionAction): Promise<Parameters<typeof confirmDialog>[0] | null> {
+    const row = `${tx.occurred_on} · ${formatWon(tx.amount)}\n${tx.summary}`;
+    if (action === "cancel") {
+      return { title: "거래 작성을 취소할까요?", message: `${row}\n\n취소하면 되돌릴 수 없습니다.`, confirmLabel: "작성 취소", cancelLabel: "닫기", tone: "danger" };
+    }
+    if (action === "submit" && isRefund) {
+      const student = refundInfo?.refund?.student_id;
+      // Read now, not when the page was opened: another officer may have written one since
+      const warning = student != null ? await loadFeeData(tx.org_id).then((d) => openRefundWarning(d, student, tx.id), () => REFUNDS_UNREAD) : refundError ? REFUNDS_UNREAD : null;
+      if (warning) return { title: "이 환불을 제출할까요?", message: `${row}\n\n${warning}`, confirmLabel: "그래도 제출", tone: "danger" };
+    }
+    return null;
   }
 
   async function clear() {

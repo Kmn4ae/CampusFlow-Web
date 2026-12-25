@@ -18,7 +18,7 @@ const tx = (id: number, over: Partial<Transaction> = {}): Transaction =>
   ({ id, kind: "income", amount: 30000, summary: "학생회비 납부 (1명)", occurred_on: "2026-06-16", action: "record", status: "confirming", ...over }) as Transaction;
 
 const STUDENTS = [st(1, "홍길동", "2024000001"), st(2, "김철수", "2024000002"), st(3, "박영희", "2023000003", "enrolled", 2023)];
-const data = (over: Partial<FeeData> = {}): FeeData => ({ students: STUDENTS, fees: [fee(2024, 30000), fee(2023, 28000)], payments: [], entries: [], refunds: [], refundEntries: [], ...over });
+const data = (over: Partial<FeeData> = {}): FeeData => ({ students: STUDENTS, fees: [fee(2024, 30000), fee(2023, 28000)], payments: [], entries: [], refunds: [], refundEntries: [], openRefunds: [], ...over });
 const run = (rows: BankRow[], d = data(), txs: Transaction[] = []) => matchDeposits(rows, txs, d, YEAR);
 
 describe("matchDeposits", () => {

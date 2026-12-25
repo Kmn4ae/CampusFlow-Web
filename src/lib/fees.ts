@@ -1,7 +1,7 @@
 // 학생회비: per-student payment state, the roster merge preview and the summary. Pure functions; the DB checks
 // everything again (import_roster, set_payment_links, the legacy_payments request).
-import { MAX_AMOUNT } from "./ledgerFormat";
-import type { CohortFee, LegacyBasis, RosterRow, Student, StudentPayment, StudentRefund, StudentStatus, Transaction } from "../types/ledger";
+import { MAX_AMOUNT, formatWon } from "./ledgerFormat";
+import type { CohortFee, FeeData, LegacyBasis, RefundEntry, RosterRow, Student, StudentPayment, StudentRefund, StudentStatus, Transaction } from "../types/ledger";
 
 export const STUDENT_STATUS_LABELS: Record<StudentStatus, string> = {
   enrolled: "재학",
@@ -43,6 +43,34 @@ export interface RefundAmount {
 export function countedRefunds(refunds: StudentRefund[], entries: Pick<Transaction, "id" | "amount">[], excludeTx: number | null = null): RefundAmount[] {
   const amount = new Map(entries.map((e) => [e.id, e.amount]));
   return refunds.flatMap((r) => (r.transaction_id !== excludeTx && amount.has(r.transaction_id) ? [{ student_id: r.student_id, amount: amount.get(r.transaction_id)! }] : []));
+}
+
+export const REFUNDS_UNREAD = "이 학생의 다른 환불이 있는지 확인하지 못했습니다. 이미 송금한 환불이 없는지 장부에서 확인해 주세요.";
+
+/**
+ * What to say of a student's refunds that the paid amount does not show; null = there are none. A refund needs a document
+ * before it is submitted, so the money may be gone already, for a rejected one too. `self`: the row being written.
+ * A correction of the student's own approved refund counts only for what it adds: the rest is in the paid amount.
+ */
+export function openRefundWarning(data: Pick<FeeData, "refunds" | "refundEntries" | "openRefunds">, studentId: number, self: number | null = null): string | null {
+  const studentOf = new Map(data.refunds.map((r) => [r.transaction_id, r.student_id]));
+  const counted = new Map(data.refundEntries.map((e) => [e.id, e.amount]));
+  const mine = data.openRefunds
+    .filter((t) => t.id !== self && studentOf.get(t.id) === studentId)
+    .map((t) => ({ ...t, amount: t.amount - (t.replaces_id != null && studentOf.get(t.replaces_id) === studentId ? (counted.get(t.replaces_id) ?? 0) : 0) }))
+    .filter((t) => t.amount > 0);
+  if (mine.length === 0) return null;
+  const total = (rows: RefundEntry[]) => formatWon(rows.reduce((a, t) => a + t.amount, 0));
+  const rejected = mine.filter((t) => t.status === "rejected");
+  const waiting = mine.filter((t) => t.status !== "rejected");
+  const drafts = waiting.filter((t) => t.status === "draft").length;
+  return [
+    waiting.length > 0 && `승인 대기 중인 환불 ${waiting.length}건 (총 ${total(waiting)}${drafts > 0 ? `, 임시저장 ${drafts}건 포함` : ""})이 있습니다. 이미 송금했는지 확인해 주세요.`,
+    rejected.length > 0 && `반려된 환불 ${rejected.length}건 (총 ${total(rejected)})${waiting.length > 0 ? "도 있습니다." : "이 있습니다. 이미 송금했는지 확인해 주세요."}`,
+    `거래 번호: ${mine.map((t) => `#${t.id}`).join(", ")}`, // the ledger names no student: without it the row is hard to find
+  ]
+    .filter(Boolean)
+    .join(" ");
 }
 
 /** paid = legacy rows + links of approved deposits (approvedIds: ids of listFeeEntries) − approved refunds (refundAmounts). */

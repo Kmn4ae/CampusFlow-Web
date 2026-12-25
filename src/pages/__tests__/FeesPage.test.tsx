@@ -21,7 +21,7 @@ const data: FeeData = {
   students: [stu(1, "2021000001", "김가나"), stu(2, "2021000002", "이다라", "leave"), stu(3, "2019000003", "박마바", "graduated", 2019)],
   fees: [{ id: 1, org_id: 1, cohort: 2021, amount: 300000, created_at: "", updated_at: "" }],
   payments: [{ id: 1, org_id: 1, student_id: 1, source: "legacy", transaction_id: null, amount: 300000, basis: "excel", request_id: 1, created_at: "" }],
-  entries: [], refunds: [], refundEntries: [],
+  entries: [], refunds: [], refundEntries: [], openRefunds: [],
 };
 
 const renderPage = (ctx = makeCtx()) =>
@@ -293,6 +293,28 @@ describe("FeesPage", () => {
       expect(screen.getByLabelText("계산 근거")).toHaveTextContent("계산된 환불 금액 175,000원"); // 300,000 − (300,000 − 50,000) × 30% − 50,000
       await userEvent.click(screen.getByRole("button", { name: "환불 지출 작성" }));
       expect(await screen.findByText(/이동: \/ledger\/new\?refund_student=1&r=withdrawn&n=1&e=0&i=/)).toBeInTheDocument();
+    });
+
+    it("고른 학생에게 대기 중인 환불이 있으면 계산기에서도 알리고, 다른 학생을 고르면 사라진다", async () => {
+      vi.mocked(listFeePolicies).mockResolvedValue([policy]);
+      vi.mocked(loadFeeData).mockResolvedValue({
+        ...data,
+        refunds: [{ transaction_id: 41, student_id: 1 }, { transaction_id: 43, student_id: 1 }] as FeeData["refunds"],
+        openRefunds: [{ id: 41, amount: 30000, status: "approving", replaces_id: null }, { id: 43, amount: 5000, status: "rejected", replaces_id: null }],
+      });
+      renderPage();
+      await screen.findByLabelText("학생회비 요약");
+      openTab("환불 계산기");
+      await userEvent.type(await screen.findByLabelText("학번·이름 검색"), "김가");
+      await userEvent.click(screen.getByRole("button", { name: "선택" }));
+      expect(screen.getByText(/^승인 대기 중인 환불/)).toHaveTextContent(
+        "승인 대기 중인 환불 1건 (총 30,000원)이 있습니다. 이미 송금했는지 확인해 주세요. 반려된 환불 1건 (총 5,000원)도 있습니다. 거래 번호: #41, #43",
+      );
+      expect(screen.getByText("300,000원 · 완납")).toBeInTheDocument(); // the paid amount itself still counts approved ones only
+      await userEvent.click(screen.getByRole("button", { name: "학생 바꾸기" }));
+      await userEvent.type(screen.getByLabelText("학번·이름 검색"), "이다");
+      await userEvent.click(screen.getByRole("button", { name: "선택" }));
+      expect(screen.queryByText(/승인 대기 중인 환불/)).toBeNull();
     });
 
     it("계산 결과가 0원이면 환불 지출 작성을 막고, 세칙이 없으면 계산하지 않는다", async () => {

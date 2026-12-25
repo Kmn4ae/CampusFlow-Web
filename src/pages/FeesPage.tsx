@@ -89,7 +89,7 @@ export default function FeesPage({ ctx }: { ctx: OrgContextValue }) {
         {data && policies && tab === "policy" && (
           <PolicyTab key={tabKey} policies={policies} years={ctx.years} current={current} writable={writable} busy={busy || loading || error != null} act={act} yearId={yearId} />
         )}
-        {data && policies && tab === "refund" && <RefundCalcTab key={tabKey} students={data.students} fees={fees} policy={current} writable={writable} />}
+        {data && policies && tab === "refund" && <RefundCalcTab key={tabKey} data={data} fees={fees} policy={current} writable={writable} />}
         {data && tab === "legacy" &&
           (writable ? (
             <LegacyTab students={data.students} fees={data.fees} busy={busy || loading || error != null} act={act} yearId={yearId!} />

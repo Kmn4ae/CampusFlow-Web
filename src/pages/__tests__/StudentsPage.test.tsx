@@ -19,7 +19,7 @@ const data: FeeData = {
   students: [stu(1, "2021000001", "김가나"), stu(2, "2021000002", "이다라", "leave"), stu(3, "2019000003", "박마바", "graduated", 2019)],
   fees: [{ id: 1, org_id: 1, cohort: 2021, amount: 300000, created_at: "", updated_at: "" }],
   payments: [{ id: 1, org_id: 1, student_id: 1, source: "legacy", transaction_id: null, amount: 300000, basis: "excel", request_id: 1, created_at: "" }],
-  entries: [], refunds: [], refundEntries: [],
+  entries: [], refunds: [], refundEntries: [], openRefunds: [],
 };
 
 const renderPage = (ctx = makeCtx()) =>
@@ -253,7 +253,7 @@ describe("StudentsPage", () => {
         { id: 2, org_id: 1, student_id: 2, source: "legacy", transaction_id: null, amount: 170000, basis: "excel", request_id: 1, created_at: "" },
         { id: 3, org_id: 1, student_id: 3, source: "legacy", transaction_id: null, amount: 150000, basis: "excel", request_id: 1, created_at: "" },
       ],
-      entries: [], refunds: [], refundEntries: [],
+      entries: [], refunds: [], refundEntries: [], openRefunds: [],
     });
     renderPage();
     await screen.findByText("김이삼");
@@ -293,14 +293,14 @@ describe("StudentsPage", () => {
         students: [stu(1, "2021000001", "김가나", "enrolled", 2021)],
         fees: [],
         payments: [],
-        entries: [], refunds: [], refundEntries: [],
+        entries: [], refunds: [], refundEntries: [], openRefunds: [],
       })
       .mockRejectedValueOnce(new Error("네트워크 오류"))
       .mockResolvedValueOnce({
         students: [stu(1, "2021000001", "김가나", "enrolled", 2021), stu(2, "2026000002", "정신입", "enrolled", 2026)],
         fees: [],
         payments: [],
-        entries: [], refunds: [], refundEntries: [],
+        entries: [], refunds: [], refundEntries: [], openRefunds: [],
       });
     renderPage();
     await screen.findByText("김가나");
@@ -449,7 +449,7 @@ describe("StudentsPage", () => {
   });
 
   it("빈 명단 안내는 올릴 수 있는 연도에서만 '+ 명단 올리기'를 권한다", async () => {
-    vi.mocked(loadFeeData).mockResolvedValue({ students: [], fees: [], payments: [], entries: [], refunds: [], refundEntries: [] });
+    vi.mocked(loadFeeData).mockResolvedValue({ students: [], fees: [], payments: [], entries: [], refunds: [], refundEntries: [], openRefunds: [] });
     renderPage(makeCtx({ readOnlyReason: "closed" }));
     expect(await screen.findByText("아직 명단이 없습니다.")).toBeInTheDocument();
     expect(screen.queryByText(/명단 올리기/)).not.toBeInTheDocument();

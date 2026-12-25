@@ -14,6 +14,7 @@ import type {
   FeeData,
   LedgerEvent,
   PaymentLink,
+  RefundEntry,
   RosterRow,
   Student,
   StudentPayment,
@@ -402,15 +403,17 @@ export function listStudentRefunds(orgId: number): Promise<StudentRefund[]> {
   );
 }
 
-/** Approved 환불 expenses of every year: only their refunds count as paid back (the student paid in some earlier year). */
-export function listRefundEntries(orgId: number, refundCategoryId: number): Promise<Pick<Transaction, "id" | "amount">[]> {
-  return fetchAll<Pick<Transaction, "id" | "amount">>((from, to) =>
+/** 환불 expenses of every year (the student paid in some earlier year): the approved ones, those still to be decided and the rejected ones. */
+export function listRefundEntries(orgId: number, refundCategoryId: number): Promise<RefundEntry[]> {
+  return fetchAll<RefundEntry>((from, to) =>
     supabase
-      .from("ledger_entries")
-      .select("id, amount", { count: "exact" })
+      .from("transactions")
+      .select("id, amount, status, replaces_id", { count: "exact" })
       .eq("org_id", orgId)
       .eq("kind", "expense")
       .eq("category_id", refundCategoryId)
+      .eq("action", "record")
+      .in("status", ["draft", "confirming", "approving", "rejected", "approved"])
       .order("id")
       .range(from, to),
   );
@@ -447,7 +450,7 @@ async function loadFeeDataUncached(orgId: number): Promise<FeeData> {
   const categories = await listCategories(orgId);
   const fee = categories.find((c) => c.student_fee);
   const refund = categories.find((c) => c.student_refund);
-  const [students, fees, payments, entries, refunds, refundEntries] = await Promise.all([
+  const [students, fees, payments, entries, refunds, refundRows] = await Promise.all([
     listStudents(orgId),
     listCohortFees(orgId),
     listStudentPayments(orgId),
@@ -455,7 +458,15 @@ async function loadFeeDataUncached(orgId: number): Promise<FeeData> {
     listStudentRefunds(orgId),
     refund ? listRefundEntries(orgId, refund.id) : [],
   ]);
-  return { students, fees, payments, entries, refunds, refundEntries };
+  return {
+    students,
+    fees,
+    payments,
+    entries,
+    refunds,
+    refundEntries: refundRows.filter((t) => t.status === "approved"),
+    openRefunds: refundRows.filter((t) => t.status !== "approved"),
+  };
 }
 
 /** "이름(학번)" of the students named in student_cohort and legacy_payments requests; empty when there are none. */
