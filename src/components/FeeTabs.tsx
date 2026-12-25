@@ -1,12 +1,14 @@
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import TableInput, { type ColumnSpec } from "./TableInput";
-import { requestChange } from "../lib/db/ledger";
-import { BASIS_LABELS, cohortLabel, parseCohortInput, previewLegacy } from "../lib/fees";
+import { listRequests, requestChange } from "../lib/db/ledger";
+import { BASIS_LABELS, cohortLabel, parseCohortInput, previewLegacy, waitingLegacy, type StudentFee } from "../lib/fees";
 import { formatWon, parseAmount } from "../lib/ledgerFormat";
 import Alert from "./ui/Alert";
 import Badge from "./ui/Badge";
 import Button from "./ui/Button";
 import Card from "./ui/Card";
+import { confirmDialog } from "./ui/ConfirmDialog";
 import FormField from "./ui/FormField";
 import Input from "./ui/Input";
 import Select from "./ui/Select";
@@ -31,10 +33,10 @@ export function Problems({ errors }: { errors: string[] }) {
 /** How many lines a preview shows. Callers cut the list to this many *before* formatting each line, and pass the full
  * count as `total`: a pasted roster of thousands is not turned into thousands of strings on every keystroke. */
 export const PREVIEW_MAX = 200;
-export function PreviewList({ title, items, total = items.length }: { title: string; items: string[]; total?: number }) {
+export function PreviewList({ title, items, total = items.length, open }: { title: string; items: string[]; total?: number; open?: boolean }) {
   if (total === 0) return null;
   return (
-    <details>
+    <details open={open}>
       <summary className="cursor-pointer">{title} {total}명</summary>
       <ul className="ml-4 list-disc">
         {items.slice(0, PREVIEW_MAX).map((t) => <li key={t}>{t}</li>)}
@@ -167,7 +169,14 @@ const LEGACY_COLUMNS: ColumnSpec[] = [
 const LEGACY_EXAMPLE = { header: ["학번", "금액"], rows: [["20260001", "300000"], ["20260002", "150000"]] };
 const BASES = Object.keys(BASIS_LABELS) as LegacyBasis[];
 
-export function LegacyTab({ students, fees, busy, act, yearId }: { students: Student[]; fees: CohortFee[]; busy: boolean; act: Act; yearId: number }) {
+/** The students in this year's undecided 과거 납부 requests; null = they could not be read. */
+const readWaiting = (yearId: number) => listRequests(yearId).then(({ requests }) => waitingLegacy(requests), () => null);
+
+const paidAlready = (n: number) => `이미 납부 기록이 있는 학생 ${n}명이 포함되어 있습니다. 승인되면 기존 금액에 더해집니다.`;
+const askedAlready = (n: number) => `결재 대기 중인 과거 납부 요청에도 있는 학생 ${n}명이 포함되어 있습니다. 둘 다 승인되면 두 번 더해집니다.`;
+
+/** `paid`: what each student has paid by now. Approving a list only ever adds to it. */
+export function LegacyTab({ students, fees, paid, busy, act, yearId }: { students: Student[]; fees: CohortFee[]; paid: Map<number, StudentFee>; busy: boolean; act: Act; yearId: number }) {
   const [rows, setRows] = useState<Record<string, string>[]>([]);
   const [inputKey, setInputKey] = useState(0);
   const [basis, setBasis] = useState<LegacyBasis>("excel");
@@ -177,11 +186,46 @@ export function LegacyTab({ students, fees, busy, act, yearId }: { students: Stu
     [rows, students, fees, basis],
   );
   const sum = useMemo(() => preview?.rows.reduce((a, r) => a + r.amount, 0) ?? 0, [preview]);
+  const byId = useMemo(() => new Map(students.map((s) => [s.id, s])), [students]);
+  // Refunded in full counts too: this may be the very payment that was given back
+  const again = useMemo(() => preview?.rows.filter((r) => (paid.get(r.student_id)?.paid ?? 0) !== 0 || (paid.get(r.student_id)?.refunded ?? 0) > 0) ?? [], [preview, paid]);
+  const [waiting, setWaiting] = useState<Set<number> | null>(null);
+  const asked = preview?.rows.filter((r) => waiting?.has(r.student_id)) ?? [];
+  const [checking, setChecking] = useState(false);
+  const filled = preview != null;
+  useEffect(() => {
+    if (!filled) return;
+    let stale = false;
+    void readWaiting(yearId).then((w) => !stale && setWaiting(w));
+    return () => {
+      stale = true;
+    };
+  }, [filled, yearId]);
 
-  function submit() {
+  async function submit(button: HTMLButtonElement) {
     if (!preview) return;
     // Exactly the keys the DB accepts; the note only when written
     const payload = note.trim() ? { rows: preview.rows, note: note.trim() } : { rows: preview.rows };
+    setChecking(true);
+    const now = await readWaiting(yearId); // again: the last request may be in although its answer was lost
+    flushSync(() => setChecking(false)); // the dialog gives the keyboard back to the button: it must be on again
+    if (!button.isConnected) return; // another tab or screen by now
+    button.focus();
+    const twice = preview.rows.filter((r) => now?.has(r.student_id)).length;
+    const warnings = [
+      again.length > 0 && paidAlready(again.length),
+      twice > 0 && askedAlready(twice),
+      now === null && "결재 대기 중인 과거 납부 요청을 확인하지 못했습니다. 같은 요청이 이미 있는지 '승인 요청'에서 확인해 주세요.",
+    ].filter(Boolean);
+    const ok =
+      warnings.length === 0 ||
+      (await confirmDialog({
+        title: "과거 납부를 이대로 요청할까요?",
+        message: [`${preview.rows.length}명 · 합계 ${formatWon(sum)}`, ...warnings].join("\n\n"),
+        confirmLabel: "그래도 요청",
+        tone: "danger",
+      }));
+    if (!ok) return;
     void act(async () => {
       await requestChange(yearId, "legacy_payments", payload);
       return REQUESTED;
@@ -195,7 +239,7 @@ export function LegacyTab({ students, fees, busy, act, yearId }: { students: Stu
 
   return (
     <div className="max-w-3xl space-y-3 text-sm">
-      <TableInput key={inputKey} columns={LEGACY_COLUMNS} example={LEGACY_EXAMPLE} disabled={busy} onRows={setRows} />
+      <TableInput key={inputKey} columns={LEGACY_COLUMNS} example={LEGACY_EXAMPLE} disabled={busy || checking} onRows={setRows} />
       <FormField label="근거" className="max-w-xs">
         <Select value={basis} onChange={(e) => setBasis(e.target.value as LegacyBasis)}>
           {BASES.map((b) => <option key={b} value={b}>{BASIS_LABELS[b]}</option>)}
@@ -213,6 +257,31 @@ export function LegacyTab({ students, fees, busy, act, yearId }: { students: Stu
           <p className="font-medium tabular-nums">
             {preview.rows.length}명 · 합계 {formatWon(sum)}
           </p>
+          {again.length > 0 && (
+            <Alert tone="warning" role="status">
+              <p className="font-medium">{paidAlready(again.length)}</p>
+              <PreviewList
+                title="이미 납부 기록이 있는 학생"
+                open={again.length <= 10}
+                total={again.length}
+                items={again.slice(0, PREVIEW_MAX).map((r) => {
+                  const [s, f] = [byId.get(r.student_id)!, paid.get(r.student_id)!];
+                  return `${s.student_no} ${s.name} · 현재 ${formatWon(f.paid)} → 반영 후 ${formatWon(f.paid + r.amount)}${f.refunded > 0 ? ` (환불 ${formatWon(f.refunded)} 있음)` : ""}`;
+                })}
+              />
+            </Alert>
+          )}
+          {asked.length > 0 && (
+            <Alert tone="warning" role="status">
+              <p className="font-medium">{askedAlready(asked.length)}</p>
+              <PreviewList
+                title="대기 중인 요청에 있는 학생"
+                open={asked.length <= 10}
+                total={asked.length}
+                items={asked.slice(0, PREVIEW_MAX).map((r) => `${byId.get(r.student_id)!.student_no} ${byId.get(r.student_id)!.name} · 이번 요청 ${formatWon(r.amount)}`)}
+              />
+            </Alert>
+          )}
           {preview.mismatches.length > 0 && (
             <Alert tone="warning" role="status">
               <p className="font-medium">
@@ -230,8 +299,8 @@ export function LegacyTab({ students, fees, busy, act, yearId }: { students: Stu
             </Alert>
           )}
           <Problems errors={preview.errors} />
-          <Button variant="primary" disabled={busy || preview.errors.length > 0} onClick={submit}>
-            변경 요청
+          <Button variant="primary" disabled={busy || checking || preview.errors.length > 0} onClick={(e) => void submit(e.currentTarget)}>
+            {checking ? "확인하는 중…" : "변경 요청"}
           </Button>
         </Card>
       )}

@@ -1,13 +1,14 @@
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createRoot } from "react-dom/client";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { ledgerErrorMessage, loadFeeData, requestChange } from "../../lib/db/ledger";
+import { ledgerErrorMessage, listRequests, loadFeeData, requestChange } from "../../lib/db/ledger";
 import { listFeePolicies } from "../../lib/db/refunds";
 import { notify } from "../../components/Toast";
+import { answer, mountConfirm } from "../../test/confirm";
 import { makeCtx } from "../../test/orgFixtures";
-import type { FeeData, Student, StudentStatus } from "../../types/ledger";
+import type { ChangeRequest, FeeData, Student, StudentStatus } from "../../types/ledger";
 import FeesPage from "../FeesPage";
 
 vi.mock("../../lib/db/ledger");
@@ -37,7 +38,9 @@ beforeEach(() => {
   vi.mocked(listFeePolicies).mockResolvedValue([]);
   vi.mocked(loadFeeData).mockResolvedValue(data);
   vi.mocked(ledgerErrorMessage).mockImplementation((e) => e?.message ?? "");
-  vi.mocked(requestChange).mockResolvedValue(9);
+  vi.mocked(requestChange).mockReset().mockResolvedValue(9);
+  vi.mocked(listRequests).mockReset().mockResolvedValue({ requests: [], names: new Map() });
+  mountConfirm();
 });
 
 describe("FeesPage", () => {
@@ -166,6 +169,97 @@ describe("FeesPage", () => {
     paste("학번\t금액\n2021000002\t250000\n");
     expect(screen.getByRole("status")).toHaveTextContent("학번 기준 회비와 다른 금액이 1건 있습니다");
     expect(screen.getByText(/2021000002 이다라 \(2021년도\) · 입력 250,000원 \/ 기준 300,000원 \(−50,000원\)/)).toBeInTheDocument();
+  });
+
+  describe("과거 납부가 두 번 더해지지 않게", () => {
+    const PAID = "이미 납부 기록이 있는 학생 1명이 포함되어 있습니다. 승인되면 기존 금액에 더해집니다.";
+    const ASKED = "결재 대기 중인 과거 납부 요청에도 있는 학생 1명이 포함되어 있습니다. 둘 다 승인되면 두 번 더해집니다.";
+    const UNREAD = "결재 대기 중인 과거 납부 요청을 확인하지 못했습니다. 같은 요청이 이미 있는지 '승인 요청'에서 확인해 주세요.";
+    const request = (status: ChangeRequest["status"], student_id = 2, kind: ChangeRequest["kind"] = "legacy_payments") =>
+      ({ kind, status, payload: kind === "legacy_payments" ? { rows: [{ student_id, amount: 300000, basis: "excel" }] } : {} }) as unknown as ChangeRequest;
+    const waiting = (...requests: ChangeRequest[]) => ({ requests, names: new Map<string, string>() });
+    const open = async (table: string) => {
+      renderPage();
+      await screen.findByLabelText("학생회비 요약");
+      openTab("과거 납부");
+      paste(table);
+      await waitFor(() => expect(listRequests).toHaveBeenCalledTimes(1));
+      return screen.getByRole("button", { name: "변경 요청" });
+    };
+
+    it("이미 낸 학생이 있으면 현재 → 반영 후 금액을 보이고, 제출할 때 한 번 더 묻는다", async () => {
+      const button = await open("학번\t금액\n2021000001\t\n2021000002\t\n");
+      expect(screen.getByText(PAID)).toBeInTheDocument();
+      expect(screen.getByText("2021000001 김가나 · 현재 300,000원 → 반영 후 600,000원")).toBeVisible();
+      expect(screen.queryByText(/2021000002 이다라/)).toBeNull(); // paid nothing yet
+      await userEvent.click(button);
+      expect(await answer("취소")).toBe(`과거 납부를 이대로 요청할까요?\n2명 · 합계 600,000원\n\n${PAID}`);
+      expect(requestChange).not.toHaveBeenCalled();
+      expect(button).toHaveFocus();
+      await userEvent.click(button);
+      await answer("그래도 요청");
+      await waitFor(() => expect(requestChange).toHaveBeenCalledTimes(1));
+      expect(requestChange).toHaveBeenCalledWith(2, "legacy_payments", { rows: [{ student_id: 1, amount: 300000, basis: "excel" }, { student_id: 2, amount: 300000, basis: "excel" }] });
+    });
+
+    it("처음 내는 학생뿐이면 경고도 질문도 없다. 결정된 요청과 다른 종류의 요청은 세지 않는다", async () => {
+      vi.mocked(listRequests).mockResolvedValue(waiting(request("approved"), request("rejected"), request("cancelled"), request("approving", 1), request("approving", 2, "cohort_fee")));
+      await userEvent.click(await open("학번\t금액\n2021000002\t\n"));
+      await waitFor(() => expect(requestChange).toHaveBeenCalledTimes(1));
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+      expect(notify).toHaveBeenCalledWith(expect.stringContaining("변경 요청을 등록했습니다"));
+    });
+
+    it("전액 환불받아 0원이 된 학생도 납부 기록이 있는 학생이다", async () => {
+      vi.mocked(loadFeeData).mockResolvedValue({
+        ...data,
+        refunds: [{ transaction_id: 70, student_id: 1 }] as FeeData["refunds"],
+        refundEntries: [{ id: 70, amount: 300000 }] as FeeData["refundEntries"],
+      });
+      await open("학번\t금액\n2021000001\t\n");
+      expect(screen.getByText("2021000001 김가나 · 현재 0원 → 반영 후 300,000원 (환불 300,000원 있음)")).toBeVisible();
+    });
+
+    it("결재 대기 중인 과거 납부 요청에 이미 있는 학생도 알리고 묻는다", async () => {
+      vi.mocked(listRequests).mockResolvedValue(waiting(request("confirming")));
+      const button = await open("학번\t금액\n2021000002\t\n");
+      expect(await screen.findByText(ASKED)).toBeInTheDocument();
+      expect(screen.getByText("2021000002 이다라 · 이번 요청 300,000원")).toBeVisible();
+      expect(screen.queryByText(PAID)).toBeNull();
+      await userEvent.click(button);
+      expect(await answer("취소")).toBe(`과거 납부를 이대로 요청할까요?\n1명 · 합계 300,000원\n\n${ASKED}`);
+      expect(requestChange).not.toHaveBeenCalled();
+    });
+
+    it("응답이 끊겨 버튼이 다시 켜졌을 때 또 누르면, 요청이 이미 들어갔는지 새로 읽어 묻는다", async () => {
+      vi.mocked(requestChange).mockRejectedValueOnce(new Error("응답이 없습니다"));
+      const button = await open("학번\t금액\n2021000002\t\n");
+      await userEvent.click(button);
+      expect(await screen.findByText("응답이 없습니다")).toBeInTheDocument();
+      vi.mocked(listRequests).mockResolvedValue(waiting(request("confirming"))); // it was in all along
+      await userEvent.click(button);
+      expect(await answer("취소")).toContain(ASKED);
+      expect(requestChange).toHaveBeenCalledTimes(1);
+    });
+
+    it("대기 중인 요청을 읽지 못하면 확인하지 못했다고 묻는다", async () => {
+      vi.mocked(listRequests).mockRejectedValue(new Error("down"));
+      await userEvent.click(await open("학번\t금액\n2021000002\t\n"));
+      expect(await answer("취소")).toBe(`과거 납부를 이대로 요청할까요?\n1명 · 합계 300,000원\n\n${UNREAD}`);
+      expect(requestChange).not.toHaveBeenCalled();
+    });
+
+    it("확인하는 동안에는 버튼이 꺼져 있고, 그 사이 다른 탭으로 가면 묻지도 요청하지도 않는다", async () => {
+      const button = await open("학번\t금액\n2021000001\t\n");
+      let read!: (r: ReturnType<typeof waiting>) => void;
+      vi.mocked(listRequests).mockReturnValue(new Promise((r) => (read = r)));
+      await userEvent.click(button);
+      expect(screen.getByRole("button", { name: "확인하는 중…" })).toBeDisabled();
+      openTab("회비 기준");
+      await act(async () => read(waiting()));
+      expect(screen.queryByRole("alertdialog")).toBeNull();
+      expect(requestChange).not.toHaveBeenCalled();
+    });
   });
 
   it("회비 기준 요청 뒤 재조회가 실패해 옛 명단이 남아 있는 동안에는 요청 버튼이 잠겨 있다", async () => {

@@ -1,7 +1,7 @@
 // 학생회비: per-student payment state, the roster merge preview and the summary. Pure functions; the DB checks
 // everything again (import_roster, set_payment_links, the legacy_payments request).
 import { MAX_AMOUNT, formatWon } from "./ledgerFormat";
-import type { CohortFee, FeeData, LegacyBasis, RefundEntry, RosterRow, Student, StudentPayment, StudentRefund, StudentStatus, Transaction } from "../types/ledger";
+import type { ChangeRequest, CohortFee, FeeData, LegacyBasis, RefundEntry, RosterRow, Student, StudentPayment, StudentRefund, StudentStatus, Transaction } from "../types/ledger";
 
 export const STUDENT_STATUS_LABELS: Record<StudentStatus, string> = {
   enrolled: "재학",
@@ -273,6 +273,14 @@ export interface LegacyMismatch {
   due: number | null;
   diff: number | null; // amount - due (negative = short, positive = over), null when no cohort fee
 }
+
+/** The students in requests that are not decided yet: what those add is in nobody's paid amount. */
+export const waitingLegacy = (requests: ChangeRequest[]): Set<number> =>
+  new Set(
+    requests
+      .filter((r) => r.kind === "legacy_payments" && (r.status === "confirming" || r.status === "approving"))
+      .flatMap((r) => (r.payload.rows as LegacyRow[]).map((x) => x.student_id)),
+  );
 
 /** Pasted 학번 + 금액 (blank = that cohort's fee) → request rows; any error blocks the request. */
 export function previewLegacy(
