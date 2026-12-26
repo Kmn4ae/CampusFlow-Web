@@ -7,7 +7,7 @@ import { ledgerErrorMessage, listRequests, loadFeeData, requestChange } from "..
 import { listFeePolicies } from "../../lib/db/refunds";
 import { notify } from "../../components/Toast";
 import { answer, mountConfirm } from "../../test/confirm";
-import { makeCtx } from "../../test/orgFixtures";
+import { makeCtx, year } from "../../test/orgFixtures";
 import type { ChangeRequest, FeeData, Student, StudentStatus } from "../../types/ledger";
 import FeesPage from "../FeesPage";
 
@@ -174,7 +174,7 @@ describe("FeesPage", () => {
   describe("과거 납부가 두 번 더해지지 않게", () => {
     const PAID = "이미 납부 기록이 있는 학생 1명이 포함되어 있습니다. 승인되면 기존 금액에 더해집니다.";
     const ASKED = "결재 대기 중인 과거 납부 요청에도 있는 학생 1명이 포함되어 있습니다. 둘 다 승인되면 두 번 더해집니다.";
-    const UNREAD = "결재 대기 중인 과거 납부 요청을 확인하지 못했습니다. 같은 요청이 이미 있는지 '승인 요청'에서 확인해 주세요.";
+    const UNREAD = "이미 낸 학생이나 대기 중인 요청이 있는지 확인하지 못했습니다. 같은 요청이 이미 있는지 '승인 요청'에서 확인해 주세요.";
     const request = (status: ChangeRequest["status"], student_id = 2, kind: ChangeRequest["kind"] = "legacy_payments") =>
       ({ kind, status, payload: kind === "legacy_payments" ? { rows: [{ student_id, amount: 300000, basis: "excel" }] } : {} }) as unknown as ChangeRequest;
     const waiting = (...requests: ChangeRequest[]) => ({ requests, names: new Map<string, string>() });
@@ -189,7 +189,7 @@ describe("FeesPage", () => {
 
     it("이미 낸 학생이 있으면 현재 → 반영 후 금액을 보이고, 제출할 때 한 번 더 묻는다", async () => {
       const button = await open("학번\t금액\n2021000001\t\n2021000002\t\n");
-      expect(screen.getByText(PAID)).toBeInTheDocument();
+      expect(await screen.findByText(PAID)).toBeInTheDocument();
       expect(screen.getByText("2021000001 김가나 · 현재 300,000원 → 반영 후 600,000원")).toBeVisible();
       expect(screen.queryByText(/2021000002 이다라/)).toBeNull(); // paid nothing yet
       await userEvent.click(button);
@@ -217,7 +217,7 @@ describe("FeesPage", () => {
         refundEntries: [{ id: 70, amount: 300000 }] as FeeData["refundEntries"],
       });
       await open("학번\t금액\n2021000001\t\n");
-      expect(screen.getByText("2021000001 김가나 · 현재 0원 → 반영 후 300,000원 (환불 300,000원 있음)")).toBeVisible();
+      expect(await screen.findByText("2021000001 김가나 · 현재 0원 → 반영 후 300,000원 (환불 300,000원 있음)")).toBeVisible();
     });
 
     it("결재 대기 중인 과거 납부 요청에 이미 있는 학생도 알리고 묻는다", async () => {
@@ -242,7 +242,17 @@ describe("FeesPage", () => {
       expect(requestChange).toHaveBeenCalledTimes(1);
     });
 
-    it("대기 중인 요청을 읽지 못하면 확인하지 못했다고 묻는다", async () => {
+    it("표를 넣은 뒤에 앞 요청이 승인됐어도, 제출하는 순간 납부 기록을 다시 읽어 묻고 누구인지 보인다", async () => {
+      const button = await open("학번\t금액\n2021000002\t\n");
+      expect(screen.queryByText(PAID)).toBeNull();
+      vi.mocked(loadFeeData).mockResolvedValue({ ...data, payments: [...data.payments, { ...data.payments[0], id: 2, student_id: 2, request_id: 9 }] });
+      await userEvent.click(button);
+      expect(await answer("취소")).toBe(`과거 납부를 이대로 요청할까요?\n1명 · 합계 300,000원\n\n${PAID}`);
+      expect(screen.getByText("2021000002 이다라 · 현재 300,000원 → 반영 후 600,000원")).toBeVisible();
+      expect(requestChange).not.toHaveBeenCalled();
+    });
+
+    it("읽지 못하면 확인하지 못했다고 묻는다", async () => {
       vi.mocked(listRequests).mockRejectedValue(new Error("down"));
       await userEvent.click(await open("학번\t금액\n2021000002\t\n"));
       expect(await answer("취소")).toBe(`과거 납부를 이대로 요청할까요?\n1명 · 합계 300,000원\n\n${UNREAD}`);
@@ -259,6 +269,22 @@ describe("FeesPage", () => {
       await act(async () => read(waiting()));
       expect(screen.queryByRole("alertdialog")).toBeNull();
       expect(requestChange).not.toHaveBeenCalled();
+    });
+
+    it("확인하는 사이 연도를 바꿔도 앞 연도의 요청이 나가지 않는다", async () => {
+      const at = (y: ReturnType<typeof year>) => <MemoryRouter><FeesPage ctx={makeCtx({ year: y })} /></MemoryRouter>;
+      const { rerender } = render(at(year(2, 2026)));
+      await screen.findByLabelText("학생회비 요약");
+      openTab("과거 납부");
+      paste("학번\t금액\n2021000002\t\n");
+      await waitFor(() => expect(listRequests).toHaveBeenCalledTimes(1));
+      let read!: (r: ReturnType<typeof waiting>) => void;
+      vi.mocked(listRequests).mockReturnValueOnce(new Promise((r) => (read = r)));
+      await userEvent.click(screen.getByRole("button", { name: "변경 요청" }));
+      rerender(at(year(3, 2027)));
+      await act(async () => read(waiting()));
+      expect(requestChange).not.toHaveBeenCalled();
+      expect(screen.getByRole("button", { name: "변경 요청" })).toBeEnabled();
     });
   });
 

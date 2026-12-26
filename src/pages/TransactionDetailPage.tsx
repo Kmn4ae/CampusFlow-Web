@@ -173,7 +173,7 @@ export default function TransactionDetailPage({ ctx }: { ctx: OrgContextValue })
     );
   }
   const actions = ctx.readOnlyReason ? [] : detail.actions;
-  const isRefund = categories.some((c) => c.id === tx.category_id && c.student_refund);
+  const isRefund = tx.action === "record" && categories.some((c) => c.id === tx.category_id && c.student_refund);
   const bare = lacksEvidence(tx, categories) && !refundInfo?.evidences.length;
   const row = `${tx.occurred_on} · ${formatWon(tx.amount)}\n${tx.summary}`; // which row a question is about
   // What the last signature does

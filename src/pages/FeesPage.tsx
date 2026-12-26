@@ -92,7 +92,7 @@ export default function FeesPage({ ctx }: { ctx: OrgContextValue }) {
         {data && policies && tab === "refund" && <RefundCalcTab key={tabKey} data={data} fees={fees} policy={current} writable={writable} />}
         {data && tab === "legacy" &&
           (writable ? (
-            <LegacyTab students={data.students} fees={data.fees} paid={fees} busy={busy || loading || error != null} act={act} yearId={yearId!} />
+            <LegacyTab students={data.students} fees={data.fees} busy={busy || loading || error != null} act={act} orgId={ctx.organization.id} yearId={yearId!} />
           ) : (
             <p className="text-sm text-ink-muted">과거 납부는 진행 중인 연도의 임원만 요청할 수 있습니다.</p>
           ))}

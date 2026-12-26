@@ -1,7 +1,7 @@
 // 입금 → 학생: which student a bank deposit most likely belongs to. Pure; nothing is stored. The DB checks every
 // step again (set_payment_links, submit_transaction, link_bank_row), this only decides what the screen proposes.
 import { kstDate, suggestions } from "./bank";
-import { PAY_STATE_LABELS, STUDENT_STATUS_LABELS, countedRefunds, studentFees, type StudentFee } from "./fees";
+import { PAY_STATE_LABELS, STUDENT_STATUS_LABELS, feesOf, type StudentFee } from "./fees";
 import { formatWon } from "./ledgerFormat";
 import type { BankRow } from "../types/bank";
 import type { FeeData, Student, Transaction } from "../types/ledger";
@@ -88,8 +88,7 @@ export function matchDeposits(
   data: FeeData,
   year: { starts_on: string; ends_on: string },
 ): DepositMatch[] {
-  const approved = new Set(data.entries.map((e) => e.id));
-  const fees = studentFees(data.students, data.fees, data.payments, approved, countedRefunds(data.refunds, data.refundEntries));
+  const fees = feesOf(data);
   const status = new Map(txs.map((t) => [t.id, t.status]));
   // Students with a submitted but not yet approved payment: not counted as paid, but a second deposit is suspicious
   const waiting = new Set(

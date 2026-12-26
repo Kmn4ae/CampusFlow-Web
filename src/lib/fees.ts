@@ -259,6 +259,10 @@ export function previewRoster(current: Student[], rows: RosterRow[], digits: 2 |
   return { errors, added, changed, unknown };
 }
 
+/** Everybody's fee, from one reading of loadFeeData. */
+export const feesOf = (d: FeeData): Map<number, StudentFee> =>
+  studentFees(d.students, d.fees, d.payments, new Set(d.entries.map((e) => e.id)), countedRefunds(d.refunds, d.refundEntries));
+
 // ---- 과거 납부 가져오기 (a legacy_payments request) ----
 
 export interface LegacyRow {
