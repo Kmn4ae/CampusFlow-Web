@@ -28,6 +28,6 @@ describe("receiptDate", () => {
   });
 
   it("날짜가 아니거나 순서가 다른 글자는 짐작하지 않는다", () => {
-    for (const text of ["", "14:20", "2026-12", "12-05-2026", "20261203", "합계 2026.12.03", "2026-12-031"]) expect(receiptDate(text), text).toBeNull();
+    for (const text of ["", "14:20", "2026-12", "12-05-2026", "20261203", "합계 2026.12.03", "2026-12-031", "0026-12-03"]) expect(receiptDate(text), text).toBeNull();
   });
 });

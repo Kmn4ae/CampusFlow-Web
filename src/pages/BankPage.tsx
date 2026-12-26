@@ -79,9 +79,9 @@ function ImportPanel({ ctx, onImported }: { ctx: OrgContextValue; onImported(): 
     setError(null);
     setRows(null);
     try {
-      const [read, stored] = await Promise.all([parseKbPdf(file, password), newestBankRow(orgId).catch(() => undefined)]);
+      const [parsed, stored] = await Promise.all([parseKbPdf(file, password), newestBankRow(orgId).catch(() => undefined)]);
       setLast(stored);
-      setRows(read);
+      setRows(parsed);
     } catch (e) {
       setError(errorText(e));
       // A wrong password is retyped; the field never keeps what was typed

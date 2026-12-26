@@ -12,6 +12,6 @@ export function receiptDate(text: string): string | null {
   const year = Number(m[1]) + (m[1].length === 2 ? 2000 : 0);
   const [month, day] = [Number(m[2]), Number(m[3])];
   const date = new Date(Date.UTC(year, month - 1, day));
-  // A day that does not exist rolls over into another month
-  return date.getUTCMonth() === month - 1 && date.getUTCDate() === day ? date.toISOString().slice(0, 10) : null;
+  // A day that does not exist rolls over into another month, and Date.UTC takes the year 0026 for 1926
+  return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day ? date.toISOString().slice(0, 10) : null;
 }
