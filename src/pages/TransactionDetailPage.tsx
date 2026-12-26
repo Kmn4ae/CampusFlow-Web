@@ -10,6 +10,7 @@ import {
   listPaymentLinks,
   loadFeeData,
   loadTransactionDetail,
+  myInbox,
   rejectTransaction,
   requestVoid,
   signTransaction,
@@ -22,6 +23,7 @@ import {
   SIGNOFF_LABELS,
   STATUS_LABELS,
   auditChanges,
+  correctionChanges,
   counterpartyLabel,
   describeLinkAudit,
   formatWon,
@@ -40,7 +42,7 @@ import { notify } from "../components/Toast";
 import EvidenceView from "../components/EvidenceView";
 import Alert from "../components/ui/Alert";
 import Badge from "../components/ui/Badge";
-import Button from "../components/ui/Button";
+import Button, { buttonClass } from "../components/ui/Button";
 import Card from "../components/ui/Card";
 import { confirmDialog } from "../components/ui/ConfirmDialog";
 import FormField from "../components/ui/FormField";
@@ -57,6 +59,7 @@ import type {
   Student,
   StudentPayment,
   StudentRefund,
+  Transaction,
   TransactionAction,
   TransactionDetail,
   TransactionEvidence,
@@ -166,6 +169,26 @@ export default function TransactionDetailPage({ ctx }: { ctx: OrgContextValue })
     };
   }, [orgId, id, reviewed]);
 
+  // A correction's original, to say what was changed. Nothing is said when it cannot be read
+  const originalId = detail?.tx.action === "record" ? detail.tx.replaces_id : null;
+  const [original, setOriginal] = useState<Transaction | null>(null);
+  useEffect(() => {
+    setOriginal(null);
+    if (originalId == null) return;
+    let stale = false;
+    loadTransactionDetail(originalId).then((d) => !stale && setOriginal(d?.tx ?? null), () => undefined);
+    return () => {
+      stale = true;
+    };
+  }, [originalId]);
+
+  // What still waits for me once I have signed or rejected this row; null = I have not
+  const [left, setLeft] = useState<Transaction[] | null>(null);
+  const nextLink = useRef<HTMLAnchorElement>(null);
+  useEffect(() => {
+    if (left && document.activeElement === document.body) nextLink.current?.focus(); // the pressed button is off or gone: the keyboard goes on from here
+  }, [left]);
+
   // Another token with every row, organization and year, and once the screen is left: what was read for one is never asked on the next
   const here = useRef({});
   useLayoutEffect(() => {
@@ -180,6 +203,7 @@ export default function TransactionDetailPage({ ctx }: { ctx: OrgContextValue })
     setDetail(undefined);
     setReason("");
     setActionError(null);
+    setLeft(null);
   }, [id]);
 
   if (error) return <Alert tone="danger" role="alert">{error}</Alert>;
@@ -231,6 +255,10 @@ export default function TransactionDetailPage({ ctx }: { ctx: OrgContextValue })
       notify(`${ACTION_LABELS[action]}했습니다.`); // 제출·작성 취소·반려·취소 요청·확인·승인·감사 확인
       setReason("");
       setTick((t) => t + 1);
+      if (action === "confirm" || action === "approve" || action === "reject" || action === "audit") {
+        // Unreadable: the way back to the list is still offered. This row can wait for me again (one person in two seats): its button is right here
+        void myInbox(tx.fiscal_year_id).catch(() => []).then((rows) => here.current === at && setLeft(rows.filter((t) => t.id !== tx.id)));
+      }
     } catch (e) {
       setActionError(ledgerErrorMessage(e as Error));
     }
@@ -320,6 +348,7 @@ export default function TransactionDetailPage({ ctx }: { ctx: OrgContextValue })
       {ACTION_LABELS[a]}
     </Button>
   );
+  const changes = original && tx.replaces_id != null ? correctionChanges(original, tx, catNames, eventNames) : null;
   const heading = "text-base font-semibold text-ink";
   const amountColor = tx.kind === "expense" ? "text-expense" : tx.kind === "income" ? "text-income" : "text-ink";
   const link = "focus-ring rounded text-sm text-brand-strong underline";
@@ -372,6 +401,22 @@ export default function TransactionDetailPage({ ctx }: { ctx: OrgContextValue })
           </p>
         )}
       </Card>
+      {changes && (
+        <Card as="section" aria-label="원본과 달라진 점" className="space-y-2">
+          <h3 className={heading}>원본과 달라진 점</h3>
+          {changes.length === 0 ? (
+            <p className="text-sm text-ink-muted">날짜·금액·항목·행사·적요·{counterpartyLabel(tx.kind)}·메모는 원본과 같습니다.</p>
+          ) : (
+            <ul className="space-y-1 text-sm">
+              {changes.map((c) => (
+                <li key={c.field}>
+                  {c.label}: {c.before || "없음"} → {c.after || "없음"}
+                </li>
+              ))}
+            </ul>
+          )}
+        </Card>
+      )}
       {tx.duplicate_suspect && (
         <Alert tone="danger" role="alert">
           <div className="space-y-1">
@@ -443,6 +488,11 @@ export default function TransactionDetailPage({ ctx }: { ctx: OrgContextValue })
         </Card>
       )}
       {actionError && <Alert tone="danger" role="alert">{actionError}</Alert>}
+      {left && (
+        <Link ref={nextLink} to={left.length > 0 ? `/ledger/${left[0].id}` : "/inbox"} className={buttonClass(left.length > 0 ? "primary" : "secondary")}>
+          {left.length > 0 ? `다음 승인 건 보기 (${left.length}건 남음)` : "승인 요청 목록으로"}
+        </Link>
+      )}
       {(stateActions.length > 0 || needsReason) && (
         <Card as="section" aria-label="이 거래 처리" className="space-y-3">
           <h3 className={heading}>이 거래 처리</h3>

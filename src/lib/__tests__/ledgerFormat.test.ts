@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   auditChanges,
+  correctionChanges,
   counterpartyLabel,
   describeRequest,
   canWriteCarryover,
@@ -10,7 +11,7 @@ import {
   priorYearForCorrection,
 } from "../ledgerFormat";
 import { role, year } from "../../test/orgFixtures";
-import type { AuditLogEntry } from "../../types/ledger";
+import type { AuditLogEntry, Transaction } from "../../types/ledger";
 
 describe("ledgerTotals", () => {
   it("balance = carryover + income - expense", () => {
@@ -62,6 +63,23 @@ describe("rules", () => {
     expect(priorYearForCorrection([y26, closed25], y26)).toBe(closed25);
     expect(priorYearForCorrection([y26, year(1, 2025)], y26)).toBeNull();
     expect(priorYearForCorrection([y26, year(1, 2024, { status: "closed" })], y26)).toBeNull();
+  });
+});
+
+describe("correctionChanges", () => {
+  const original = {
+    id: 7, kind: "income", category_id: 3, event_id: null, occurred_on: "2026-04-01", amount: 7000, summary: "후원", counterparty: "학과", memo: "",
+    status: "replaced", replaces_id: null, author_id: "u1", evidence_path: "a/evidence/1.jpg", duplicate_suspect: false, prior_year_correction: false,
+  } as Transaction;
+  const correct = (over: Partial<Transaction>) =>
+    correctionChanges(original, { ...original, id: 9, status: "approving", replaces_id: 7, author_id: "u2", evidence_path: "b/evidence/2.jpg", ...over }, new Map([[3, "후원금"], [4, "기타 수입"]]), new Map([[5, "MT"]]));
+
+  it("날짜·금액·항목·행사·적요·거래처·메모 가운데 달라진 것만 보이고, 상태·증빙·작성자는 견주지 않는다", () => {
+    expect(correct({})).toEqual([]);
+    expect(correct({ amount: 7700, memo: "영수증 재확인" }).map((c) => [c.label, c.before, c.after])).toEqual([["금액", "7,000원", "7,700원"], ["메모", "", "영수증 재확인"]]);
+    expect(correct({ occurred_on: "2026-04-02", category_id: 4, event_id: 5, summary: "후원금", counterparty: "" }).map((c) => [c.label, c.before, c.after])).toEqual([
+      ["항목", "후원금", "기타 수입"], ["행사", "", "MT"], ["날짜", "2026-04-01", "2026-04-02"], ["적요", "후원", "후원금"], ["입금자·기관명", "학과", ""],
+    ]);
   });
 });
 

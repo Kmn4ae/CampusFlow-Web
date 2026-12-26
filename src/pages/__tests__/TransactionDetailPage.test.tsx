@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
-  cancelTransaction, clearDuplicate, listCategories, listEvents, listPaymentLinks, loadFeeData, loadTransactionDetail, rejectTransaction, requestVoid,
+  cancelTransaction, clearDuplicate, listCategories, listEvents, listPaymentLinks, loadFeeData, loadTransactionDetail, myInbox, rejectTransaction, requestVoid,
   signTransaction, studentsByIds, submitTransaction,
 } from "../../lib/db/ledger";
 import { cached } from "../../lib/db/cache";
@@ -50,6 +50,7 @@ function renderPage(ctx = makeCtx()) {
 beforeEach(() => {
   mountConfirm();
   vi.mocked(listYearOfficers).mockReset().mockResolvedValue([]);
+  vi.mocked(myInbox).mockReset().mockResolvedValue([]);
   vi.mocked(getRefundLink).mockResolvedValue(null);
   vi.mocked(listTransactionEvidences).mockResolvedValue([]);
   vi.mocked(listLinkHistory).mockResolvedValue([]);
@@ -218,6 +219,137 @@ describe("TransactionDetailPage", () => {
     it("경고에 적힌 번호와 맞춰 볼 수 있게 거래 번호를 보인다", async () => {
       await open({});
       expect(screen.getByText("거래 번호").nextSibling).toHaveTextContent("#7");
+    });
+  });
+
+  describe("처리한 뒤 이어서 승인하기", () => {
+    const waiting = (...ids: number[]) => ids.map((id) => ({ ...tx, id }));
+    const signed = detail([], { tx: { ...tx, status: "approved" } });
+    const next = () => screen.queryByRole("link", { name: /다음 승인 건 보기|승인 요청 목록으로/ });
+    /** Opens a row that waits for me; once something is done it is read as approved. */
+    const open = async (...actions: TransactionAction[]) => {
+      vi.mocked(loadTransactionDetail).mockReset().mockResolvedValueOnce(detail(actions)).mockResolvedValue(signed);
+      renderPage();
+      await screen.findByRole("heading", { name: "이 거래 처리" });
+      expect(next()).toBeNull();
+    };
+
+    it.each([["confirm", "확인"], ["approve", "승인"], ["audit", "감사 확인"], ["reject", "반려"]] as const)("%s 뒤에는 가장 오래 기다린 다음 거래로 가는 링크와 남은 건수를 보인다", async (action, label) => {
+      vi.mocked(myInbox).mockResolvedValue(waiting(31, 7, 32)); // oldest first; this row itself does not count
+      await open(action);
+      expect(myInbox).not.toHaveBeenCalled();
+      if (action === "reject") await userEvent.type(screen.getByLabelText("사유"), "영수증이 다릅니다");
+      await userEvent.click(screen.getByRole("button", { name: label }));
+      if (action === "audit") await answer("감사 확인");
+      const link = await screen.findByRole("link", { name: "다음 승인 건 보기 (2건 남음)" });
+      expect(link).toHaveAttribute("href", "/ledger/31");
+      expect(myInbox).toHaveBeenCalledExactlyOnceWith(2);
+    });
+
+    it("남은 거래가 없거나 읽지 못하면 승인 요청 목록으로 가는 링크를 보인다", async () => {
+      for (const answer of [async () => waiting(7), async () => Promise.reject(new Error("down"))]) {
+        vi.mocked(myInbox).mockImplementation(answer);
+        await open("approve");
+        await userEvent.click(screen.getByRole("button", { name: "승인" }));
+        expect(await screen.findByRole("link", { name: "승인 요청 목록으로" })).toHaveAttribute("href", "/inbox");
+        expect(screen.queryByRole("alert")).toBeNull();
+        cleanup();
+      }
+    });
+
+    it("거절된 승인이나 승인이 아닌 일(제출) 뒤에는 없다", async () => {
+      vi.mocked(signTransaction).mockRejectedValueOnce(new Error("이미 처리된 거래입니다"));
+      await open("approve");
+      await userEvent.click(screen.getByRole("button", { name: "승인" }));
+      await waitFor(() => expect(screen.getByRole("button", { name: "승인" })).toBeEnabled());
+      cleanup();
+      mountConfirm(); // cleanup took the dialog's host along
+      vi.mocked(submitTransaction).mockResolvedValue("confirming");
+      await open("submit");
+      await userEvent.click(screen.getByRole("button", { name: "제출" }));
+      await answer("증빙 없이 제출");
+      await waitFor(() => expect(submitTransaction).toHaveBeenCalled());
+      await act(async () => {});
+      expect(myInbox).not.toHaveBeenCalled();
+      expect(next()).toBeNull();
+    });
+
+    it("다음 거래로 넘어가면 그 링크는 사라지고, 늦게 온 답도 다른 거래 위에 뜨지 않는다", async () => {
+      vi.mocked(myInbox).mockResolvedValue(waiting(31, 32));
+      await open("approve");
+      await userEvent.click(screen.getByRole("button", { name: "승인" }));
+      vi.mocked(loadTransactionDetail).mockImplementation(async (id) => detail(["approve"], { tx: { ...tx, id } }));
+      await userEvent.click(await screen.findByRole("link", { name: /다음 승인 건 보기/ }));
+      expect(await screen.findByText("#31")).toBeInTheDocument();
+      expect(next()).toBeNull();
+      cleanup();
+
+      let late!: (rows: Transaction[]) => void;
+      vi.mocked(myInbox).mockReturnValue(new Promise((r) => (late = r)));
+      vi.mocked(loadTransactionDetail).mockImplementation(async (id) => detail(["approve"], { tx: { ...tx, id, replaces_id: id === 7 ? 5 : null } }));
+      renderPage();
+      await userEvent.click(await screen.findByRole("button", { name: "승인" }));
+      await userEvent.click(await screen.findByRole("link", { name: "원본 보기" }));
+      expect(await screen.findByText("#5")).toBeInTheDocument();
+      await act(async () => late(waiting(31)));
+      expect(next()).toBeNull();
+    });
+
+    it("누른 버튼이 사라져 초점을 잃었으면 링크가 받고, 다른 곳에 초점이 있으면 빼앗지 않는다", async () => {
+      for (const elsewhere of [false, true]) {
+        let answerInbox!: (rows: Transaction[]) => void;
+        vi.mocked(myInbox).mockReturnValue(new Promise((r) => (answerInbox = r)));
+        await open("approve");
+        await userEvent.click(screen.getByRole("button", { name: "승인" }));
+        await waitFor(() => expect(screen.queryByRole("heading", { name: "이 거래 처리" })).toBeNull());
+        expect(document.body).toHaveFocus();
+        const back = screen.getByRole("link", { name: "← 장부" });
+        if (elsewhere) back.focus();
+        await act(async () => answerInbox(waiting(31)));
+        expect(elsewhere ? back : next()).toHaveFocus();
+        cleanup();
+      }
+    });
+  });
+
+  describe("수정본과 원본의 차이", () => {
+    const section = () => screen.queryByRole("region", { name: "원본과 달라진 점" });
+    const open = async (correction: Partial<Transaction>, original: () => Promise<TransactionDetail | null>) => {
+      vi.mocked(loadTransactionDetail).mockReset().mockImplementation(async (id) => (id === 7 ? detail(["approve"], { tx: { ...tx, replaces_id: 5, ...correction } }) : original()));
+      renderPage();
+      await screen.findByRole("button", { name: "승인" });
+      await act(async () => {});
+    };
+    const original = async () => detail([], { tx: { ...tx, id: 5, status: "approved", evidence_path: "u1/evidence/old.jpg" } });
+
+    it("바뀐 항목만 원본 → 수정본으로 보인다", async () => {
+      await open({ amount: 3300, event_id: 5, counterparty: "테스트상점" }, original);
+      expect(within(section()!).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["행사: 없음 → MT", "금액: 3,000원 → 3,300원", "지급처: 없음 → 테스트상점"]);
+      expect(loadTransactionDetail).toHaveBeenCalledWith(5);
+    });
+
+    it("견준 항목이 모두 같으면 그렇다고 말한다(증빙만 바꾼 수정본)", async () => {
+      await open({ evidence_path: "u1/evidence/new.jpg" }, original);
+      expect(section()).toHaveTextContent("날짜·금액·항목·행사·적요·지급처·메모는 원본과 같습니다.");
+    });
+
+    it("원본을 읽지 못하거나 볼 수 없으면 조용히 빠지고 화면은 그대로다", async () => {
+      for (const missing of [async () => null, async () => Promise.reject(new Error("down"))]) {
+        await open({ amount: 3300 }, missing);
+        expect(section()).toBeNull();
+        expect(screen.queryByText(/불러오지 못했습니다/)).toBeNull();
+        expect(screen.getByRole("link", { name: "원본 보기" })).toBeInTheDocument();
+        cleanup();
+      }
+    });
+
+    it("취소 요청과 보통 거래는 원본을 읽지 않는다", async () => {
+      for (const over of [{ action: "void" as const }, { replaces_id: null }]) {
+        await open(over, original);
+        expect(section()).toBeNull();
+        expect(loadTransactionDetail).not.toHaveBeenCalledWith(5);
+        cleanup();
+      }
     });
   });
 

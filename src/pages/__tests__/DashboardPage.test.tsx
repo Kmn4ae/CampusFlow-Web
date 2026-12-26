@@ -267,7 +267,7 @@ describe("DashboardPage", () => {
   it("증빙 필요 건수 링크는 은행 대조로 간다", async () => {
     vi.mocked(countEvidenceNeeded).mockResolvedValue(3);
     renderDash();
-    expect(await screen.findByRole("link", { name: "증빙 필요 3건" })).toHaveAttribute("href", "/ledger/bank");
+    expect(await screen.findByRole("link", { name: "증빙 필요 3건 거래와 연결 안 된 은행 출금" })).toHaveAttribute("href", "/ledger/bank");
     expect(countEvidenceNeeded).toHaveBeenCalledWith(1, "2026-03-01", "2027-02-28");
   });
 
@@ -501,7 +501,7 @@ describe("인수인계 확인 안내", () => {
     vi.mocked(countEvidenceNeeded).mockResolvedValue(3);
     renderDash();
     const section = await screen.findByRole("region", { name: "처리할 일" });
-    await within(section).findByRole("link", { name: "증빙 필요 3건" });
+    await within(section).findByRole("link", { name: "증빙 필요 3건 거래와 연결 안 된 은행 출금" });
     await within(section).findByRole("link", { name: /학생 명단 특이사항/ });
     const zero = await within(section).findByRole("link", { name: "승인 요청 대기 0건" });
     expect(within(section).getAllByRole("link")[0]).toHaveTextContent("증빙 필요 3건");
