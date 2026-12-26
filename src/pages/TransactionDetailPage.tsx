@@ -29,6 +29,7 @@ import {
   lacksEvidence,
   noEvidenceQuestion,
 } from "../lib/ledgerFormat";
+import { clearDbCache } from "../lib/db/cache";
 import { listEventLinks, participantsByIds } from "../lib/db/events";
 import { getRefundLink, listLinkHistory, listTransactionEvidences } from "../lib/db/refunds";
 import { kstDate, kstText } from "../lib/bank";
@@ -232,7 +233,7 @@ export default function TransactionDetailPage({ ctx }: { ctx: OrgContextValue })
     if (action === "submit" && bare) return noEvidenceQuestion(tx);
     if (action === "submit" && isRefund) {
       const student = refundInfo?.refund?.student_id;
-      // Read now, not when the page was opened: another officer may have written one since
+      clearDbCache(); // read now, past the 3 second cache: another officer may have written one since the page was opened
       const warning = student != null ? await loadFeeData(tx.org_id).then((d) => openRefundWarning(d, student, tx.id), () => REFUNDS_UNREAD) : refundError ? REFUNDS_UNREAD : null;
       if (warning) return { title: "이 환불을 제출할까요?", message: `${row}\n\n${warning}`, confirmLabel: "그래도 제출", tone: "danger" };
     }

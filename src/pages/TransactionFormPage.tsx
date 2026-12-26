@@ -28,6 +28,7 @@ import {
   removeTransactionEvidence,
   setRefundLink,
 } from "../lib/db/refunds";
+import { clearDbCache } from "../lib/db/cache";
 import { ALLOWED_EXTENSIONS, ApiError, fileError, heicToJpeg, isHeic, ocrReceipt } from "../lib/api";
 import { KIND_LABELS, canWriteCarryover, counterpartyLabel, formatWon, noEvidenceQuestion, parseAmount, priorYearForCorrection } from "../lib/ledgerFormat";
 import { notify } from "../components/Toast";
@@ -301,6 +302,11 @@ function TransactionForm({ ctx, year, data, editing }: { ctx: OrgContextValue; y
   const refundStudentRow = fee?.students.find((s) => s.id === refundStudent) ?? null;
   const refundFee = refundStudentRow ? fees.get(refundStudentRow.id) : undefined;
   const refundWarning = (from: FeeData) => refundStudentRow && openRefundWarning(from, refundStudentRow.id, savedId ?? (editing ? tx!.id : null));
+  /** Read again, past the 3 second cache: another officer may have written one since the form was opened. */
+  const checkRefunds = () => {
+    clearDbCache();
+    return loadFeeData(ctx.organization!.id).then(refundWarning, () => REFUNDS_UNREAD);
+  };
   const refundInput =
     isRefund && refundStudentRow
       ? toInput(calc, refundStudentRow, { netPaid: refundFee?.paid ?? 0, due: refundFee?.due ?? null }, policy?.policy ?? null)
@@ -888,8 +894,7 @@ function TransactionForm({ ctx, year, data, editing }: { ctx: OrgContextValue; y
           listLabel={isRefund ? "환불받는 학생" : isEventFee ? "연결된 참가자" : "연결된 학생"}
           emptyText={isEventFee ? "연결된 참가자가 없습니다." : "연결된 학생이 없습니다."}
           note={needsAdjust ? `계산 금액 ${formatWon(calculated)}과 다른 금액입니다.` : undefined}
-          // Read again: another officer may have written one since this form was opened
-          check={isRefund ? () => loadFeeData(ctx.organization!.id).then(refundWarning, () => REFUNDS_UNREAD) : undefined}
+          check={isRefund ? checkRefunds : undefined}
           date={actualDate}
           amount={amountResult.value}
           rows={dialogRows}

@@ -28,6 +28,7 @@ import {
 } from "../../lib/db/refunds";
 import { ApiError, heicToJpeg, ocrReceipt } from "../../lib/api";
 import { getBudgetExecution } from "../../lib/db/budget";
+import { cached } from "../../lib/db/cache";
 import { listClosings } from "../../lib/db/closing";
 import type { BudgetExecution, ExecutionLine } from "../../types/budget";
 import type { FiscalYearClosing } from "../../types/closing";
@@ -1570,10 +1571,12 @@ describe("학생 환불 (5-2)", () => {
 
     it("폼을 연 뒤에 다른 임원이 올린 환불도 창을 열 때 새로 읽어 알리고, 읽는 동안에는 제출할 수 없다", async () => {
       const user = userEvent.setup();
+      let stored = Promise.resolve(feeData);
+      vi.mocked(loadFeeData).mockImplementation(() => cached("fee", () => stored)); // as in the app: an answer is kept for 3 seconds
       renderPage();
       await screen.findByLabelText("금액");
       let read!: (d: FeeData) => void;
-      vi.mocked(loadFeeData).mockReturnValue(new Promise((r) => (read = r)));
+      stored = new Promise((r) => (read = r));
       const dialog = await toDialog(user);
       expect(screen.queryByText(text)).toBeNull();
       expect(dialog.getByRole("status")).toHaveTextContent("이 학생의 다른 환불을 확인하는 중…");

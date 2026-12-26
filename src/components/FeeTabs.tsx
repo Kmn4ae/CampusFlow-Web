@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import TableInput, { type ColumnSpec } from "./TableInput";
+import { clearDbCache } from "../lib/db/cache";
 import { listRequests, loadFeeData, requestChange } from "../lib/db/ledger";
 import { BASIS_LABELS, cohortLabel, feesOf, parseCohortInput, previewLegacy, waitingLegacy, type LegacyRow, type StudentFee } from "../lib/fees";
 import { formatWon, parseAmount } from "../lib/ledgerFormat";
@@ -221,6 +222,7 @@ export function LegacyTab({ students, fees, busy, act, orgId, yearId }: { studen
     const payload = note.trim() ? { rows: preview.rows, note: note.trim() } : { rows: preview.rows };
     setChecking(true);
     // Again: the last request may be in although its answer was lost, or approved since the list was put in
+    clearDbCache(); // it keeps an answer for 3 seconds
     const now = await readAlready(orgId, yearId);
     flushSync(() => {
       setChecking(false); // the dialog gives the keyboard back to the button: it must be on again

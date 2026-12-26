@@ -6,6 +6,7 @@ import {
   cancelTransaction, clearDuplicate, listCategories, listEvents, listPaymentLinks, loadFeeData, loadTransactionDetail, rejectTransaction, requestVoid,
   signTransaction, studentsByIds, submitTransaction,
 } from "../../lib/db/ledger";
+import { cached } from "../../lib/db/cache";
 import { listEventLinks, participantsByIds } from "../../lib/db/events";
 import { getRefundLink, listLinkHistory, listTransactionEvidences } from "../../lib/db/refunds";
 import { answer, mountConfirm } from "../../test/confirm";
@@ -512,9 +513,12 @@ describe("TransactionDetailPage", () => {
       });
 
       it("같은 학생의 다른 환불이 대기 중이면 누른 순간 읽어 묻고, 거절하면 제출하지 않는다", async () => {
+        let stored = refunds([7, 3, "draft"]);
+        vi.mocked(loadFeeData).mockImplementation(() => cached("fee", async () => stored)); // as in the app: an answer is kept for 3 seconds
         const submit = await open();
         expect(loadFeeData).not.toHaveBeenCalled(); // read when pressed, not when opened
-        vi.mocked(loadFeeData).mockResolvedValue(refunds([7, 3, "draft"], [41, 3, "approving"]));
+        await loadFeeData(1); // the menu's badges, a moment before
+        stored = refunds([7, 3, "draft"], [41, 3, "approving"]);
         await userEvent.click(submit);
         expect(await answer("취소")).toBe(
           "이 환불을 제출할까요?\n2026-04-01 · 150,000원\n간식\n\n승인 대기 중인 환불 1건 (총 30,000원)이 있습니다. 이미 송금했는지 확인해 주세요. 거래 번호: #41",

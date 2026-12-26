@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { createRoot } from "react-dom/client";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { cached } from "../../lib/db/cache";
 import { ledgerErrorMessage, listRequests, loadFeeData, requestChange } from "../../lib/db/ledger";
 import { listFeePolicies } from "../../lib/db/refunds";
 import { notify } from "../../components/Toast";
@@ -243,9 +244,11 @@ describe("FeesPage", () => {
     });
 
     it("표를 넣은 뒤에 앞 요청이 승인됐어도, 제출하는 순간 납부 기록을 다시 읽어 묻고 누구인지 보인다", async () => {
+      let stored = data;
+      vi.mocked(loadFeeData).mockImplementation(() => cached("fee", async () => stored)); // as in the app: an answer is kept for 3 seconds
       const button = await open("학번\t금액\n2021000002\t\n");
       expect(screen.queryByText(PAID)).toBeNull();
-      vi.mocked(loadFeeData).mockResolvedValue({ ...data, payments: [...data.payments, { ...data.payments[0], id: 2, student_id: 2, request_id: 9 }] });
+      stored = { ...data, payments: [...data.payments, { ...data.payments[0], id: 2, student_id: 2, request_id: 9 }] };
       await userEvent.click(button);
       expect(await answer("취소")).toBe(`과거 납부를 이대로 요청할까요?\n1명 · 합계 300,000원\n\n${PAID}`);
       expect(screen.getByText("2021000002 이다라 · 현재 300,000원 → 반영 후 600,000원")).toBeVisible();
