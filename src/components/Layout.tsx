@@ -4,9 +4,11 @@ import {
   Archive, Bell, BookOpen, CalendarDays, FileSpreadsheet, Inbox, Landmark, LayoutDashboard, LogOut, PieChart, Settings, User, Users, Wallet, X,
   type LucideIcon,
 } from "lucide-react";
+import { useBudgetToApprove } from "../hooks/useBudgetToApprove";
 import { useDepositReview } from "../hooks/useDeposits";
 import { useEvidenceNeeded } from "../hooks/useEvidenceNeeded";
 import { useFrozenYear } from "../hooks/useFrozenYear";
+import { useMyRejected } from "../hooks/useMyRejected";
 import { LEDGER_CHANGED, myInbox, myRequestInbox } from "../lib/db/ledger";
 import { permissionLabel } from "../lib/ledgerFormat";
 import { usePresence } from "../lib/motion";
@@ -131,7 +133,17 @@ export default function Layout({
   const deposits = useDepositReview(ctx, writes) ?? 0;
   // A close request in flight freezes the year's writes: say so on every screen (read again with the writes and the page)
   const frozen = useFrozenYear(ctx, `${writes}:${pathname}`);
-  const alerts = pending + evidence + deposits;
+  const rejected = useMyRejected(ctx, writes);
+  const budget = useBudgetToApprove(ctx, writes) && !frozen ? 1 : 0; // a year has one draft at most
+  // What the drawer lists and the bell adds up: one list, so that the number is always the sum of the lines under it
+  const notices = [
+    { label: "승인 요청 대기", count: pending, to: "/inbox", more: ` (거래 ${waiting.transactions}건 · 변경 요청 ${waiting.requests}건)` },
+    { label: "반려된 내 거래", count: rejected.count, to: rejected.to },
+    { label: "임시 예산 승인 대기", count: budget, to: "/ledger/budget#edit" },
+    { label: "증빙 필요", count: evidence, to: "/ledger/bank" },
+    { label: "입금 확인 필요", count: deposits, to: "/ledger/bank" },
+  ].filter((n) => n.count > 0);
+  const alerts = notices.reduce((sum, n) => sum + n.count, 0);
   // One top-bar panel at a time: the menu (a phone keeps it closed), the notification drawer or my profile. Its button
   // toggles it; a click or the keyboard going elsewhere, Esc, or moving to another screen or year closes it. Only the menu
   // outlives a new year: the year is chosen in it.
@@ -258,7 +270,7 @@ export default function Layout({
                 읽기 전용<span className="max-sm:sr-only"> · {READ_ONLY_LABELS[readOnlyReason]}</span>
             </Badge>
           )}
-          {/* The approvals waiting for me and the withdrawals that need evidence; both are listed in the drawer */}
+          {/* Everything that waits for me; the drawer lists it */}
           <button
             ref={bell}
             type="button"
@@ -421,27 +433,13 @@ export default function Layout({
           <p className="text-sm text-ink-muted">확인할 알림이 없습니다.</p>
         ) : (
           <ul className="divide-y divide-surface-muted rounded-xl border border-surface-muted text-sm text-ink">
-            {pending > 0 && (
-              <li>
-                <Link to="/inbox" className="focus-ring block rounded-xl px-3 py-3 hover:bg-surface">
-                  승인 요청 대기 {pending}건 (거래 {waiting.transactions}건 · 변경 요청 {waiting.requests}건)
+            {notices.map((n) => (
+              <li key={n.label}>
+                <Link to={n.to} className="focus-ring block rounded-xl px-3 py-3 hover:bg-surface">
+                  {n.label} {n.count}건{n.more}
                 </Link>
               </li>
-            )}
-            {evidence > 0 && (
-              <li>
-                <Link to="/ledger/bank" className="focus-ring block rounded-xl px-3 py-3 hover:bg-surface">
-                  증빙 필요 {evidence}건
-                </Link>
-              </li>
-            )}
-            {deposits > 0 && (
-              <li>
-                <Link to="/ledger/bank" className="focus-ring block rounded-xl px-3 py-3 hover:bg-surface">
-                  입금 확인 필요 {deposits}건
-                </Link>
-              </li>
-            )}
+            ))}
           </ul>
         )}
       </aside>

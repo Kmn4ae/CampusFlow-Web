@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useLocation } from "react-router";
 import LevelBadge from "../components/LevelBadge";
 import { notify } from "../components/Toast";
 import Alert from "../components/ui/Alert";
@@ -63,7 +64,12 @@ export default function BudgetPage({ ctx }: { ctx: OrgContextValue }) {
   const [error, setError] = useState<string | null>(null);
   const [tick, setTick] = useState(0);
   // Kept here, not in a section: a save reads everything again and the open tab must survive that
+  const { hash, key } = useLocation();
   const [chosenTab, setTab] = useState<Tab>("exec");
+  // The alerts link to /ledger/budget#edit: the 승인 button is on that tab. Also when this page is already showing
+  useEffect(() => {
+    if (hash === "#edit") setTab("edit");
+  }, [hash, key]);
   const frozen = useFrozenYear(ctx, tick);
 
   useEffect(() => {

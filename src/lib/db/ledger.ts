@@ -136,6 +136,23 @@ export function myInbox(yearId: number): Promise<Transaction[]> {
   return cached(`my_inbox:${yearId}`, () => rpc<Transaction[]>("my_inbox", { p_fiscal_year_id: yearId }));
 }
 
+/** The ids of my rows of a year that were rejected: they stay so until I submit them again or cancel them. */
+export function listMyRejected(yearId: number, userId: string): Promise<number[]> {
+  return cached(`my_rejected:${yearId}:${userId}`, async () => {
+    const rows = await fetchAll<{ id: number }>((from, to) =>
+      supabase
+        .from("transactions")
+        .select("id", { count: "exact" })
+        .eq("fiscal_year_id", yearId)
+        .eq("author_id", userId)
+        .eq("status", "rejected")
+        .order("id")
+        .range(from, to),
+    );
+    return rows.map((r) => r.id);
+  });
+}
+
 /** One row with everything the detail screen shows; null when the row is missing or not readable. */
 export async function loadTransactionDetail(id: number): Promise<TransactionDetail | null> {
   const [tx, actions, signoffs, history, revisions, session] = await Promise.all([

@@ -11,9 +11,11 @@ import PageHeader from "../components/ui/PageHeader";
 import Skeleton, { SkeletonScreen } from "../components/ui/Skeleton";
 import BalanceSummary from "../components/BalanceSummary";
 import NewEntryButton from "../components/NewEntryButton";
+import { useBudgetToApprove } from "../hooks/useBudgetToApprove";
 import { useDepositReview } from "../hooks/useDeposits";
 import { useEvidenceNeeded } from "../hooks/useEvidenceNeeded";
 import { useFrozenYear } from "../hooks/useFrozenYear";
+import { useMyRejected } from "../hooks/useMyRejected";
 import { useRosterData } from "../hooks/useRosterData";
 import { rosterAlerts } from "../lib/fees";
 import LedgerDetail, { type Metric } from "../components/LedgerDetail";
@@ -63,6 +65,8 @@ export default function DashboardPage({ ctx }: { ctx: OrgContextValue }) {
   const roster = ctx.canReadRoster;
   const evidence = useEvidenceNeeded(ctx); // 증빙 필요: withdrawals with no paired transaction
   const deposits = useDepositReview(ctx); // 입금 확인 필요: student deposits that need a look
+  const rejected = useMyRejected(ctx);
+  const budgetWaits = useBudgetToApprove(ctx) && !frozen;
   // The roster is organization-wide (a student pays once) and loads apart from the ledger, so a failure on either
   // side leaves the other alone. Nothing is loaded without roster access.
   const { data: rosterData, fees, error: rosterError } = useRosterData(ctx);
@@ -126,6 +130,8 @@ export default function DashboardPage({ ctx }: { ctx: OrgContextValue }) {
     todos.push({ to: "/ledger/closing", text: `${year.year}년도 인수인계 확인 필요 (${prior.year}년도 마감)`, open: true });
   }
   if (ledger) todos.push({ to: "/inbox", text: `승인 요청 대기 ${ledger.inbox}건`, open: ledger.inbox > 0 });
+  if (rejected.count > 0) todos.push({ to: rejected.to, text: `반려된 내 거래 ${rejected.count}건`, open: true });
+  if (budgetWaits) todos.push({ to: "/ledger/budget#edit", text: "임시 예산 승인 대기 1건", open: true });
   if (roster && evidence != null) todos.push({ to: "/ledger/bank", text: `증빙 필요 ${evidence}건`, open: evidence > 0 });
   if (roster && deposits != null && deposits > 0) todos.push({ to: "/ledger/bank", text: `입금 확인 필요 ${deposits}건`, open: true });
   if (roster && alerts) {

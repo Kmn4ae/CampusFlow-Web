@@ -1,6 +1,6 @@
 import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router";
+import { Link, MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { notify } from "../../components/Toast";
 import { approveBudget, getBudgetExecution, listBudgetLines, listBudgets, upsertBudgetDraft } from "../../lib/db/budget";
@@ -400,6 +400,28 @@ describe("탭", () => {
     expect(screen.queryByRole("region", { name: "예산 편성" })).toBeNull();
     await openTab("예산 편성");
     expect(screen.getByLabelText("제목")).toHaveValue("쓰던 예산");
+  });
+
+  it("/ledger/budget#edit로 들어오면 승인 버튼이 있는 예산 편성이 열리고, 이 화면에서 그 링크를 눌러도 바뀐다", async () => {
+    setBudgets(budget(5, 1, "draft"));
+    lines[5] = [bline(1, 5, 1, null, 100)];
+    const at = (path: string) =>
+      render(
+        <MemoryRouter initialEntries={[path]}>
+          <Link to="/ledger/budget#edit">알림</Link>
+          <BudgetPage ctx={ctxAs("u2")} />
+        </MemoryRouter>,
+      );
+    const { unmount } = at("/ledger/budget#edit");
+    expect(await screen.findByRole("button", { name: "승인" })).toBeVisible();
+    unmount();
+    at("/ledger/budget");
+    await screen.findByRole("tab", { name: "집행률 현황", selected: true });
+    await userEvent.click(screen.getByRole("link", { name: "알림" }));
+    expect(await screen.findByRole("button", { name: "승인" })).toBeVisible();
+    await openTab("집행률 현황");
+    await userEvent.click(screen.getByRole("link", { name: "알림" })); // the very same address again
+    expect(screen.getByRole("tab", { name: "예산 편성" })).toHaveAttribute("aria-selected", "true");
   });
 
   it("저장 뒤 다시 읽어도 열려 있던 탭에 남는다", async () => {

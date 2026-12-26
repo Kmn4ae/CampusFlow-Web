@@ -14,6 +14,7 @@ import {
   signRequest,
   listLedgerEntries,
   loadFeeData,
+  listMyRejected,
   loadTransactionDetail,
   loadWarningCounts,
   rejectTransaction,
@@ -236,6 +237,13 @@ describe("reads", () => {
     expect(rows).toHaveLength(2500);
     expect(calls.filter((c) => c.table === "ledger_entries")).toHaveLength(3);
     expect(calls[0].ops).toContainEqual(["order", ["id"]]);
+  });
+
+  it("listMyRejected asks for the ids of one author's rejected rows of the year", async () => {
+    results.transactions = { data: null, error: null, all: [{ id: 5 }, { id: 8 }] };
+    await expect(listMyRejected(2, "me")).resolves.toEqual([5, 8]);
+    expect(calls).toHaveLength(1);
+    expect(calls[0].ops.filter(([op]) => op === "eq")).toEqual([["eq", ["fiscal_year_id", 2]], ["eq", ["author_id", "me"]], ["eq", ["status", "rejected"]]]);
   });
 
   it("loads detail with names from a separate profiles query", async () => {
