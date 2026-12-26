@@ -878,6 +878,42 @@ describe("TransactionFormPage", () => {
       expect(asks()).toBe(true);
     });
 
+    it.each<[string, number, (user: ReturnType<typeof userEvent.setup>) => Promise<unknown>]>([
+      ["학생 연결", 4, (u) => u.type(screen.getByLabelText("2026000001 김가나 금액"), "0")],
+      ["참가자 연결", 6, (u) => u.type(screen.getByLabelText("2026000001 김가나 금액"), "0")],
+      ["환불 학생", 8, (u) => u.click(screen.getByRole("button", { name: "학생 바꾸기" }))],
+      ["환불 계산", 8, (u) => u.type(screen.getByLabelText("등록한 학기 수"), "2")],
+      ["조정 사유", 8, (u) => u.type(screen.getByLabelText("조정 사유"), "가")],
+      ["추가 증빙", 8, (u) => u.click(screen.getByRole("button", { name: "떼기" }))],
+    ])("저장된 거래를 열어 %s만 바꿔도 묻는다", async (_, category_id, change) => {
+      const income = (id: number, over: Partial<Category>): Category => ({ ...refundCat, id, kind: "income", name: `수입 ${id}`, student_refund: false, ...over });
+      vi.mocked(listCategories).mockResolvedValue([...cats, income(4, { student_fee: true }), income(6, { event_fee: true }), refundCat]);
+      vi.mocked(loadFeeData).mockResolvedValue({ students: [student], fees: [], payments: [], entries: [], refunds: [], refundEntries: [], openRefunds: [] });
+      vi.mocked(loadTransactionDetail).mockResolvedValue({
+        tx: { ...approved, status: "draft", kind: category_id === 8 ? "expense" : "income", category_id, event_id: category_id === 6 ? 5 : null, amount: 3000 },
+        actions: ["edit"], signoffs: [], history: [], revisions: [], names: new Map(), isAuthor: true,
+      });
+      const link = { id: 1, org_id: 1, transaction_id: 7, amount: 3000, created_at: "" };
+      vi.mocked(listPaymentLinks).mockResolvedValue(category_id === 4 ? [{ ...link, student_id: 1, source: "ledger", basis: null, request_id: null }] : []);
+      vi.mocked(listEventLinks).mockResolvedValue(category_id === 6 ? [{ ...link, participant_id: 10 }] : []);
+      vi.mocked(loadEventData).mockResolvedValue({
+        fees: [], payments: [], approvedIds: new Set(),
+        participants: [{ id: 10, org_id: 1, fiscal_year_id: 2, event_id: 5, kind: "student", student_id: 1, name: null, created_at: "" }],
+      });
+      if (category_id === 8) {
+        vi.mocked(listTransactionEvidences).mockResolvedValue([{ id: 1, org_id: 1, transaction_id: 7, label: "통장사본", path: "me/evidence/1.jpg", file_hash: "h1", created_at: "" }]);
+        vi.mocked(getRefundLink).mockResolvedValue({
+          id: 1, org_id: 1, fiscal_year_id: 2, student_id: 1, transaction_id: 7, policy_id: 5, reason: "withdrawn", consumed_semesters: 1,
+          deducted_items: [], applied_rate: 0.7, calculated_amount: 2000, applied_rule_snapshot: { applied_rate: 0.7, reason: "학과 합의" }, created_at: "",
+        });
+      }
+      renderPage(makeCtx(), "/ledger/7/edit");
+      await screen.findByLabelText("금액");
+      expect(asks()).toBe(false);
+      await change(userEvent.setup());
+      expect(asks()).toBe(true);
+    });
+
     it("저장하는 동안에는 묻고, 저장이 끝나 상세로 넘어가면 묻지 않는다", async () => {
       let stored!: (id: number) => void;
       vi.mocked(saveDraft).mockReturnValueOnce(new Promise((r) => (stored = r)));

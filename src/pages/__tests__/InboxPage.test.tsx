@@ -3,7 +3,7 @@ import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { listCategories, myInbox } from "../../lib/db/ledger";
 import { listYearOfficers } from "../../lib/db/org";
-import { makeCtx, officer, role } from "../../test/orgFixtures";
+import { makeCtx, officer, role, year } from "../../test/orgFixtures";
 import type { Category, Transaction } from "../../types/ledger";
 import InboxPage from "../InboxPage";
 
@@ -113,6 +113,17 @@ describe("InboxPage", () => {
       renderInbox();
       expect(await screen.findByText("기한 지남")).toBeInTheDocument();
       expect(screen.queryByRole("alert")).toBeNull();
+    });
+
+    it("연도를 바꾸면 그 연도의 임원을 읽을 때까지 앞 연도의 임원으로 말하지 않는다", async () => {
+      vi.mocked(listYearOfficers).mockReset().mockResolvedValueOnce(officers).mockReturnValue(new Promise(() => {}));
+      vi.mocked(myInbox).mockImplementation(async (yearId) => [tx(yearId, `${yearId}번 연도 지출`, { stage_entered_at: ago(4), author_id: "u9" })]);
+      const page = (ctx = makeCtx()) => <MemoryRouter><InboxPage ctx={ctx} /></MemoryRouter>;
+      const { rerender } = render(page());
+      expect(await screen.findByText("기한 지남 · 감사 확인 대상")).toBeInTheDocument();
+      rerender(page(makeCtx({ year: year(3, 2027) })));
+      expect((await screen.findByRole("link", { name: /3번 연도 지출/ })).textContent).toMatch(/기한 지남$/);
+      expect(listYearOfficers).toHaveBeenLastCalledWith(3, expect.anything());
     });
   });
 
