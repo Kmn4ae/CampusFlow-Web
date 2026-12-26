@@ -10,6 +10,7 @@ import {
   listPaymentLinks,
   loadFeeData,
   loadTransactionDetail,
+  myInbox,
   rejectTransaction,
   requestVoid,
   signTransaction,
@@ -22,6 +23,7 @@ import {
   SIGNOFF_LABELS,
   STATUS_LABELS,
   auditChanges,
+  correctionChanges,
   counterpartyLabel,
   describeLinkAudit,
   formatWon,
@@ -29,6 +31,7 @@ import {
   lacksEvidence,
   noEvidenceQuestion,
 } from "../lib/ledgerFormat";
+import { auditable, waitOf } from "../lib/approval";
 import { clearDbCache } from "../lib/db/cache";
 import { listEventLinks, participantsByIds } from "../lib/db/events";
 import { getRefundLink, listLinkHistory, listTransactionEvidences } from "../lib/db/refunds";
@@ -39,13 +42,14 @@ import { notify } from "../components/Toast";
 import EvidenceView from "../components/EvidenceView";
 import Alert from "../components/ui/Alert";
 import Badge from "../components/ui/Badge";
-import Button from "../components/ui/Button";
+import Button, { buttonClass } from "../components/ui/Button";
 import Card from "../components/ui/Card";
 import { confirmDialog } from "../components/ui/ConfirmDialog";
 import FormField from "../components/ui/FormField";
 import PageHeader from "../components/ui/PageHeader";
 import Textarea from "../components/ui/Textarea";
 import { STATUS_TONES } from "../components/statusTones";
+import { useYearOfficers } from "../hooks/useYearOfficers";
 import type {
   AuditLogEntry,
   Category,
@@ -55,6 +59,7 @@ import type {
   Student,
   StudentPayment,
   StudentRefund,
+  Transaction,
   TransactionAction,
   TransactionDetail,
   TransactionEvidence,
@@ -143,6 +148,47 @@ export default function TransactionDetailPage({ ctx }: { ctx: OrgContextValue })
     };
   }, [id, orgId, yearId, tick, roster]);
 
+  // How long a submitted row has waited, and until when. Who holds the seats matters only once it is overdue
+  const overdueDays = ctx.organization?.overdue_days ?? 0;
+  const wait = detail ? waitOf(detail.tx, overdueDays) : null;
+  const officers = useYearOfficers(ctx, wait?.late === true);
+
+  // A refund under review: the same student's other refunds, which the paid amount does not show. Apart from the row, which does not wait for it
+  const reviewed =
+    detail?.tx.action === "record" && (detail.tx.status === "confirming" || detail.tx.status === "approving") ? refundInfo?.refund?.student_id : undefined;
+  const [otherRefunds, setOtherRefunds] = useState<string | null>(null);
+  useEffect(() => {
+    setOtherRefunds(null);
+    if (orgId == null || reviewed == null) return;
+    let stale = false;
+    loadFeeData(orgId)
+      .then((d) => openRefundWarning(d, reviewed, Number(id)), () => REFUNDS_UNREAD)
+      .then((warning) => !stale && setOtherRefunds(warning));
+    return () => {
+      stale = true;
+    };
+  }, [orgId, id, reviewed]);
+
+  // A correction's original, to say what was changed. Nothing is said when it cannot be read
+  const originalId = detail?.tx.action === "record" ? detail.tx.replaces_id : null;
+  const [original, setOriginal] = useState<Transaction | null>(null);
+  useEffect(() => {
+    setOriginal(null);
+    if (originalId == null) return;
+    let stale = false;
+    loadTransactionDetail(originalId).then((d) => !stale && setOriginal(d?.tx ?? null), () => undefined);
+    return () => {
+      stale = true;
+    };
+  }, [originalId]);
+
+  // What still waits for me once I have signed or rejected this row; null = I have not
+  const [left, setLeft] = useState<Transaction[] | null>(null);
+  const nextLink = useRef<HTMLAnchorElement>(null);
+  useEffect(() => {
+    if (left && document.activeElement === document.body) nextLink.current?.focus(); // the pressed button is off or gone: the keyboard goes on from here
+  }, [left, detail]); // either can come last: the button goes with the row that is read again
+
   // Another token with every row, organization and year, and once the screen is left: what was read for one is never asked on the next
   const here = useRef({});
   useLayoutEffect(() => {
@@ -157,6 +203,7 @@ export default function TransactionDetailPage({ ctx }: { ctx: OrgContextValue })
     setDetail(undefined);
     setReason("");
     setActionError(null);
+    setLeft(null);
   }, [id]);
 
   if (error) return <Alert tone="danger" role="alert">{error}</Alert>;
@@ -208,6 +255,10 @@ export default function TransactionDetailPage({ ctx }: { ctx: OrgContextValue })
       notify(`${ACTION_LABELS[action]}했습니다.`); // 제출·작성 취소·반려·취소 요청·확인·승인·감사 확인
       setReason("");
       setTick((t) => t + 1);
+      if (action === "confirm" || action === "approve" || action === "reject" || action === "audit") {
+        // Unreadable: the way back to the list is still offered. This row can wait for me again (one person in two seats): its button is right here
+        void myInbox(tx.fiscal_year_id).catch(() => []).then((rows) => here.current === at && setLeft(rows.filter((t) => t.id !== tx.id)));
+      }
     } catch (e) {
       setActionError(ledgerErrorMessage(e as Error));
     }
@@ -297,6 +348,7 @@ export default function TransactionDetailPage({ ctx }: { ctx: OrgContextValue })
       {ACTION_LABELS[a]}
     </Button>
   );
+  const changes = original && tx.replaces_id != null ? correctionChanges(original, tx, catNames, eventNames) : null;
   const heading = "text-base font-semibold text-ink";
   const amountColor = tx.kind === "expense" ? "text-expense" : tx.kind === "income" ? "text-income" : "text-ink";
   const link = "focus-ring rounded text-sm text-brand-strong underline";
@@ -322,11 +374,26 @@ export default function TransactionDetailPage({ ctx }: { ctx: OrgContextValue })
             <div key={k} className="contents">
               <dt className="text-ink-muted">{k}</dt>
               <dd className={`min-w-0 break-words tabular-nums ${k === "금액" ? `font-semibold ${amountColor}` : "text-ink"}`}>
-                {k === "상태" ? <Badge tone={STATUS_TONES[tx.status]}>{v}</Badge> : v}
+                {k === "상태" ? (
+                  <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                    <Badge tone={STATUS_TONES[tx.status]}>{v}</Badge>
+                    {wait && (
+                      <span className="text-ink-muted">
+                        {wait.elapsed} · {wait.deadline ? `기한 ${overdueDays}일 (${kstText(wait.deadline).replace(" ", "\u00a0")}까지)` : `기한 ${overdueDays}일은 승인 대기부터 셉니다`}
+                      </span>
+                    )}
+                    {wait?.late && <Badge tone="danger">기한 지남</Badge>}
+                  </span>
+                ) : (
+                  v
+                )}
               </dd>
             </div>
           ))}
         </dl>
+        {wait?.late && officers && auditable(tx, officers) && (
+          <Alert tone="warning">승인 기한을 넘겨 감사 확인 대상입니다. 총무와 부학회장이 모두 감사 확인하면 {effect}.</Alert>
+        )}
         {tx.rejected_reason && <Alert tone="danger">반려 사유: {tx.rejected_reason}</Alert>}
         {tx.evidence_total != null && tx.evidence_total !== tx.amount && (
           <p role="status" className="text-sm text-warning">
@@ -334,6 +401,22 @@ export default function TransactionDetailPage({ ctx }: { ctx: OrgContextValue })
           </p>
         )}
       </Card>
+      {changes && (
+        <Card as="section" aria-label="원본과 달라진 점" className="space-y-2">
+          <h3 className={heading}>원본과 달라진 점</h3>
+          {changes.length === 0 ? (
+            <p className="text-sm text-ink-muted">날짜·금액·항목·행사·적요·{counterpartyLabel(tx.kind)}·메모는 원본과 같습니다.</p>
+          ) : (
+            <ul className="space-y-1 text-sm">
+              {changes.map((c) => (
+                <li key={c.field}>
+                  {c.label}: {c.before || "없음"} → {c.after || "없음"}
+                </li>
+              ))}
+            </ul>
+          )}
+        </Card>
+      )}
       {tx.duplicate_suspect && (
         <Alert tone="danger" role="alert">
           <div className="space-y-1">
@@ -352,7 +435,7 @@ export default function TransactionDetailPage({ ctx }: { ctx: OrgContextValue })
       {bare && <Alert tone="warning"><b className="font-medium">증빙 없음</b> · 이 지출에는 영수증 등 증빙이 붙어 있지 않습니다.</Alert>}
       {refundError && <Alert tone="danger" role="alert">환불 정보를 불러오지 못했습니다.</Alert>}
       {refundInfo && tx.action === "record" && (refundInfo.refund || refundInfo.evidences.length > 0) && (
-        <RefundSection info={refundInfo} amount={tx.amount} />
+        <RefundSection info={refundInfo} amount={tx.amount} warning={otherRefunds} />
       )}
       {/* A void row (취소 요청) never has links: "없습니다" there would read as if the original had none */}
       {links && tx.action === "record" && (links.links.length > 0 || categories.some((c) => c.id === tx.category_id && c.student_fee)) && (
@@ -405,6 +488,11 @@ export default function TransactionDetailPage({ ctx }: { ctx: OrgContextValue })
         </Card>
       )}
       {actionError && <Alert tone="danger" role="alert">{actionError}</Alert>}
+      {left && (
+        <Link ref={nextLink} to={left.length > 0 ? `/ledger/${left[0].id}` : "/inbox"} className={buttonClass(left.length > 0 ? "primary" : "secondary")}>
+          {left.length > 0 ? `다음 승인 건 보기 (${left.length}건 남음)` : "승인 요청 목록으로"}
+        </Link>
+      )}
       {(stateActions.length > 0 || needsReason) && (
         <Card as="section" aria-label="이 거래 처리" className="space-y-3">
           <h3 className={heading}>이 거래 처리</h3>
@@ -475,8 +563,8 @@ export default function TransactionDetailPage({ ctx }: { ctx: OrgContextValue })
   );
 }
 
-/** The refund: who, why, the calculation against the amount actually paid, and the extra documents. */
-function RefundSection({ info, amount }: { info: Awaited<ReturnType<typeof loadRefund>>; amount: number }) {
+/** The refund: who, why, the calculation against the amount actually paid, the student's other refunds, and the extra documents. */
+function RefundSection({ info, amount, warning }: { info: Awaited<ReturnType<typeof loadRefund>>; amount: number; warning: string | null }) {
   const { refund, evidences, student } = info;
   const snap = refund?.applied_rule_snapshot ?? {};
   const adjustment = typeof snap.reason === "string" ? snap.reason : "";
@@ -507,6 +595,7 @@ function RefundSection({ info, amount }: { info: Awaited<ReturnType<typeof loadR
               </>
             )}
           </dl>
+          {warning && <Alert tone="warning" role="status">{warning}</Alert>}
         </>
       )}
       {evidences.length > 0 && (

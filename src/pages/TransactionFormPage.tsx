@@ -51,8 +51,10 @@ import ExtraEvidencesField, { draftKey, planEvidenceSync, type ExtraDraft } from
 import RefundCalculator from "../components/RefundCalculator";
 import StudentPicker from "../components/StudentPicker";
 import { useFrozenYear } from "../hooks/useFrozenYear";
+import { useLeaveWarning } from "../hooks/useLeaveWarning";
 import { REFUNDS_UNREAD, checkPaymentAgainstCohort, countedRefunds, openRefundWarning, studentFees } from "../lib/fees";
 import { receiptDate } from "../lib/receiptDate";
+import { UNANSWERED, UnansweredError } from "../lib/unanswered";
 import {
   INITIAL_CALC,
   MAX_ADJUST_REASON,
@@ -262,7 +264,7 @@ function TransactionForm({ ctx, year, data, editing }: { ctx: OrgContextValue; y
   const [converting, setConverting] = useState(false); // a HEIC is being turned into a JPEG: the evidence is not attached yet
   const [extraBusy, setExtraBusy] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ text: string; look?: { to: string; label: string } } | null>(null); // look: where to see what became of a save without an answer
   const [feeEvidenceOpen, setFeeEvidenceOpen] = useState(false); // 학생회비: the optional attachment stays folded
   const [confirming, setConfirming] = useState(false); // 학생회비 제출 확인
   const submitButton = useRef<HTMLButtonElement>(null);
@@ -337,6 +339,14 @@ function TransactionForm({ ctx, year, data, editing }: { ctx: OrgContextValue; y
   useEffect(() => {
     if (isRefund && !amountTouched && refundResult) setAmount(refundResult.calculatedAmount > 0 ? String(refundResult.calculatedAmount) : "");
   }, [isRefund, amountTouched, refundResult?.calculatedAmount]); // eslint-disable-line react-hooks/exhaustive-deps
+  // What a reload would lose: whatever was entered since the row was last stored, also a photo still being converted. An amount the
+  // calculator filled in is not an entry
+  const entered = [
+    kind, categoryId, eventId, correction, date, isRefund && !amountTouched ? null : amount, summary, counterparty, memo,
+    links, eventLinks, refundStudent, calc, adjust, extras, evidence,
+  ];
+  const [stored, setStored] = useState(entered);
+  useLeaveWarning(busy || converting || extraBusy || entered.some((value, i) => value !== stored[i]));
   // Only the confirm dialog shows these rows: not worked out on every keystroke, and students are looked up in a Map, not scanned per link
   const studentById = useMemo(() => new Map((fee?.students ?? []).map((s) => [s.id, s])), [fee?.students]);
   const dialogRows: DialogRow[] = !confirming
@@ -637,11 +647,15 @@ function TransactionForm({ ctx, year, data, editing }: { ctx: OrgContextValue; y
     };
     setBusy(true);
     setError(null);
+    let id = input.id;
+    let failed = "거래를 저장하지 못했습니다.";
     try {
       const newFile = (!isRefund && evidence.kind === "new") || (isRefund && extras.some((d) => d.kind === "new"));
       const uid = newFile ? await currentUserId() : null; // the account this save belongs to
       const newId = await saveDraft(input);
       setSavedId(newId);
+      id = newId;
+      failed = `임시저장은 했지만 ${thenSubmit ? "제출하지" : "연결이나 증빙을 저장하지"} 못했습니다.`;
       // Before the evidence: declining a duplicate stops there, and the links must already be saved
       if (isFee && fee) await setPaymentLinks(newId, links.map((l) => ({ student_id: l.student_id, amount: Number(l.amount) })));
       if (isEventFee && event) {
@@ -657,17 +671,32 @@ function TransactionForm({ ctx, year, data, editing }: { ctx: OrgContextValue; y
       if (!(await syncEvidence(newId, uid))) {
         // The draft is saved; the uploaded file stays for a retry, and nothing is submitted
         if (!active.current) return void notify(NOT_ATTACHED); // no form left to say it in
-        setError(`${NOT_ATTACHED} 다른 파일을 고르거나 다시 저장해 중복 의심으로 붙일 수 있습니다.`);
+        setError({ text: `${NOT_ATTACHED} 다른 파일을 고르거나 다시 저장해 중복 의심으로 붙일 수 있습니다.` });
         flushSync(() => setBusy(false)); // the buttons are off while saving: only now can the keyboard go back
         from?.focus();
         return;
       }
+      setStored(entered); // the row holds all of it: only its submission can still fail
       if (thenSubmit) await submitTransaction(newId);
       notify(thenSubmit ? "제출했습니다." : "임시저장했습니다.");
       if (active.current) navigate(`/ledger/${newId}`);
     } catch (e) {
-      setError(ledgerErrorMessage(e as Error));
-      setBusy(false);
+      const unanswered = e instanceof UnansweredError;
+      const text = unanswered ? UNANSWERED : ledgerErrorMessage(e as Error);
+      const look =
+        id != null
+          ? { to: `/ledger/${id}`, label: `거래 #${id}` }
+          : unanswered
+            ? { to: "/ledger?status=draft&mine=1", label: "내 임시저장" } // no id came back: at most a new draft of mine was made
+            : { to: `/ledger/new?${search}`, label: "거래 작성" }; // nothing was stored
+      if (active.current) {
+        setError({ text, look: unanswered ? look : undefined });
+        setBusy(false);
+      } else {
+        // The form is gone: without this nobody would know. The year, as another one may be selected by now
+        const what = unanswered ? `${year.year}년도 거래 ${thenSubmit ? "제출" : "저장"}:` : failed;
+        notify(`${what} ${text}`, { action: { label: `${look.label} 열기`, onClick: () => navigate(look.to) } });
+      }
     }
   }
 
@@ -869,7 +898,15 @@ function TransactionForm({ ctx, year, data, editing }: { ctx: OrgContextValue; y
             <Textarea value={memo} onChange={(e) => setMemo(e.target.value)} />
           </FormField>
         </Card>
-        {error && <Alert tone="danger" role="alert">{error}</Alert>}
+        {error && (
+          <Alert
+            tone="danger"
+            role="alert"
+            action={error.look && <Link to={error.look.to} target="_blank" className="focus-ring shrink-0 rounded font-medium underline">{error.look.label} 새 탭에서 열기</Link>}
+          >
+            {error.text}
+          </Alert>
+        )}
         <div className="space-y-2">
           <div className="flex gap-2">
             <Button type="submit" disabled={!valid || busy || reading || extraBusy} aria-describedby={draftReason ? reasonId : undefined}>

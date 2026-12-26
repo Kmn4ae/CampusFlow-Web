@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { Link, MemoryRouter, Route, Routes } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ledgerErrorMessage, listCategories, listEvents, loadWarningCounts, reorderCategories, requestChange } from "../../lib/db/ledger";
-import { listMembershipRemovals, listOfficerInvites } from "../../lib/db/officers";
+import { createOfficerInvite, listMembershipRemovals, listOfficerInvites } from "../../lib/db/officers";
 import { listYearOfficers } from "../../lib/db/org";
 import { listClosings } from "../../lib/db/closing";
 import { notify } from "../../components/Toast";
@@ -114,6 +114,35 @@ describe("SettingsPage", () => {
     fireEvent.click(screen.getByRole("link", { name: "임원으로" }));
     expect(screen.getByRole("tab", { name: "임원·역할" })).toHaveAttribute("aria-selected", "true");
     expect(await screen.findByText("김총무")).toBeInTheDocument();
+  });
+
+  it("방금 만든 초대 링크는 다른 설정 탭에 다녀와도 남아 있고, 돌아오면 임원과 초대를 다시 읽는다", async () => {
+    const president = role(2, "학회장", { can_approve: true });
+    const token = "ab".repeat(32);
+    vi.mocked(listYearOfficers).mockReset().mockResolvedValue([officer(1, president, "이학회")]);
+    vi.mocked(createOfficerInvite).mockResolvedValue({ id: 1, token, expires_at: "2099-01-01T00:00:00Z", target_email: "a@x.kr" });
+    const user = userEvent.setup();
+    renderPage(makeCtx({ roles: [role(1, "총무"), president] }));
+    await screen.findByText("cs");
+    expect(listYearOfficers).not.toHaveBeenCalled(); // nothing is read for a tab that was never opened
+    openTab("임원·역할");
+    const invites = within(await screen.findByRole("region", { name: "2026년도 임원 초대" }));
+    await user.selectOptions(await invites.findByLabelText("역할"), "총무");
+    await user.type(invites.getByLabelText("이메일"), "a@x.kr");
+    await user.click(invites.getByRole("button", { name: "초대 링크 만들기" }));
+    const link = await screen.findByText(new RegExp(`/invite/${token}`));
+    await act(async () => {});
+
+    openTab("항목·행사");
+    expect(await screen.findByRole("region", { name: "수입 항목" })).toBeInTheDocument();
+    expect(link).not.toBeVisible();
+    expect(screen.queryByRole("region", { name: "임원" })).toBeNull(); // to a screen reader too only the open tab is there
+    vi.mocked(listYearOfficers).mockClear().mockResolvedValue([officer(1, president, "이학회"), officer(5, role(1, "총무"), "새총무")]);
+    openTab("임원·역할");
+    expect(link).toBeVisible();
+    expect(await screen.findByText("새총무")).toBeInTheDocument();
+    expect(link).toBeVisible();
+    expect(listYearOfficers).toHaveBeenCalledTimes(1);
   });
 
   it("탭은 화살표·Home·End로 옮겨 다니며 고른다", async () => {

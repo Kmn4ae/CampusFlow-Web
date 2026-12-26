@@ -3,20 +3,22 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { countEvidenceNeeded, listBankRows } from "../../lib/db/bank";
-import { getBudgetExecution } from "../../lib/db/budget";
+import { getBudgetExecution, listBudgetLines, listBudgets } from "../../lib/db/budget";
 import { listClosings, listHandoverAcknowledgements } from "../../lib/db/closing";
-import type { BudgetExecution, ExecutionLine } from "../../types/budget";
-import { listCategories, listLedgerEntries, listTransactions, loadFeeData, myInbox, myRequestInbox } from "../../lib/db/ledger";
+import { listYearOfficers } from "../../lib/db/org";
+import type { Budget, BudgetExecution, BudgetLine, ExecutionLine } from "../../types/budget";
+import { listCategories, listLedgerEntries, listMyRejected, listTransactions, loadFeeData, myInbox, myRequestInbox } from "../../lib/db/ledger";
 import type { BankRow } from "../../types/bank";
 import type { Category, ChangeRequest, Student, Transaction } from "../../types/ledger";
 import type { FiscalYearClosing, HandoverAck } from "../../types/closing";
-import { makeCtx, year } from "../../test/orgFixtures";
+import { makeCtx, officer, role, year } from "../../test/orgFixtures";
 import DashboardPage from "../DashboardPage";
 
 vi.mock("../../lib/db/ledger");
 vi.mock("../../lib/db/bank");
 vi.mock("../../lib/db/budget");
 vi.mock("../../lib/db/closing");
+vi.mock("../../lib/db/org");
 
 const tx = (id: number, kind: Transaction["kind"], amount: number, more: Partial<Transaction> = {}) =>
   ({ id, kind, amount, occurred_on: "2026-03-01", category_id: null, summary: "", ...more }) as Transaction;
@@ -35,6 +37,8 @@ beforeEach(() => {
   vi.mocked(listLedgerEntries).mockReset().mockResolvedValue([]);
   vi.mocked(myInbox).mockReset().mockResolvedValue([]);
   vi.mocked(myRequestInbox).mockReset().mockResolvedValue([]);
+  vi.mocked(listMyRejected).mockReset().mockResolvedValue([]);
+  vi.mocked(listBudgets).mockReset().mockResolvedValue({ budgets: [], names: new Map() });
   vi.mocked(countEvidenceNeeded).mockReset().mockResolvedValue(0);
   vi.mocked(listBankRows).mockReset();
   vi.mocked(listTransactions).mockReset();
@@ -263,7 +267,7 @@ describe("DashboardPage", () => {
   it("증빙 필요 건수 링크는 은행 대조로 간다", async () => {
     vi.mocked(countEvidenceNeeded).mockResolvedValue(3);
     renderDash();
-    expect(await screen.findByRole("link", { name: "증빙 필요 3건" })).toHaveAttribute("href", "/ledger/bank");
+    expect(await screen.findByRole("link", { name: "증빙 필요 3건 거래와 연결 안 된 은행 출금" })).toHaveAttribute("href", "/ledger/bank");
     expect(countEvidenceNeeded).toHaveBeenCalledWith(1, "2026-03-01", "2027-02-28");
   });
 
@@ -279,6 +283,39 @@ describe("DashboardPage", () => {
     expect(await screen.findByRole("link", { name: "승인 요청 대기 0건" })).toBeInTheDocument();
     await new Promise((r) => setTimeout(r, 400));
     expect(screen.queryByRole("link", { name: /입금 확인 필요/ })).not.toBeInTheDocument();
+  });
+
+  it("반려된 내 거래는 한 건이면 그 거래로, 여러 건이면 거른 장부로 간다; 없거나 읽기 전용 연도면 줄이 없다", async () => {
+    vi.mocked(listMyRejected).mockResolvedValue([7]);
+    renderDash();
+    expect(await screen.findByRole("link", { name: "반려된 내 거래 1건" })).toHaveAttribute("href", "/ledger/7");
+    cleanup();
+    vi.mocked(listMyRejected).mockResolvedValue([7, 8]);
+    renderDash();
+    expect(await screen.findByRole("link", { name: "반려된 내 거래 2건" })).toHaveAttribute("href", "/ledger?status=rejected&mine=1");
+    cleanup();
+    for (const [ctx, ids] of [[makeCtx(), []], [makeCtx({ readOnlyReason: "closed" }), [7]]] as const) {
+      vi.mocked(listMyRejected).mockResolvedValue([...ids]);
+      renderDash(ctx);
+      await screen.findByRole("link", { name: "승인 요청 대기 0건" });
+      expect(screen.queryByRole("link", { name: /반려된/ })).toBeNull();
+      cleanup();
+    }
+  });
+
+  it("승인할 예산이 있는 학회장에게는 예산 편성으로 가는 줄이 있고, 마감 요청 중이면 없다", async () => {
+    const president = role(2, "학회장", { can_approve: true });
+    const ctx = makeCtx({ userId: "u2", myRoles: [president] });
+    vi.mocked(listBudgets).mockResolvedValue({ budgets: [{ id: 5, status: "draft" } as Budget], names: new Map() });
+    vi.mocked(listBudgetLines).mockResolvedValue([{ id: 1 } as BudgetLine]);
+    vi.mocked(listYearOfficers).mockResolvedValue([officer(2, president, "이학회장")]);
+    renderDash(ctx);
+    expect(await screen.findByRole("link", { name: "임시 예산 승인 대기 1건" })).toHaveAttribute("href", "/ledger/budget#edit");
+    cleanup();
+    vi.mocked(listClosings).mockResolvedValue({ closings: [{ id: 9, status: "requested" } as FiscalYearClosing], names: new Map() });
+    renderDash(ctx);
+    await screen.findByText("마감 요청 중");
+    expect(screen.queryByRole("link", { name: /임시 예산/ })).toBeNull();
   });
 
   it("명단을 읽을 수 없으면 증빙 필요를 조회하지 않고, 조회가 실패해도 나머지는 그대로다", async () => {
@@ -464,7 +501,7 @@ describe("인수인계 확인 안내", () => {
     vi.mocked(countEvidenceNeeded).mockResolvedValue(3);
     renderDash();
     const section = await screen.findByRole("region", { name: "처리할 일" });
-    await within(section).findByRole("link", { name: "증빙 필요 3건" });
+    await within(section).findByRole("link", { name: "증빙 필요 3건 거래와 연결 안 된 은행 출금" });
     await within(section).findByRole("link", { name: /학생 명단 특이사항/ });
     const zero = await within(section).findByRole("link", { name: "승인 요청 대기 0건" });
     expect(within(section).getAllByRole("link")[0]).toHaveTextContent("증빙 필요 3건");

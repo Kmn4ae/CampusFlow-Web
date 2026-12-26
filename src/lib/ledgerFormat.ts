@@ -164,7 +164,7 @@ function show(field: string, value: unknown, categoryNames: Map<number, string>,
 
 /** Field-by-field "before → after" for one audit_log entry; INSERT lists the filled fields with before ''. */
 export function auditChanges(
-  entry: AuditLogEntry,
+  entry: Pick<AuditLogEntry, "op" | "old_row" | "new_row">,
   categoryNames: Map<number, string>,
   eventNames: Map<number, string> = new Map(),
 ): FieldChange[] {
@@ -178,6 +178,13 @@ export function auditChanges(
     }
   }
   return changes;
+}
+
+const COMPARED = ["category_id", "event_id", "occurred_on", "amount", "summary", "counterparty", "memo"];
+
+/** What a correction says differently from its original, a row of the same kind and year. Evidence and links are not compared. */
+export function correctionChanges(original: Transaction, tx: Transaction, categoryNames: Map<number, string>, eventNames: Map<number, string>): FieldChange[] {
+  return auditChanges({ op: "UPDATE", old_row: { ...original }, new_row: { ...tx } }, categoryNames, eventNames).filter((c) => COMPARED.includes(c.field));
 }
 
 /**

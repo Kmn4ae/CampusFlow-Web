@@ -3,11 +3,14 @@ import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes, useNavigate, type NavigateFunction } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { countEvidenceNeeded, listBankRows } from "../../lib/db/bank";
+import { listBudgetLines, listBudgets } from "../../lib/db/budget";
 import { listClosings } from "../../lib/db/closing";
+import { listYearOfficers } from "../../lib/db/org";
+import type { Budget, BudgetLine } from "../../types/budget";
 import type { FiscalYearClosing } from "../../types/closing";
-import { LEDGER_CHANGED, listCategories, listEvents, listTransactions, loadFeeData, myInbox, myRequestInbox } from "../../lib/db/ledger";
+import { LEDGER_CHANGED, listCategories, listEvents, listMyRejected, listTransactions, loadFeeData, myInbox, myRequestInbox } from "../../lib/db/ledger";
 import { allowMotion } from "../../test/motion";
-import { makeCtx, org, role, year } from "../../test/orgFixtures";
+import { makeCtx, officer, org, role, year } from "../../test/orgFixtures";
 import type { BankRow } from "../../types/bank";
 import type { ChangeRequest, Transaction } from "../../types/ledger";
 import type { OrgContextValue } from "../../types/org";
@@ -17,10 +20,16 @@ import { confirmDialog } from "../ui/ConfirmDialog";
 vi.mock("../../lib/db/ledger");
 vi.mock("../../lib/db/bank");
 vi.mock("../../lib/db/closing");
+vi.mock("../../lib/db/budget");
+vi.mock("../../lib/db/org");
 
 beforeEach(() => {
   vi.mocked(myInbox).mockReset().mockResolvedValue([]);
   vi.mocked(myRequestInbox).mockReset().mockResolvedValue([]);
+  vi.mocked(listMyRejected).mockReset().mockResolvedValue([]);
+  vi.mocked(listBudgets).mockReset().mockResolvedValue({ budgets: [], names: new Map() });
+  vi.mocked(listBudgetLines).mockReset().mockResolvedValue([]);
+  vi.mocked(listYearOfficers).mockReset().mockResolvedValue([]);
   vi.mocked(countEvidenceNeeded).mockReset().mockResolvedValue(0);
   vi.mocked(listBankRows).mockReset();
   vi.mocked(listTransactions).mockReset();
@@ -420,6 +429,126 @@ describe("Layout", () => {
     const drawer = screen.getByRole("complementary", { name: "알림" });
     expect(within(drawer).getByRole("link", { name: /승인 요청 대기 1건/ })).toBeInTheDocument();
     expect(within(drawer).queryByText(/증빙 필요/)).toBeNull();
+  });
+
+  describe("반려된 내 거래와 승인할 예산", () => {
+    const treasurer = role(1, "총무", { can_confirm: true });
+    const president = role(2, "학회장", { can_approve: true });
+    const vice = role(3, "부학회장", { can_proxy_approve: true });
+    const roles = [treasurer, president, vice];
+    const officers = [officer(1, treasurer, "김총무"), officer(2, president, "이학회장"), officer(3, vice, "박부학회장")];
+    const as = (n: 1 | 2 | 3, over: Partial<OrgContextValue> = {}) => makeCtx({ userId: `u${n}`, roles, myRoles: [roles[n - 1]], ...over });
+    const drafted = (status: Budget["status"] = "draft") => {
+      vi.mocked(listBudgets).mockResolvedValue({ budgets: [{ id: 5, status } as Budget], names: new Map() });
+      vi.mocked(listBudgetLines).mockResolvedValue([{ id: 1 } as BudgetLine]);
+      vi.mocked(listYearOfficers).mockResolvedValue(officers);
+    };
+    const drawer = () => within(document.getElementById("notifications")!);
+    const settle = () => act(() => new Promise<void>((r) => setTimeout(r, 20)));
+
+    it("종 숫자는 서랍에 적힌 건수의 합이고, 누르면 바로 그 거래와 예산 편성으로 간다", async () => {
+      vi.mocked(myInbox).mockResolvedValue([waiting(1), waiting(2)]);
+      vi.mocked(myRequestInbox).mockResolvedValue([{ id: 3 } as ChangeRequest]);
+      vi.mocked(countEvidenceNeeded).mockResolvedValue(4);
+      vi.mocked(listMyRejected).mockResolvedValue([5]);
+      drafted();
+      renderLayout(as(2));
+      await userEvent.click(await screen.findByRole("button", { name: "알림 9건" }));
+      const links = drawer().getAllByRole("link");
+      expect(links.map((a) => [a.textContent, a.getAttribute("href")])).toEqual([
+        ["승인 요청 대기 3건 (거래 2건 · 변경 요청 1건)", "/inbox"],
+        ["반려된 내 거래 1건", "/ledger/5"],
+        ["임시 예산 승인 대기 1건", "/ledger/budget#edit"],
+        ["증빙 필요 4건", "/ledger/bank"],
+      ]);
+      expect(links.map((a) => Number(/(\d+)건/.exec(a.textContent)![1])).reduce((a, b) => a + b)).toBe(9);
+      expect(listMyRejected).toHaveBeenCalledWith(2, "u2");
+      expect(screen.getByRole("link", { name: "승인 요청3" })).toBeInTheDocument(); // the menu counts only what I sign
+      await userEvent.click(links[1]);
+      expect(screen.getByText("장부 본문")).toBeInTheDocument();
+    });
+
+    it("여러 건이 반려됐으면 내 반려 거래만 거른 장부로 간다", async () => {
+      vi.mocked(listMyRejected).mockResolvedValue([5, 8, 9]);
+      renderLayout(as(1));
+      await screen.findByRole("button", { name: "알림 3건" });
+      expect(document.querySelector("#notifications a")).toHaveAttribute("href", "/ledger?status=rejected&mine=1");
+    });
+
+    it("예산은 지금 승인할 수 있는 사람에게만: 총무에게도, 학회장이 있는 부학회장에게도 없고, 학회장이 공석이면 부학회장에게 있다", async () => {
+      drafted();
+      renderLayout(as(1));
+      await settle();
+      expect(listBudgets).not.toHaveBeenCalled(); // nobody who cannot approve asks
+      expect(screen.getByRole("button", { name: "알림" })).toBeInTheDocument();
+      cleanup();
+      renderLayout(as(3));
+      await waitFor(() => expect(listYearOfficers).toHaveBeenCalled());
+      await settle();
+      expect(screen.getByRole("button", { name: "알림" })).toBeInTheDocument();
+      cleanup();
+      vi.mocked(listYearOfficers).mockResolvedValue([officers[0], officer(2, president, "이학회장", { status: "revoked" }), officers[2]]);
+      renderLayout(as(3));
+      expect(await screen.findByRole("button", { name: "알림 1건" })).toBeInTheDocument();
+    });
+
+    it("줄이 없는 초안과 이미 승인된 예산은 알리지 않는다", async () => {
+      drafted();
+      vi.mocked(listBudgetLines).mockResolvedValue([]);
+      renderLayout(as(2));
+      await waitFor(() => expect(listBudgetLines).toHaveBeenCalledWith(5));
+      await settle();
+      expect(screen.getByRole("button", { name: "알림" })).toBeInTheDocument();
+      cleanup();
+      drafted("approved");
+      renderLayout(as(2));
+      await waitFor(() => expect(listBudgets).toHaveBeenCalled());
+      await settle();
+      expect(screen.getByRole("button", { name: "알림" })).toBeInTheDocument();
+    });
+
+    it("마감 요청 중에는 예산을 승인할 수 없으므로 알리지 않는다", async () => {
+      vi.mocked(listMyRejected).mockResolvedValue([5]);
+      vi.mocked(listClosings).mockResolvedValue({ closings: [{ id: 9, status: "requested" } as FiscalYearClosing], names: new Map() });
+      drafted();
+      renderLayout(as(2));
+      await waitFor(() => expect(listYearOfficers).toHaveBeenCalled());
+      await settle();
+      expect(screen.getByRole("button", { name: "알림 1건" })).toBeInTheDocument(); // only the rejected row
+    });
+
+    it("읽기 전용 연도에서는 어느 쪽도 묻지 않는다", async () => {
+      vi.mocked(listMyRejected).mockResolvedValue([5]);
+      drafted();
+      renderLayout(as(2, { readOnlyReason: "closed" }));
+      await settle();
+      expect(listMyRejected).not.toHaveBeenCalled();
+      expect(listBudgets).not.toHaveBeenCalled();
+      expect(screen.getByRole("button", { name: "알림" })).toBeInTheDocument();
+    });
+
+    it("쓰기가 끝나면 다시 세고, 읽지 못한 줄만 빠진다", async () => {
+      vi.mocked(myInbox).mockResolvedValue([waiting(1)]);
+      vi.mocked(listMyRejected).mockResolvedValue([5]);
+      drafted();
+      renderLayout(as(2));
+      await screen.findByRole("button", { name: "알림 3건" });
+      vi.mocked(listMyRejected).mockResolvedValue([]); // submitted again
+      vi.mocked(listBudgets).mockRejectedValue(new Error("x"));
+      window.dispatchEvent(new Event(LEDGER_CHANGED));
+      expect(await screen.findByRole("button", { name: "알림 1건" })).toBeInTheDocument();
+    });
+
+    it("연도를 바꾸면 앞 연도의 건수를 보이지 않는다", async () => {
+      vi.mocked(listMyRejected).mockResolvedValueOnce([5]).mockReturnValue(new Promise(() => {}));
+      vi.mocked(listBudgets).mockResolvedValueOnce({ budgets: [{ id: 5, status: "draft" } as Budget], names: new Map() }).mockReturnValue(new Promise(() => {}));
+      vi.mocked(listBudgetLines).mockResolvedValue([{ id: 1 } as BudgetLine]);
+      vi.mocked(listYearOfficers).mockResolvedValue(officers);
+      const { rerender } = render(layout(as(2)));
+      await screen.findByRole("button", { name: "알림 2건" });
+      rerender(layout(as(2, { year: year(3, 2027) })));
+      expect(screen.getByRole("button", { name: "알림" })).toBeInTheDocument();
+    });
   });
 
   it("서랍은 바깥을 누르거나 Esc를 누르면 닫히고, 안을 눌러도 열려 있다", async () => {

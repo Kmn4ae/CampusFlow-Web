@@ -14,6 +14,7 @@ import {
   signRequest,
   listLedgerEntries,
   loadFeeData,
+  listMyRejected,
   loadTransactionDetail,
   loadWarningCounts,
   rejectTransaction,
@@ -28,6 +29,8 @@ import {
 } from "../db/ledger";
 import { addEventParticipants, listEventLinks, loadEventData, removeEventParticipant, setEventPayments } from "../db/events";
 import { addTransactionEvidence, getRefundLink, listLinkHistory, listTransactionEvidences, removeTransactionEvidence, setRefundLink } from "../db/refunds";
+import { cached } from "../db/cache";
+import { UnansweredError } from "../unanswered";
 import { supabase } from "../supabase";
 
 const storageBucket = { upload: vi.fn(), createSignedUrl: vi.fn(), createSignedUrls: vi.fn() };
@@ -41,7 +44,7 @@ vi.mock("../supabase", () => ({
 }));
 
 // Thenable query builder; a result is looked up as "table:firstEqColumn", then "table".
-type Result = { data: unknown; error: unknown; all?: unknown[] }; // all: served page by page through range()
+type Result = { data: unknown; error: unknown; status?: number; all?: unknown[] }; // all: served page by page through range()
 const results: Record<string, Result> = {};
 const calls: { table: string; ops: [string, unknown[]][] }[] = [];
 const rpcResults: Record<string, Result> = {};
@@ -217,6 +220,33 @@ describe("writes", () => {
     window.removeEventListener(LEDGER_CHANGED, heard);
   });
 
+  it("a write without an answer is told apart from a refusal, and nothing read before it is reused", async () => {
+    const sign = () => signRequest({ id: 1, updated_at: "x" }).catch((e: unknown) => e);
+    const read = vi.fn(async () => "row");
+    const heard = vi.fn();
+    window.addEventListener(LEDGER_CHANGED, heard);
+    const GENERIC = "요청을 처리하지 못했습니다. 잠시 후 다시 시도해 주세요.";
+    for (const [status, message] of [[0, "TypeError: Failed to fetch"], [502, "<html>Bad gateway</html>"]] as const) {
+      read.mockClear();
+      await cached(`k${status}`, read);
+      rpcResults.sign_request = { data: null, error: { message, ...(status === 0 && { code: "" }) }, status };
+      const e = await sign();
+      expect(e).toBeInstanceOf(UnansweredError);
+      expect((e as Error).message).toBe(GENERIC); // screens that do not tell them apart say what they always said
+      await cached(`k${status}`, read);
+      expect(read).toHaveBeenCalledTimes(2);
+    }
+    // The database itself said no (a code), or the request was turned away before it got there (4xx)
+    for (const [status, error] of [[500, { code: "57014", message: "canceling statement due to statement timeout" }], [503, { code: "PGRST001", message: "no connection" }], [429, { message: "Too many requests" }]] as const) {
+      rpcResults.sign_request = { data: null, error, status };
+      const e = await sign();
+      expect(e).toBeInstanceOf(Error);
+      expect(e).not.toBeInstanceOf(UnansweredError);
+    }
+    expect(heard).not.toHaveBeenCalled();
+    window.removeEventListener(LEDGER_CHANGED, heard);
+  });
+
   it("maps the duplicate-name race on approval to Korean", () => {
     expect(ledgerErrorMessage({ message: 'duplicate key value violates unique constraint "categories_org_id_kind_name_key"' }))
       .toBe("이미 같은 이름의 항목이 있습니다.");
@@ -236,6 +266,13 @@ describe("reads", () => {
     expect(rows).toHaveLength(2500);
     expect(calls.filter((c) => c.table === "ledger_entries")).toHaveLength(3);
     expect(calls[0].ops).toContainEqual(["order", ["id"]]);
+  });
+
+  it("listMyRejected asks for the ids of one author's rejected rows of the year", async () => {
+    results.transactions = { data: null, error: null, all: [{ id: 5 }, { id: 8 }] };
+    await expect(listMyRejected(2, "me")).resolves.toEqual([5, 8]);
+    expect(calls).toHaveLength(1);
+    expect(calls[0].ops.filter(([op]) => op === "eq")).toEqual([["eq", ["fiscal_year_id", 2]], ["eq", ["author_id", "me"]], ["eq", ["status", "rejected"]]]);
   });
 
   it("loads detail with names from a separate profiles query", async () => {

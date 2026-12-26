@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from "react";
-import { Link } from "react-router";
+import { Link, useNavigate } from "react-router";
 import { notify } from "./Toast";
 import Alert from "./ui/Alert";
 import Badge from "./ui/Badge";
@@ -12,6 +12,7 @@ import { kstText } from "../lib/bank";
 import { createFromDeposit, PartialDepositError } from "../lib/db/deposits";
 import { listCategories } from "../lib/db/ledger";
 import { formatWon } from "../lib/ledgerFormat";
+import { UNANSWERED, UnansweredError } from "../lib/unanswered";
 import type { OrgContextValue } from "../types/org";
 
 /**
@@ -33,6 +34,7 @@ export default function DepositPanel({ ctx, matches, onChanged }: { ctx: OrgCont
   shown.current = matches;
   const mounted = useRef(true);
   const uid = useId();
+  const navigate = useNavigate();
   useEffect(() => {
     mounted.current = true;
     return () => {
@@ -81,8 +83,14 @@ export default function DepositPanel({ ctx, matches, onChanged }: { ctx: OrgCont
       notify(mounted.current ? `${done}건의 학생회비 거래를 만들어 제출했습니다.` : `화면을 벗어나 ${done}건에서 멈췄습니다.`);
     } catch (e) {
       const where = at ? `${kstText(at.row.occurred_at)} ${at.row.counterparty} 입금에서 멈췄습니다. ` : "";
-      const text = `${done}건을 처리했습니다. ${where}${e instanceof Error ? e.message : "요청을 처리하지 못했습니다."}`;
-      if (e instanceof PartialDepositError && e.duplicate) setDuplicates((d) => [...d, { id: e.txId, text }]);
+      const unanswered = e instanceof UnansweredError;
+      const text = `${done}건을 처리했습니다. ${where}${unanswered ? UNANSWERED : e instanceof Error ? e.message : "요청을 처리하지 못했습니다."}`;
+      if (!mounted.current) {
+        // The page is gone: without this nobody would know
+        const [to, label] =
+          e instanceof PartialDepositError ? [`/ledger/${e.txId}`, `거래 #${e.txId}`] : unanswered ? ["/ledger?mine=1", "내 거래"] : ["/ledger/bank", "은행 대조"];
+        notify(`입금 정리: ${text}`, { action: { label: `${label} 열기`, onClick: () => navigate(to) } });
+      } else if (e instanceof PartialDepositError && e.duplicate) setDuplicates((d) => [...d, { id: e.txId, text }]);
       else setError(text);
     } finally {
       setBusy(false);
@@ -111,7 +119,16 @@ export default function DepositPanel({ ctx, matches, onChanged }: { ctx: OrgCont
           {d.text}
         </Alert>
       ))}
-      {error && <Alert tone="danger" role="alert" reveal>{error}</Alert>}
+      {error && (
+        <Alert
+          tone="danger"
+          role="alert"
+          reveal
+          action={error.includes(UNANSWERED) && <Link to="/ledger?mine=1" target="_blank" className="focus-ring shrink-0 rounded font-medium underline">내 거래 새 탭에서 열기</Link>}
+        >
+          {error}
+        </Alert>
+      )}
       {rows.length > 0 && (
         <>
           <Table>

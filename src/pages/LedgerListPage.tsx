@@ -1,6 +1,6 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { Ban, History } from "lucide-react";
-import { Link, useNavigate } from "react-router";
+import { Link, useLocation, useNavigate, useSearchParams } from "react-router";
 import BalanceSummary from "../components/BalanceSummary";
 import NewEntryButton from "../components/NewEntryButton";
 import Alert from "../components/ui/Alert";
@@ -27,6 +27,12 @@ interface Loaded {
 }
 
 export default function LedgerListPage({ ctx }: { ctx: OrgContextValue }) {
+  const { search, key } = useLocation();
+  // An address with filters (/ledger?status=rejected&mine=1, from the alerts) starts the list anew, also when it is already showing
+  return <LedgerList key={search && key} ctx={ctx} />;
+}
+
+function LedgerList({ ctx }: { ctx: OrgContextValue }) {
   const { year, organization, readOnlyReason } = ctx;
   const yearId = year?.id;
   const orgId = organization?.id;
@@ -37,7 +43,11 @@ export default function LedgerListPage({ ctx }: { ctx: OrgContextValue }) {
   const [kind, setKind] = useState("");
   const [categoryId, setCategoryId] = useState("");
   const [eventId, setEventId] = useState("");
-  const [status, setStatus] = useState("");
+  const [search] = useSearchParams();
+  const asked = search.get("status") ?? "";
+  const [status, setStatus] = useState(Object.hasOwn(STATUS_LABELS, asked) ? asked : "");
+  const [mine, setMine] = useState(search.get("mine") === "1");
+  const mineId = useId();
   const [query, setQuery] = useState("");
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
@@ -91,7 +101,7 @@ export default function LedgerListPage({ ctx }: { ctx: OrgContextValue }) {
     const day = t.occurred_on < year.starts_on ? year.starts_on : t.occurred_on;
     return (
       (!kind || t.kind === kind) && (!categoryId || t.category_id === Number(categoryId)) &&
-      (!eventId || t.event_id === Number(eventId)) && (!status || t.status === status) &&
+      (!eventId || t.event_id === Number(eventId)) && (!status || t.status === status) && (!mine || t.author_id === ctx.userId) &&
       t.summary.toLowerCase().includes(needle) &&
       (badRange || ((!from || day >= from) && (!to || day <= to)))
     );
@@ -150,6 +160,10 @@ export default function LedgerListPage({ ctx }: { ctx: OrgContextValue }) {
             <Input type="date" value={to} min={year.starts_on} max={year.ends_on} onChange={(e) => setTo(e.target.value)} />
           </FormField>
         </div>
+        <label className="flex items-center gap-2 text-sm text-ink">
+          <input type="checkbox" id={mineId} name={mineId} className="h-4 w-4 accent-brand" checked={mine} onChange={(e) => setMine(e.target.checked)} />
+          내가 작성한 거래만
+        </label>
         {/* Sums under a range that is not applied would read as that range's */}
         {!badRange && (
           <div role="group" aria-label="검색 결과 합계" className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-2 border-t border-surface-muted pt-3 text-sm">

@@ -11,9 +11,11 @@ import PageHeader from "../components/ui/PageHeader";
 import Skeleton, { SkeletonScreen } from "../components/ui/Skeleton";
 import BalanceSummary from "../components/BalanceSummary";
 import NewEntryButton from "../components/NewEntryButton";
+import { useBudgetToApprove } from "../hooks/useBudgetToApprove";
 import { useDepositReview } from "../hooks/useDeposits";
 import { useEvidenceNeeded } from "../hooks/useEvidenceNeeded";
 import { useFrozenYear } from "../hooks/useFrozenYear";
+import { useMyRejected } from "../hooks/useMyRejected";
 import { useRosterData } from "../hooks/useRosterData";
 import { rosterAlerts } from "../lib/fees";
 import LedgerDetail, { type Metric } from "../components/LedgerDetail";
@@ -63,6 +65,8 @@ export default function DashboardPage({ ctx }: { ctx: OrgContextValue }) {
   const roster = ctx.canReadRoster;
   const evidence = useEvidenceNeeded(ctx); // 증빙 필요: withdrawals with no paired transaction
   const deposits = useDepositReview(ctx); // 입금 확인 필요: student deposits that need a look
+  const rejected = useMyRejected(ctx);
+  const budgetWaits = useBudgetToApprove(ctx) && !frozen;
   // The roster is organization-wide (a student pays once) and loads apart from the ledger, so a failure on either
   // side leaves the other alone. Nothing is loaded without roster access.
   const { data: rosterData, fees, error: rosterError } = useRosterData(ctx);
@@ -121,12 +125,14 @@ export default function DashboardPage({ ctx }: { ctx: OrgContextValue }) {
   const exec = budget?.yearId === year.id ? budget.exec : undefined; // undefined: not answered yet
 
   // What needs doing first; a count of zero stays a link, only quieter
-  const todos: { to: string; text: string; open: boolean }[] = [];
+  const todos: { to: string; text: string; note?: string; open: boolean }[] = [];
   if (prior && handover?.yearId === year.id) {
     todos.push({ to: "/ledger/closing", text: `${year.year}년도 인수인계 확인 필요 (${prior.year}년도 마감)`, open: true });
   }
   if (ledger) todos.push({ to: "/inbox", text: `승인 요청 대기 ${ledger.inbox}건`, open: ledger.inbox > 0 });
-  if (roster && evidence != null) todos.push({ to: "/ledger/bank", text: `증빙 필요 ${evidence}건`, open: evidence > 0 });
+  if (rejected.count > 0) todos.push({ to: rejected.to, text: `반려된 내 거래 ${rejected.count}건`, open: true });
+  if (budgetWaits) todos.push({ to: "/ledger/budget#edit", text: "임시 예산 승인 대기 1건", open: true });
+  if (roster && evidence != null) todos.push({ to: "/ledger/bank", text: `증빙 필요 ${evidence}건`, note: "거래와 연결 안 된 은행 출금", open: evidence > 0 });
   if (roster && deposits != null && deposits > 0) todos.push({ to: "/ledger/bank", text: `입금 확인 필요 ${deposits}건`, open: true });
   if (roster && alerts) {
     todos.push({
@@ -205,7 +211,7 @@ export default function DashboardPage({ ctx }: { ctx: OrgContextValue }) {
               <h3 className="flex min-h-8 items-center text-base font-semibold text-ink">처리할 일</h3>
               {roster && rosterError && <Alert tone="danger" role="alert">학생 명단 정보를 불러오지 못했습니다.</Alert>}
               <ul className="space-y-1.5">
-                {todos.map(({ to, text, open }) => {
+                {todos.map(({ to, text, note, open }) => {
                   const Icon = open ? CircleAlert : CheckCircle2;
                   return (
                     <li key={text}>
@@ -216,7 +222,9 @@ export default function DashboardPage({ ctx }: { ctx: OrgContextValue }) {
                         }`}
                       >
                         <Icon className={`h-4 w-4 shrink-0 ${open ? "text-warning" : ""}`} aria-hidden />
-                        <span className="min-w-0 flex-1">{text}</span>
+                        <span className="min-w-0 flex-1">
+                          {text} {note && <span className="text-xs font-normal text-ink-muted">{note}</span>}
+                        </span>
                         <ChevronRight className="h-4 w-4 shrink-0 text-ink-subtle" aria-hidden />
                       </Link>
                     </li>

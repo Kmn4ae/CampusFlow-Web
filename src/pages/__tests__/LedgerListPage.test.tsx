@@ -1,6 +1,6 @@
 import { render, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter, Route, Routes } from "react-router";
+import { Link, MemoryRouter, Route, Routes } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { listClosings } from "../../lib/db/closing";
 import { listCategories, listEvents, listTransactions } from "../../lib/db/ledger";
@@ -92,6 +92,50 @@ describe("LedgerListPage", () => {
 
     await user.click(screen.getByText("건3"));
     expect(screen.getByText("상세 화면")).toBeInTheDocument();
+  });
+
+  it("알림의 주소는 내 반려 거래만 걸러 열고, 이미 장부에 있어도 다른 조건을 지우고 새로 읽는다", async () => {
+    const user = userEvent.setup();
+    vi.mocked(listTransactions).mockReset().mockResolvedValue([
+      tx(1, { status: "rejected" }),
+      tx(2, { status: "rejected", author_id: "u9" }),
+      tx(3, { status: "rejected" }),
+      tx(4, {}),
+    ]);
+    render(
+      <MemoryRouter initialEntries={["/ledger"]}>
+        <Link to="/ledger?status=rejected&mine=1">알림</Link>
+        <Link to="/ledger">장부 메뉴</Link>
+        <LedgerListPage ctx={makeCtx()} />
+      </MemoryRouter>,
+    );
+    const rows = async () => within(await screen.findByRole("table", { name: "거래 목록" })).getAllByRole("row").slice(1).map((r) => /건\d/.exec(r.textContent)![0]);
+    expect(await rows()).toEqual(["건1", "건2", "건3", "건4"]);
+    await user.type(screen.getByLabelText("적요 검색"), "건1");
+    expect(await rows()).toEqual(["건1"]);
+    await user.click(screen.getByRole("link", { name: "장부 메뉴" }));
+    expect(screen.getByLabelText("적요 검색")).toHaveValue("건1"); // the menu keeps what was chosen, as before
+    await user.click(screen.getByRole("link", { name: "알림" }));
+    expect(await rows()).toEqual(["건1", "건3"]);
+    expect(listTransactions).toHaveBeenCalledTimes(2);
+    expect(screen.getByLabelText("상태")).toHaveValue("rejected");
+    const mine = screen.getByRole("checkbox", { name: "내가 작성한 거래만" });
+    expect(mine).toBeChecked();
+    await user.click(mine);
+    expect(await rows()).toEqual(["건1", "건2", "건3"]);
+    await user.click(screen.getByRole("link", { name: "알림" })); // the same address again
+    expect(await rows()).toEqual(["건1", "건3"]);
+  });
+
+  it("주소의 상태가 없는 말이면 거르지 않는다", async () => {
+    render(
+      <MemoryRouter initialEntries={["/ledger?status=constructor"]}>
+        <LedgerListPage ctx={makeCtx()} />
+      </MemoryRouter>,
+    );
+    expect(within(await screen.findByRole("table", { name: "거래 목록" })).getAllByRole("row")).toHaveLength(4);
+    expect(screen.getByLabelText("상태")).toHaveValue("");
+    expect(screen.getByRole("checkbox", { name: "내가 작성한 거래만" })).not.toBeChecked();
   });
 
   it("행마다 날짜 칸이 상세 링크라 키보드(Tab·Enter)로도 열리고, 표는 가로 스크롤 상자 안에 있다", async () => {

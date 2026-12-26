@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter, Route, Routes } from "react-router";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import {
   listPaymentLinks,
@@ -27,6 +27,7 @@ import {
   setRefundLink,
 } from "../../lib/db/refunds";
 import { ApiError, heicToJpeg, ocrReceipt } from "../../lib/api";
+import { UnansweredError } from "../../lib/unanswered";
 import { getBudgetExecution } from "../../lib/db/budget";
 import { cached } from "../../lib/db/cache";
 import { listClosings } from "../../lib/db/closing";
@@ -61,6 +62,8 @@ const approved: Transaction = {
 };
 const ev = (id: number, name: string, hidden = false): LedgerEvent => ({ id, org_id: 1, fiscal_year_id: 2, name, hidden, created_at: "" });
 
+const Ledger = () => <p>장부 화면 {useLocation().search}</p>;
+
 function renderPage(first = makeCtx(), path = "/ledger/new") {
   const page = (ctx: typeof first) => (
     <MemoryRouter initialEntries={[path]}>
@@ -68,6 +71,7 @@ function renderPage(first = makeCtx(), path = "/ledger/new") {
         <Route path="/ledger/new" element={<TransactionFormPage ctx={ctx} />} />
         <Route path="/ledger/:id/edit" element={<TransactionFormPage ctx={ctx} />} />
         <Route path="/ledger/:id" element={<p>상세 화면</p>} />
+        <Route path="/ledger" element={<Ledger />} />
       </Routes>
     </MemoryRouter>
   );
@@ -89,6 +93,7 @@ afterEach(() => {
 
 beforeEach(() => {
   mountConfirm();
+  vi.mocked(ledgerErrorMessage).mockImplementation((e) => e?.message ?? "");
   vi.mocked(listClosings).mockReset().mockResolvedValue({ closings: [], names: new Map() });
   vi.mocked(getBudgetExecution).mockReset().mockResolvedValue(null);
   vi.mocked(loadFeeData).mockResolvedValue({ students: [], fees: [], payments: [], entries: [], refunds: [], refundEntries: [], openRefunds: [] });
@@ -687,6 +692,295 @@ describe("TransactionFormPage", () => {
     });
   });
 
+  describe("저장이 실패하면", () => {
+    const LOST = "서버의 응답을 받지 못했습니다. 이미 처리됐을 수 있으니 다시 누르기 전에 장부에서 확인해 주세요.";
+    const lost = () => new UnansweredError("요청을 처리하지 못했습니다. 잠시 후 다시 시도해 주세요.");
+    const editable = () =>
+      vi.mocked(loadTransactionDetail).mockResolvedValue({ tx: approved, actions: ["edit"], signoffs: [], history: [], revisions: [], names: new Map(), isAuthor: true });
+    beforeEach(() => void vi.mocked(notify).mockReset());
+
+    it("답을 못 받은 새 거래는 이미 저장됐을 수 있다고 알리고, 내 임시저장을 새 탭으로 여는 링크를 준다", async () => {
+      vi.mocked(saveDraft).mockRejectedValueOnce(lost());
+      const user = userEvent.setup();
+      renderPage();
+      await fill(user, "1000");
+      await user.click(screen.getByRole("button", { name: "임시저장" }));
+      const alert = await screen.findByRole("alert");
+      expect(alert).toHaveTextContent(LOST);
+      const link = within(alert).getByRole("link", { name: "내 임시저장 새 탭에서 열기" });
+      expect(link).toHaveAttribute("href", "/ledger?status=draft&mine=1");
+      expect(link).toHaveAttribute("target", "_blank"); // what was typed stays here
+      expect(screen.getByRole("button", { name: "임시저장" })).toBeEnabled();
+      expect(notify).not.toHaveBeenCalled();
+    });
+
+    it("번호를 아는 거래면 그 거래를 여는 링크를 준다: 제출의 답을 못 받았을 때도, 수정의 답을 못 받았을 때도", async () => {
+      vi.mocked(submitTransaction).mockRejectedValueOnce(lost());
+      const user = userEvent.setup();
+      renderPage();
+      await fill(user, "1000");
+      await user.click(screen.getByRole("button", { name: "저장 후 제출" }));
+      await answer("증빙 없이 제출");
+      expect(await screen.findByText(LOST)).toBeInTheDocument();
+      expect(screen.getByRole("link", { name: "거래 #11 새 탭에서 열기" })).toHaveAttribute("href", "/ledger/11");
+      cleanup();
+      mountConfirm();
+      editable();
+      vi.mocked(saveDraft).mockRejectedValueOnce(lost());
+      renderPage(makeCtx(), "/ledger/7/edit");
+      await user.click(await screen.findByRole("button", { name: "임시저장" }));
+      expect(await screen.findByRole("link", { name: "거래 #7 새 탭에서 열기" })).toHaveAttribute("href", "/ledger/7");
+    });
+
+    it("DB가 거절한 것이면 그 이유만 말하고, 다시 누르면 앞의 말은 사라진다", async () => {
+      vi.mocked(saveDraft).mockRejectedValueOnce(new Error("이월금은 총무만 입력할 수 있습니다")).mockReturnValueOnce(new Promise(() => {}));
+      const user = userEvent.setup();
+      renderPage();
+      await fill(user, "1000");
+      await user.click(screen.getByRole("button", { name: "임시저장" }));
+      const alert = await screen.findByRole("alert");
+      expect(alert.textContent).toBe("이월금은 총무만 입력할 수 있습니다");
+      await user.click(screen.getByRole("button", { name: "임시저장" }));
+      expect(screen.queryByRole("alert")).toBeNull();
+    });
+
+    describe("이미 다른 화면으로 떠났어도 알림으로 말하고 갈 곳을 준다", () => {
+      /** Presses the button, leaves for the ledger, and then lets the held call fail. */
+      const leaveThenFail = async (held: { mockReturnValueOnce(p: Promise<never>): unknown }, error: Error, press: "임시저장" | "저장 후 제출", path = "/ledger/new") => {
+        let fail!: (e: Error) => void;
+        held.mockReturnValueOnce(new Promise<never>((_, r) => (fail = r)));
+        const user = userEvent.setup();
+        renderPage(makeCtx(), path);
+        if (path.endsWith("/edit")) await screen.findByLabelText("금액");
+        else await fill(user, "1000");
+        await user.click(screen.getByRole("button", { name: press }));
+        if (press === "저장 후 제출") await answer("증빙 없이 제출");
+        await waitFor(() => expect(held).toHaveBeenCalled());
+        await user.click(screen.getByRole("link", { name: "← 장부" }));
+        await act(async () => fail(error));
+        expect(notify).toHaveBeenCalledTimes(1);
+        const [text, options] = vi.mocked(notify).mock.calls[0];
+        act(() => options!.action!.onClick());
+        return [text, options!.action!.label];
+      };
+      beforeEach(() => {
+        vi.mocked(saveDraft).mockClear();
+        vi.mocked(submitTransaction).mockClear();
+      });
+
+      it("저장이 거절됐으면 아무것도 저장되지 않았으므로 작성 화면을 다시 연다", async () => {
+        expect(await leaveThenFail(vi.mocked(saveDraft), new Error("마감된 연도입니다"), "임시저장", "/ledger/new?like=7")).toEqual([
+          "거래를 저장하지 못했습니다. 마감된 연도입니다", "거래 작성 열기",
+        ]);
+        expect(await screen.findByLabelText("항목")).toHaveValue("2"); // with the same start as before
+      });
+
+      it("임시저장 뒤의 제출이 거절됐으면 어디까지 됐는지 말하고 그 거래를 연다", async () => {
+        expect(await leaveThenFail(vi.mocked(submitTransaction), new Error("제출할 수 없습니다"), "저장 후 제출")).toEqual([
+          "임시저장은 했지만 제출하지 못했습니다. 제출할 수 없습니다", "거래 #11 열기",
+        ]);
+        expect(screen.getByText("상세 화면")).toBeInTheDocument();
+      });
+
+      it("고치던 거래의 저장이 거절됐으면 그 거래를 연다", async () => {
+        editable();
+        expect(await leaveThenFail(vi.mocked(saveDraft), new Error("다른 임원이 먼저 처리했습니다"), "임시저장", "/ledger/7/edit")).toEqual([
+          "거래를 저장하지 못했습니다. 다른 임원이 먼저 처리했습니다", "거래 #7 열기",
+        ]);
+      });
+
+      it("답을 못 받았으면 못 했다고 하지 않고, 어느 연도 장부에서 확인할지 말한다", async () => {
+        expect(await leaveThenFail(vi.mocked(saveDraft), lost(), "임시저장")).toEqual([`2026년도 거래 저장: ${LOST}`, "내 임시저장 열기"]);
+        expect(screen.getByText("장부 화면 ?status=draft&mine=1")).toBeInTheDocument();
+        cleanup();
+        mountConfirm();
+        vi.mocked(notify).mockClear();
+        expect(await leaveThenFail(vi.mocked(submitTransaction), lost(), "저장 후 제출")).toEqual([`2026년도 거래 제출: ${LOST}`, "거래 #11 열기"]);
+      });
+
+      it("증빙을 올리지 못한 것도 말한다", async () => {
+        let fail!: (e: Error) => void;
+        vi.mocked(uploadEvidence).mockReturnValueOnce(new Promise((_, r) => (fail = r)));
+        const user = userEvent.setup();
+        renderPage();
+        await screen.findByLabelText("금액");
+        await user.upload(screen.getByLabelText(/증빙/), photo());
+        await screen.findByDisplayValue("12000");
+        await user.selectOptions(screen.getByLabelText("항목"), "2");
+        await user.type(screen.getByLabelText("적요"), "회의 간식");
+        await user.click(screen.getByRole("button", { name: "임시저장" }));
+        await waitFor(() => expect(uploadEvidence).toHaveBeenCalled());
+        await user.click(screen.getByRole("link", { name: "← 장부" }));
+        await act(async () => fail(new Error("증빙 파일을 올리지 못했습니다. 잠시 후 다시 시도해 주세요.")));
+        expect(notify).toHaveBeenCalledExactlyOnceWith(
+          "임시저장은 했지만 연결이나 증빙을 저장하지 못했습니다. 증빙 파일을 올리지 못했습니다. 잠시 후 다시 시도해 주세요.",
+          { action: { label: "거래 #11 열기", onClick: expect.any(Function) } },
+        );
+      });
+    });
+  });
+
+  describe("저장하지 않은 입력이 있을 때의 새로고침·탭 닫기", () => {
+    /** Whether the browser would ask before the page goes. */
+    const asks = () => {
+      const e = new Event("beforeunload", { cancelable: true });
+      window.dispatchEvent(e);
+      return e.defaultPrevented;
+    };
+    const refundCat: Category = { id: 8, org_id: 1, kind: "expense", name: "환불", sort_order: 9, hidden: false, created_at: "", student_fee: false, event_fee: false, student_refund: true };
+    const student: Student = { id: 1, org_id: 1, student_no: "2026000001", name: "김가나", status: "enrolled", cohort: 2026, created_at: "", updated_at: "", entry_type: "regular" };
+
+    it.each([
+      ["새 거래", "/ledger/new"],
+      ["수정", "/ledger/7/edit"],
+      ["수정본", "/ledger/new?replaces=7"],
+      ["하나 더", "/ledger/new?like=7"],
+      ["환불 계산기에서 온 환불", "/ledger/new?refund_student=1&r=transferred_out&n=1"],
+    ])("%s 화면을 열기만 했으면 묻지 않고, 적으면 묻고, 되돌리면 다시 묻지 않는다", async (_, path) => {
+      const user = userEvent.setup();
+      vi.mocked(listCategories).mockResolvedValue([...cats, refundCat]);
+      vi.mocked(loadFeeData).mockResolvedValue({
+        students: [student], fees: [{ id: 1, org_id: 1, cohort: 2026, amount: 200000, created_at: "", updated_at: "" }],
+        payments: [{ id: 9, org_id: 1, student_id: 1, source: "legacy", transaction_id: null, amount: 200000, basis: "excel", request_id: 1, created_at: "" }],
+        entries: [], refunds: [], refundEntries: [], openRefunds: [],
+      });
+      vi.mocked(listFeePolicies).mockResolvedValue([{
+        id: 5, org_id: 1, fiscal_year_id: 2, version: 1, request_id: 3, created_at: "",
+        policy: { regular: { rates: [1, 0.7, 0.5] }, transfer: { rates: [1, 0.7] }, early_days: 14, rounding_unit: 1000, personal_items: [] },
+      }]);
+      vi.mocked(loadTransactionDetail).mockResolvedValue({
+        tx: { ...approved, evidence_path: "me/evidence/a.jpg", memo: "3월분" }, actions: ["edit"], signoffs: [], history: [], revisions: [], names: new Map(), isAuthor: true,
+      });
+      renderPage(makeCtx(), path);
+      const memo = await screen.findByLabelText("메모");
+      if (path.includes("refund_student")) await waitFor(() => expect(screen.getByLabelText("금액")).toHaveValue("140000")); // worked out, not typed
+      expect(asks()).toBe(false);
+      await user.type(memo, "가");
+      expect(asks()).toBe(true);
+      await user.type(memo, "{Backspace}");
+      expect(asks()).toBe(false);
+    });
+
+    it.each<[string, (user: ReturnType<typeof userEvent.setup>) => Promise<unknown>]>([
+      ["종류", (u) => u.selectOptions(screen.getByLabelText("종류"), "income")],
+      ["항목", (u) => u.selectOptions(screen.getByLabelText("항목"), "2")],
+      ["행사", async (u) => (await u.click(screen.getByRole("button", { name: "+ 행사 연결" })), u.selectOptions(screen.getByLabelText("행사"), "5"))],
+      ["날짜", async () => fireEvent.change(screen.getByLabelText("날짜"), { target: { value: "2026-05-01" } })],
+      ["금액", (u) => u.type(screen.getByLabelText("금액"), "1")],
+      ["적요", (u) => u.type(screen.getByLabelText("적요"), "가")],
+      ["지급처", (u) => u.type(screen.getByLabelText("지급처"), "가")],
+      ["증빙", (u) => u.upload(screen.getByLabelText(/증빙/), photo())],
+    ])("%s만 바꿔도 묻는다", async (_, change) => {
+      vi.mocked(ocrReceipt).mockReturnValue(new Promise(() => {})); // the photo alone, before it is read
+      renderPage();
+      await screen.findByLabelText("금액");
+      await change(userEvent.setup());
+      expect(asks()).toBe(true);
+    });
+
+    it.each<[string, number, (user: ReturnType<typeof userEvent.setup>) => Promise<unknown>]>([
+      ["학생 연결", 4, (u) => u.type(screen.getByLabelText("2026000001 김가나 금액"), "0")],
+      ["참가자 연결", 6, (u) => u.type(screen.getByLabelText("2026000001 김가나 금액"), "0")],
+      ["환불 학생", 8, (u) => u.click(screen.getByRole("button", { name: "학생 바꾸기" }))],
+      ["환불 계산", 8, (u) => u.type(screen.getByLabelText("등록한 학기 수"), "2")],
+      ["조정 사유", 8, (u) => u.type(screen.getByLabelText("조정 사유"), "가")],
+      ["추가 증빙", 8, (u) => u.click(screen.getByRole("button", { name: "떼기" }))],
+      ["변환 중인 추가 증빙", 8, async (u) => (vi.mocked(heicToJpeg).mockReturnValue(new Promise(() => {})), u.upload(screen.getByLabelText("추가 증빙 파일"), new File(["h"], "서류.heic")))],
+    ])("저장된 거래를 열어 %s만 바꿔도 묻는다", async (_, category_id, change) => {
+      const income = (id: number, over: Partial<Category>): Category => ({ ...refundCat, id, kind: "income", name: `수입 ${id}`, student_refund: false, ...over });
+      vi.mocked(listCategories).mockResolvedValue([...cats, income(4, { student_fee: true }), income(6, { event_fee: true }), refundCat]);
+      vi.mocked(loadFeeData).mockResolvedValue({ students: [student], fees: [], payments: [], entries: [], refunds: [], refundEntries: [], openRefunds: [] });
+      vi.mocked(loadTransactionDetail).mockResolvedValue({
+        tx: { ...approved, status: "draft", kind: category_id === 8 ? "expense" : "income", category_id, event_id: category_id === 6 ? 5 : null, amount: 3000 },
+        actions: ["edit"], signoffs: [], history: [], revisions: [], names: new Map(), isAuthor: true,
+      });
+      const link = { id: 1, org_id: 1, transaction_id: 7, amount: 3000, created_at: "" };
+      vi.mocked(listPaymentLinks).mockResolvedValue(category_id === 4 ? [{ ...link, student_id: 1, source: "ledger", basis: null, request_id: null }] : []);
+      vi.mocked(listEventLinks).mockResolvedValue(category_id === 6 ? [{ ...link, participant_id: 10 }] : []);
+      vi.mocked(loadEventData).mockResolvedValue({
+        fees: [], payments: [], approvedIds: new Set(),
+        participants: [{ id: 10, org_id: 1, fiscal_year_id: 2, event_id: 5, kind: "student", student_id: 1, name: null, created_at: "" }],
+      });
+      if (category_id === 8) {
+        vi.mocked(listTransactionEvidences).mockResolvedValue([{ id: 1, org_id: 1, transaction_id: 7, label: "통장사본", path: "me/evidence/1.jpg", file_hash: "h1", created_at: "" }]);
+        vi.mocked(getRefundLink).mockResolvedValue({
+          id: 1, org_id: 1, fiscal_year_id: 2, student_id: 1, transaction_id: 7, policy_id: 5, reason: "withdrawn", consumed_semesters: 1,
+          deducted_items: [], applied_rate: 0.7, calculated_amount: 2000, applied_rule_snapshot: { applied_rate: 0.7, reason: "학과 합의" }, created_at: "",
+        });
+      }
+      renderPage(makeCtx(), "/ledger/7/edit");
+      await screen.findByLabelText("금액");
+      expect(asks()).toBe(false);
+      await change(userEvent.setup());
+      expect(asks()).toBe(true);
+    });
+
+    it("고른 아이폰 사진을 변환하는 동안에도 묻고, 변환이 실패하거나 그 사진을 떼면 묻지 않는다", async () => {
+      let fail!: (e: Error) => void;
+      vi.mocked(heicToJpeg).mockReturnValueOnce(new Promise((_, reject) => (fail = reject))).mockReturnValueOnce(new Promise(() => {}));
+      const user = userEvent.setup();
+      renderPage();
+      await screen.findByLabelText("금액");
+      await user.upload(screen.getByLabelText(/증빙/), new File(["h"], "a.heic"));
+      expect(asks()).toBe(true);
+      await act(async () => fail(new Error("사진을 변환하지 못했습니다.")));
+      expect(asks()).toBe(false);
+      await user.upload(screen.getByLabelText(/증빙/), new File(["h"], "b.heic"));
+      expect(asks()).toBe(true);
+      await user.click(screen.getByRole("button", { name: "증빙 떼기" }));
+      expect(asks()).toBe(false);
+    });
+
+    it("저장하는 동안에는 묻고, 저장이 끝나 상세로 넘어가면 묻지 않는다", async () => {
+      let stored!: (id: number) => void;
+      vi.mocked(saveDraft).mockReturnValueOnce(new Promise((r) => (stored = r)));
+      const user = userEvent.setup();
+      renderPage();
+      await fill(user, "1000");
+      await user.click(screen.getByRole("button", { name: "임시저장" }));
+      expect(asks()).toBe(true);
+      await act(async () => stored(11));
+      expect(await screen.findByText("상세 화면")).toBeInTheDocument();
+      expect(asks()).toBe(false);
+    });
+
+    it("바꾼 것이 없어도 저장하는 동안에는 묻는다", async () => {
+      vi.mocked(loadTransactionDetail).mockResolvedValue({ tx: approved, actions: ["edit"], signoffs: [], history: [], revisions: [], names: new Map(), isAuthor: true });
+      vi.mocked(saveDraft).mockReturnValueOnce(new Promise(() => {}));
+      renderPage(makeCtx(), "/ledger/7/edit");
+      await userEvent.click(await screen.findByRole("button", { name: "임시저장" }));
+      expect(asks()).toBe(true);
+    });
+
+    it("제출만 거절됐으면 내용은 저장됐으므로 묻지 않고, 그 뒤에 고치면 다시 묻는다", async () => {
+      vi.mocked(submitTransaction).mockRejectedValueOnce(new Error("제출할 수 없습니다"));
+      const user = userEvent.setup();
+      renderPage();
+      await fill(user, "1000");
+      await user.click(screen.getByRole("button", { name: "저장 후 제출" }));
+      await answer("증빙 없이 제출");
+      await screen.findByRole("alert");
+      expect(asks()).toBe(false);
+      await user.type(screen.getByLabelText("메모"), "가");
+      expect(asks()).toBe(true);
+    });
+
+    it("중복 증빙을 거절해 증빙이 붙지 않았으면 계속 묻는다", async () => {
+      vi.mocked(attachEvidence).mockRejectedValueOnce(new Error("이미 장부에 같은 증빙이 있습니다"));
+      const user = userEvent.setup();
+      renderPage();
+      await screen.findByLabelText("금액");
+      await user.upload(screen.getByLabelText(/증빙/), photo());
+      await screen.findByDisplayValue("12000");
+      await user.selectOptions(screen.getByLabelText("항목"), "2");
+      await user.type(screen.getByLabelText("적요"), "회의 간식");
+      await user.click(screen.getByRole("button", { name: "임시저장" }));
+      await answer("취소");
+      await screen.findByText(/증빙은 붙이지 않았습니다/);
+      expect(asks()).toBe(true);
+    });
+  });
+
   it("수정본은 원본 증빙을 이어받고, 떼면 붙이지 않는다", async () => {
     vi.mocked(loadTransactionDetail).mockResolvedValue({
       tx: { ...approved, evidence_path: "u1/evidence/o.jpg", evidence_total: 3000 }, actions: [], signoffs: [], history: [],
@@ -754,7 +1048,6 @@ describe("TransactionFormPage", () => {
 
   it("답을 못 받은 첨부 뒤에 증빙을 떼고 다시 저장하면 떼기를 보낸다", async () => {
     vi.mocked(attachEvidence).mockRejectedValueOnce(new Error("요청을 처리하지 못했습니다. 잠시 후 다시 시도해 주세요."));
-    vi.mocked(ledgerErrorMessage).mockImplementation((e) => e?.message ?? "");
     const user = userEvent.setup();
     renderPage();
     await screen.findByLabelText("금액");

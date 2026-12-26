@@ -2,11 +2,13 @@ import { render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { listCategories, myInbox } from "../../lib/db/ledger";
-import { makeCtx } from "../../test/orgFixtures";
+import { listYearOfficers } from "../../lib/db/org";
+import { makeCtx, officer, role, year } from "../../test/orgFixtures";
 import type { Category, Transaction } from "../../types/ledger";
 import InboxPage from "../InboxPage";
 
 vi.mock("../../lib/db/ledger");
+vi.mock("../../lib/db/org");
 // The change requests have their own tests (RequestsPanel); here only that the page hosts them
 vi.mock("../../components/RequestsPanel", () => ({ default: () => <p>변경 요청 패널</p> }));
 
@@ -70,6 +72,59 @@ describe("InboxPage", () => {
     expect(await screen.findByText("취소 요청")).toBeInTheDocument();
     expect(screen.queryByText("증빙 없음")).toBeNull();
     expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  describe("기다린 시간과 기한", () => {
+    const ago = (days: number) => new Date(Date.now() - days * 24 * 60 * 60 * 1000 - 60_000).toISOString();
+    const officers = [
+      officer(1, role(1, "총무", { can_confirm: true }), "김총무"),
+      officer(2, role(2, "학회장", { can_approve: true }), "이학회장"),
+      officer(3, role(3, "부학회장", { can_proxy_approve: true }), "박부학회장"),
+    ];
+    const line = (name: RegExp) => screen.getByRole("link", { name }).textContent;
+
+    it("확인 대기에는 지난 시간만, 승인 대기에는 기한도 적고, 기한을 넘기면 감사 확인 대상이라고 알린다", async () => {
+      vi.mocked(listYearOfficers).mockReset().mockResolvedValue(officers);
+      vi.mocked(myInbox).mockResolvedValue([
+        tx(1, "밀린 지출", { stage_entered_at: ago(4), author_id: "u9" }),
+        tx(2, "학회장이 쓴 지출", { stage_entered_at: ago(3), author_id: "u2" }),
+        tx(3, "어제 온 지출", { stage_entered_at: ago(1), author_id: "u9" }),
+        tx(4, "확인할 지출", { status: "confirming", stage_entered_at: ago(9), author_id: "u9" }),
+      ]);
+      renderInbox();
+      expect(await screen.findByText("기한 지남 · 감사 확인 대상")).toHaveClass("text-danger");
+      expect(line(/밀린 지출/)).toContain("승인 대기4일 경과 · 기한 3일기한 지남 · 감사 확인 대상");
+      expect(line(/학회장이 쓴 지출/)).toMatch(/3일 경과 · 기한 3일기한 지남$/); // nobody can audit it
+      expect(line(/어제 온 지출/)).toMatch(/승인 대기1일 경과 · 기한 3일$/);
+      expect(line(/확인할 지출/)).toMatch(/확인 대기9일 경과$/);
+      expect(listYearOfficers).toHaveBeenCalledExactlyOnceWith(2, expect.anything());
+      expect(screen.getByText(/승인 대기가 기한을 넘기면 총무와 부학회장이 감사 확인할 수 있고/)).toBeInTheDocument();
+    });
+
+    it("늦은 거래가 없으면 임원을 묻지 않고, 임원을 못 읽으면 기한 지남까지만 말한다", async () => {
+      vi.mocked(listYearOfficers).mockReset().mockRejectedValue(new Error("down"));
+      vi.mocked(myInbox).mockResolvedValue([tx(4, "확인할 지출", { status: "confirming", stage_entered_at: ago(9) })]);
+      const { unmount } = renderInbox();
+      await screen.findByText("9일 경과");
+      expect(listYearOfficers).not.toHaveBeenCalled();
+      expect(screen.queryByText(/승인 대기가 기한을 넘기면/)).toBeNull(); // nothing here has a deadline
+      unmount();
+      vi.mocked(myInbox).mockResolvedValue([tx(1, "밀린 지출", { stage_entered_at: ago(4) })]);
+      renderInbox();
+      expect(await screen.findByText("기한 지남")).toBeInTheDocument();
+      expect(screen.queryByRole("alert")).toBeNull();
+    });
+
+    it("연도를 바꾸면 그 연도의 임원을 읽을 때까지 앞 연도의 임원으로 말하지 않는다", async () => {
+      vi.mocked(listYearOfficers).mockReset().mockResolvedValueOnce(officers).mockReturnValue(new Promise(() => {}));
+      vi.mocked(myInbox).mockImplementation(async (yearId) => [tx(yearId, `${yearId}번 연도 지출`, { stage_entered_at: ago(4), author_id: "u9" })]);
+      const page = (ctx = makeCtx()) => <MemoryRouter><InboxPage ctx={ctx} /></MemoryRouter>;
+      const { rerender } = render(page());
+      expect(await screen.findByText("기한 지남 · 감사 확인 대상")).toBeInTheDocument();
+      rerender(page(makeCtx({ year: year(3, 2027) })));
+      expect((await screen.findByRole("link", { name: /3번 연도 지출/ })).textContent).toMatch(/기한 지남$/);
+      expect(listYearOfficers).toHaveBeenLastCalledWith(3, expect.anything());
+    });
   });
 
   it("거래 조회 실패 시 오류 문구를 보여주고 변경 요청은 그대로 둔다", async () => {

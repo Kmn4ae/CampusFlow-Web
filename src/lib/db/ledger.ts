@@ -1,4 +1,5 @@
 import { supabase } from "../supabase";
+import { UnansweredError } from "../unanswered";
 import { cached, clearDbCache } from "./cache";
 import type { Profile } from "../../types/org";
 import type {
@@ -68,7 +69,12 @@ export async function fetchAll<T>(page: (from: number, to: number) => Page): Pro
 }
 
 async function rpc<T>(fn: string, args: Record<string, unknown>): Promise<T> {
-  const { data, error } = await supabase.rpc(fn, args);
+  const { data, error, status } = await supabase.rpc(fn, args);
+  // Whatever the database or PostgREST says has a code. Without one nobody knows what became of it: no answer (0), or a gateway's
+  if (error && !error.code && (status === 0 || status >= 500)) {
+    clearDbCache(); // whoever looks next must see what was really stored
+    throw new UnansweredError(ledgerErrorMessage(error));
+  }
   if (error) throw new Error(ledgerErrorMessage(error));
   return data as T;
 }
@@ -134,6 +140,23 @@ export function listLedgerEntries(yearId: number): Promise<Transaction[]> {
 /** Rows waiting for the caller's signature in a year (my_inbox), oldest wait first. */
 export function myInbox(yearId: number): Promise<Transaction[]> {
   return cached(`my_inbox:${yearId}`, () => rpc<Transaction[]>("my_inbox", { p_fiscal_year_id: yearId }));
+}
+
+/** The ids of my rows of a year that were rejected: they stay so until I submit them again or cancel them. */
+export function listMyRejected(yearId: number, userId: string): Promise<number[]> {
+  return cached(`my_rejected:${yearId}:${userId}`, async () => {
+    const rows = await fetchAll<{ id: number }>((from, to) =>
+      supabase
+        .from("transactions")
+        .select("id", { count: "exact" })
+        .eq("fiscal_year_id", yearId)
+        .eq("author_id", userId)
+        .eq("status", "rejected")
+        .order("id")
+        .range(from, to),
+    );
+    return rows.map((r) => r.id);
+  });
 }
 
 /** One row with everything the detail screen shows; null when the row is missing or not readable. */
