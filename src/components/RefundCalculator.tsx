@@ -1,4 +1,5 @@
 import { useId } from "react";
+import Alert from "./ui/Alert";
 import FormField from "./ui/FormField";
 import Input from "./ui/Input";
 import Select from "./ui/Select";
@@ -20,15 +21,17 @@ export default function RefundCalculator(props: {
   policy: FeePolicyBody | null;
   state: CalcState;
   result: RefundResult | null;
+  warning: string | null; // openRefundWarning of this student
   disabled?: boolean;
   onChange(s: CalcState): void;
 }) {
-  const { student, fee, policy, state, result, disabled, onChange } = props;
+  const { student, fee, policy, state, result, warning, disabled, onChange } = props;
   const set = (patch: Partial<CalcState>) => onChange({ ...state, ...patch });
   const rules = state.reason !== "overpayment";
   const earlyId = useId();
   return (
     <fieldset className="space-y-3 text-sm" disabled={disabled}>
+      {warning && <Alert tone="warning" role="status">{warning}</Alert>}
       <dl className="grid max-w-md grid-cols-[7rem_1fr] gap-y-0.5">
         <dt className="text-ink-muted">순납부액</dt>
         <dd className="tabular-nums">

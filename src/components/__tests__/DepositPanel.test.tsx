@@ -20,7 +20,7 @@ const stu = (id: number, name: string, no: string) => ({ id, name, student_no: n
 const row = (id: number, counterparty: string): BankRow =>
   ({ id, counterparty, remit_memo: "", in_amount: 30000, out_amount: 0, occurred_at: `2026-06-1${id}T01:00:00+00:00` }) as BankRow;
 const match = (id: number, counterparty: string, students: Student[], over: Partial<DepositMatch> = {}): DepositMatch => ({
-  row: row(id, counterparty), kind: "sure", reason: "", candidates: students.map((s) => ({ student: s, due: 30000, existing: [] })), ...over,
+  row: row(id, counterparty), kind: "sure", reason: "", combined: false, candidates: students.map((s) => ({ student: s, due: 30000, existing: [] })), ...over,
 });
 const A = stu(1, "홍길동", "2024000001");
 const B = stu(2, "김철수", "2024000002");
@@ -92,6 +92,42 @@ describe("DepositPanel", () => {
     expect(screen.getByRole("link", { name: "거래 #77" })).toHaveAttribute("href", "/ledger/77");
     expect(screen.getByText(/거래 찾기/)).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "선택한 0건 만들기" })).toBeDisabled();
+  });
+
+  describe("여러 학생의 합산 입금", () => {
+    const together = (over: Partial<DepositMatch> = {}) => match(1, "홍길동001 김철수002", [A, B], { kind: "review", combined: true, reason: "여러 학생의 합산 입금으로 보입니다.", ...over });
+
+    it("이름만 보여 주고 체크도 학생 선택도 못 하며, 거래 작성으로 가는 길을 준다", async () => {
+      renderPanel([together(), match(2, "박영희003", [C])]);
+      expect(screen.getByText("홍길동(2024000001)")).toBeInTheDocument();
+      expect(screen.getByText("김철수(2024000002)")).toBeInTheDocument();
+      expect(screen.queryByRole("combobox")).toBeNull();
+      expect(screen.getByLabelText("홍길동001 김철수002 입금 선택")).toBeDisabled();
+      expect(screen.getByLabelText("홍길동001 김철수002 입금 선택")).not.toBeChecked();
+      expect(screen.getByRole("link", { name: "거래 작성 열기" })).toHaveAttribute("href", "/ledger/new");
+      await make(1); // the other deposit alone
+      await waitFor(() => expect(createFromDeposit).toHaveBeenCalledTimes(1));
+      expect(createFromDeposit).toHaveBeenCalledWith(expect.objectContaining({ student: C }));
+    });
+
+    it("새로 읽은 목록에서 합산으로 바뀌면, 앞서 체크하고 고른 것이 남아 있어도 만들지 않는다", async () => {
+      const show = (m: DepositMatch) => <MemoryRouter><DepositPanel ctx={makeCtx()} matches={[m]} onChanged={vi.fn()} /></MemoryRouter>;
+      const { rerender } = render(show(together({ combined: false })));
+      await userEvent.selectOptions(screen.getByLabelText("홍길동001 김철수002 학생 선택"), "2");
+      await userEvent.click(screen.getByLabelText("홍길동001 김철수002 입금 선택"));
+      expect(screen.getByRole("button", { name: "선택한 1건 만들기" })).toBeEnabled();
+      rerender(show(together()));
+      expect(screen.getByRole("button", { name: "선택한 0건 만들기" })).toBeDisabled();
+      expect(screen.getByLabelText("홍길동001 김철수002 입금 선택")).not.toBeChecked();
+    });
+
+    it("이미 나눠 만든 거래가 있으면 새로 쓰라고 하지 않고 그 거래와 연결하라고 한다", () => {
+      const existing = [{ id: 77 } as Transaction];
+      renderPanel([together({ candidates: [A, B].map((student) => ({ student, due: 30000, existing })) })]);
+      expect(screen.getAllByRole("link", { name: "거래 #77" })).toHaveLength(1); // one transaction, though it hangs on both
+      expect(screen.getByText(/이 학생들의 같은 금액 거래가 이미 제출되어 있습니다/)).toHaveTextContent("아래 목록의 '거래 찾기'로 연결해 주세요.");
+      expect(screen.queryByRole("link", { name: "거래 작성 열기" })).toBeNull();
+    });
   });
 
   it("첫 실패에서 멈추고(뒤 건은 만들지 않음) 어디서 멈췄는지 알리고, 목록은 다시 읽는다", async () => {

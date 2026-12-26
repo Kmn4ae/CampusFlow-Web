@@ -8,6 +8,7 @@ import Button from "../components/ui/Button";
 import Card from "../components/ui/Card";
 import FormField from "../components/ui/FormField";
 import Input from "../components/ui/Input";
+import { writeSelection } from "../hooks/useOrgContext";
 import { kstText } from "../lib/bank";
 import { acceptOfficerInvite, previewOfficerInvite } from "../lib/db/officers";
 import type { InvitePreview } from "../types/officers";
@@ -15,6 +16,7 @@ import type { InvitePreview } from "../types/officers";
 const UNUSABLE = "사용할 수 없는 초대입니다. 링크가 잘못되었거나 만료·취소되었거나, 이미 사용되었거나, 다른 이메일로 보낸 초대일 수 있습니다.";
 const NAME_MAX = 30;
 interface Props {
+  userId: string;
   email: string;
   onSignOut(): void;
 }
@@ -25,7 +27,7 @@ export default function InviteAcceptPage(props: Props) {
   return <Invite key={token} token={token} {...props} />; // another link starts from nothing
 }
 
-function Invite({ token, email, onSignOut }: Props & { token: string }) {
+function Invite({ token, userId, email, onSignOut }: Props & { token: string }) {
   const navigate = useNavigate();
   const [loaded, setLoaded] = useState<{ preview: InvitePreview | null } | { error: string } | null>(null);
   const [attempt, setAttempt] = useState(0);
@@ -55,7 +57,8 @@ function Invite({ token, email, onSignOut }: Props & { token: string }) {
     setBusy(true);
     setActionError(null);
     try {
-      await acceptOfficerInvite(token, preview.has_profile ? null : fullName);
+      const seat = await acceptOfficerInvite(token, preview.has_profile ? null : fullName);
+      writeSelection(userId, { orgId: seat.org_id, yearId: seat.fiscal_year_id }); // 시작하기 opens the year of the new seat, not last year's
       setDone(true);
     } catch (e) {
       setActionError(e instanceof Error ? e.message : "초대를 수락하지 못했습니다.");

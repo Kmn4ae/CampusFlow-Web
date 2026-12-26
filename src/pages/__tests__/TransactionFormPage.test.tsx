@@ -26,8 +26,9 @@ import {
   removeTransactionEvidence,
   setRefundLink,
 } from "../../lib/db/refunds";
-import { heicToJpeg, ocrReceipt } from "../../lib/api";
+import { ApiError, heicToJpeg, ocrReceipt } from "../../lib/api";
 import { getBudgetExecution } from "../../lib/db/budget";
+import { cached } from "../../lib/db/cache";
 import { listClosings } from "../../lib/db/closing";
 import type { BudgetExecution, ExecutionLine } from "../../types/budget";
 import type { FiscalYearClosing } from "../../types/closing";
@@ -90,7 +91,7 @@ beforeEach(() => {
   mountConfirm();
   vi.mocked(listClosings).mockReset().mockResolvedValue({ closings: [], names: new Map() });
   vi.mocked(getBudgetExecution).mockReset().mockResolvedValue(null);
-  vi.mocked(loadFeeData).mockResolvedValue({ students: [], fees: [], payments: [], entries: [], refunds: [], refundEntries: [] });
+  vi.mocked(loadFeeData).mockResolvedValue({ students: [], fees: [], payments: [], entries: [], refunds: [], refundEntries: [], openRefunds: [] });
   vi.mocked(listPaymentLinks).mockResolvedValue([]);
   vi.mocked(loadEventData).mockResolvedValue({ fees: [], participants: [], payments: [], approvedIds: new Set() });
   vi.mocked(listEventLinks).mockResolvedValue([]);
@@ -263,12 +264,40 @@ describe("TransactionFormPage", () => {
     expect(category).toHaveValue("3");
   });
 
-  it("저장 후 제출은 저장한 id로 제출한다(학생회비가 아니면 확인 창 없음)", async () => {
+  it("증빙이 없는 지출은 제출하기 전에 한 번 묻고, 거절하면 저장도 하지 않는다. 답하면 저장한 id로 제출한다", async () => {
     const user = userEvent.setup();
     renderPage();
     await fill(user, "2000");
-    await user.click(screen.getByRole("button", { name: "저장 후 제출" }));
+    const submit = screen.getByRole("button", { name: "저장 후 제출" });
+    await user.click(submit);
+    expect(await answer("취소")).toBe("증빙 사진 없이 제출할까요?\n2026-06-15 · 2,000원\n회의 간식\n\n승인자가 반려하거나 마감 점검에서 경고가 뜰 수 있습니다.");
+    expect(saveDraft).not.toHaveBeenCalled();
+    expect(submit).toHaveFocus();
+    await user.click(submit);
+    await answer("증빙 없이 제출");
     expect(await screen.findByText("상세 화면")).toBeInTheDocument();
+    expect(submitTransaction).toHaveBeenCalledWith(11);
+    expect(notify).toHaveBeenLastCalledWith("제출했습니다.");
+  });
+
+  it("증빙을 붙인 지출과 증빙 없는 수입은 묻지 않고 제출한다", async () => {
+    const user = userEvent.setup();
+    renderPage();
+    await fill(user, "2000");
+    await user.upload(screen.getByLabelText(/증빙/), photo());
+    await user.click(screen.getByRole("button", { name: "저장 후 제출" }));
+    await waitFor(() => expect(submitTransaction).toHaveBeenCalledWith(11));
+    expect(screen.queryByRole("alertdialog")).toBeNull();
+    cleanup();
+    mountConfirm();
+    vi.mocked(submitTransaction).mockClear();
+    vi.mocked(listCategories).mockResolvedValue([{ id: 3, org_id: 1, kind: "income", name: "후원금", sort_order: 1, hidden: false, created_at: "", student_fee: false, event_fee: false, student_refund: false }]);
+    renderPage();
+    await user.selectOptions(await screen.findByLabelText("종류"), "income");
+    await user.selectOptions(screen.getByLabelText("항목"), "3");
+    await user.type(screen.getByLabelText("금액"), "2000");
+    await user.type(screen.getByLabelText("적요"), "후원");
+    await user.click(screen.getByRole("button", { name: "저장 후 제출" }));
     expect(submitTransaction).toHaveBeenCalledWith(11);
     expect(notify).toHaveBeenLastCalledWith("제출했습니다.");
   });
@@ -337,20 +366,141 @@ describe("TransactionFormPage", () => {
     expect(screen.getByLabelText("날짜")).toHaveValue("2026-05-03");
   });
 
-  it("OCR 날짜가 연도 범위 밖이거나 형식이 다르면 날짜를 두고, 합계가 없으면 안내만 한다", async () => {
-    vi.mocked(ocrReceipt).mockResolvedValue(ocr({ transaction_date: "2025-01-02" }));
+  /** Opens the form and attaches a photo that reads as `over`; the line under the file box. */
+  const attach = async (over: Partial<ReceiptOut>, user = userEvent.setup()) => {
+    if (!screen.queryByLabelText("금액")) {
+      renderPage();
+      await screen.findByLabelText("금액");
+    }
+    vi.mocked(ocrReceipt).mockResolvedValue(ocr(over));
+    await user.upload(screen.getByLabelText(/증빙/), photo());
+    await waitFor(() => expect(screen.getByRole("status")).toHaveTextContent(/^자동 입력/));
+    return screen.getByRole("status").textContent;
+  };
+  const boxes = () => ["금액", "지급처", "날짜"].map((l) => (screen.getByLabelText(l) as HTMLInputElement).value);
+
+  it.each(["2026.05.03 12:30", "2026/5/3", "2026. 5. 3", "26/05/03(일) 12:30", "2026년 5월 3일 오후 2:10"])(
+    "영수증 날짜가 '%s' 모양이어도 날짜 칸을 채우고, 채운 칸을 알린다",
+    async (transaction_date) => {
+      expect(await attach({ transaction_date })).toBe("자동 입력: 금액 · 지급처 · 날짜");
+      expect(boxes()).toEqual(["12000", "편의점", "2026-05-03"]);
+      expect(screen.getByRole("status")).not.toHaveClass("text-warning");
+    },
+  );
+
+  it("날짜를 못 읽으면 오늘 날짜 그대로라고 알리고, 날짜를 고치면 그 말은 사라진다", async () => {
+    expect(await attach({ transaction_date: "" })).toBe("자동 입력: 금액 · 지급처 (날짜는 읽지 못해 오늘 날짜 그대로입니다. 확인해 주세요)");
+    expect(screen.getByRole("status")).toHaveClass("text-warning");
+    expect(boxes()[2]).toBe("2026-06-15");
+    fireEvent.change(screen.getByLabelText("날짜"), { target: { value: "2026-06-10" } });
+    expect(screen.getByRole("status")).toHaveTextContent(/^자동 입력: 금액 · 지급처$/);
+  });
+
+  it("달력에 없는 날짜는 읽지 못한 것으로, 연도 밖 날짜는 그 이유와 함께 알리고 채우지 않는다", async () => {
+    expect(await attach({ transaction_date: "2026-02-30" })).toContain("날짜는 읽지 못해");
+    expect(await attach({ transaction_date: "2025.01.02 10:00" })).toBe(
+      "자동 입력: 금액 · 지급처 (영수증 날짜(2025-01-02)가 이 회계연도 밖이라 오늘 날짜 그대로입니다. 확인해 주세요)",
+    );
+    expect(boxes()[2]).toBe("2026-06-15");
+  });
+
+  it("합계를 못 읽어도 읽은 지급처와 날짜는 채우고, 못 읽은 칸을 말한다", async () => {
+    expect(await attach({ total_amount: null })).toBe("자동 입력: 지급처 · 날짜 (금액 칸은 읽지 못했습니다. 직접 입력해 주세요)");
+    expect(boxes()).toEqual(["", "편의점", "2026-05-03"]);
+    expect(await attach({ total_amount: null, merchant_name: "", transaction_date: "" })).toBe(
+      "자동 입력: 없음 (금액 · 지급처 칸은 읽지 못했습니다. 직접 입력해 주세요. 날짜는 읽지 못해 오늘 날짜 그대로입니다. 확인해 주세요)",
+    );
+  });
+
+  it("사진을 바꾸면 앞 영수증이 채운 값은 지우고, 직접 고쳐 쓴 칸은 둔다", async () => {
+    const user = userEvent.setup();
+    await attach({}, user);
+    await user.clear(screen.getByLabelText("지급처"));
+    await user.type(screen.getByLabelText("지급처"), "직접 고친 곳");
+    expect(await attach({ total_amount: 7000, merchant_name: "문구점", transaction_date: "2026.05.20" }, user)).toBe(
+      "자동 입력: 금액 · 날짜 (지급처 칸은 이미 적힌 값 그대로입니다)",
+    );
+    expect(boxes()).toEqual(["7000", "직접 고친 곳", "2026-05-20"]);
+    // nothing readable on the next one: the former receipt's amount and date must not stay
+    await attach({ total_amount: null, merchant_name: "", transaction_date: "" }, user);
+    expect(boxes()).toEqual(["", "직접 고친 곳", "2026-06-15"]);
+  });
+
+  it("바꾼 사진을 읽는 동안에도 앞 영수증의 값은 남아 있지 않다", async () => {
+    const user = userEvent.setup();
+    await attach({}, user);
+    vi.mocked(ocrReceipt).mockReturnValue(new Promise(() => {}));
+    await user.upload(screen.getByLabelText(/증빙/), photo());
+    expect(screen.getByRole("status")).toHaveTextContent("영수증을 읽는 중…");
+    expect(boxes()).toEqual(["", "", "2026-06-15"]);
+  });
+
+  it.each(["읽은 값", "실패"])("앞 사진의 답(%s)이 늦게 와도 지금 사진의 값과 안내를 바꾸지 않는다", async (kind) => {
     const user = userEvent.setup();
     renderPage();
     await screen.findByLabelText("금액");
+    let late!: () => void;
+    vi.mocked(ocrReceipt).mockImplementationOnce(
+      () => new Promise((read, fail) => (late = () => (kind === "실패" ? fail(new ApiError(429, "요청이 너무 많습니다.")) : read(ocr({ total_amount: 99000, merchant_name: "앞 가게" }))))),
+    );
     await user.upload(screen.getByLabelText(/증빙/), photo());
-    expect(await screen.findByDisplayValue("12000")).toBeInTheDocument();
-    expect(screen.getByLabelText("날짜")).toHaveValue("2026-06-15");
-    vi.mocked(ocrReceipt).mockResolvedValue(ocr({ total_amount: null }));
-    await user.upload(screen.getByLabelText(/증빙/), photo());
-    expect(await screen.findByText("합계를 읽지 못했습니다. 금액을 직접 입력해 주세요.")).toBeInTheDocument();
-    vi.mocked(ocrReceipt).mockRejectedValue(new Error("down"));
-    await user.upload(screen.getByLabelText(/증빙/), photo());
-    expect(await screen.findByText("합계를 읽지 못했습니다. 금액을 직접 입력해 주세요.")).toBeInTheDocument();
+    const line = await attach({ total_amount: null, merchant_name: "문구점" }, user);
+    await act(async () => late());
+    expect(boxes()).toEqual(["", "문구점", "2026-05-03"]);
+    expect(screen.getByRole("status").textContent).toBe(line);
+  });
+
+  it("증빙을 떼면 그 영수증이 채운 값도 지우고, 직접 쓴 금액·날짜는 둔다", async () => {
+    const user = userEvent.setup();
+    await attach({}, user);
+    await user.click(screen.getByRole("button", { name: "증빙 떼기" }));
+    expect(boxes()).toEqual(["", "", "2026-06-15"]);
+    expect(screen.queryByRole("status")).toBeNull();
+    await attach({}, user);
+    await user.type(screen.getByLabelText("금액"), "5"); // 120005: typed over
+    fireEvent.change(screen.getByLabelText("날짜"), { target: { value: "2026-05-04" } });
+    await user.click(screen.getByRole("button", { name: "증빙 떼기" }));
+    expect(boxes()).toEqual(["120005", "", "2026-05-04"]);
+  });
+
+  it("저장된 거래의 값은 사진을 바꾸거나 떼도 지우지 않고, 채우지 않은 이유를 말한다", async () => {
+    vi.mocked(loadTransactionDetail).mockResolvedValue({
+      tx: { ...approved, status: "draft", counterparty: "분식집", evidence_path: "me/evidence/old.jpg" },
+      actions: ["edit"], signoffs: [], history: [], revisions: [], names: new Map(), isAuthor: true,
+    });
+    const user = userEvent.setup();
+    renderPage(makeCtx(), "/ledger/7/edit");
+    await screen.findByLabelText("금액");
+    expect(await attach({ total_amount: 3000 }, user)).toBe("자동 입력: 없음 (금액 · 지급처 · 날짜 칸은 이미 적힌 값 그대로입니다)");
+    await user.click(screen.getByRole("button", { name: "증빙 떼기" }));
+    expect(boxes()).toEqual(["3000", "분식집", "2026-04-01"]);
+  });
+
+  it("파일 형식이 틀리면 앞 증빙이 그대로 붙어 있으므로 채운 값도 그대로다", async () => {
+    const user = userEvent.setup({ applyAccept: false });
+    await attach({}, user);
+    await user.upload(screen.getByLabelText(/증빙/), new File(["x"], "memo.txt", { type: "text/plain" }));
+    expect(screen.getByRole("status")).toHaveTextContent("지원하지 않는 파일 형식입니다.");
+    expect(screen.getByText("새 증빙: r.jpg")).toBeInTheDocument();
+    expect(boxes()).toEqual(["12000", "편의점", "2026-05-03"]);
+  });
+
+  it("영수증을 읽지 못한 이유(요청 한도·권한·네트워크)를 구분해 알리고, 앞 영수증의 값은 남기지 않는다", async () => {
+    const user = userEvent.setup();
+    await attach({}, user);
+    const rest = " (빈 칸은 직접 입력해 주세요. 날짜는 오늘 날짜 그대로입니다. 확인해 주세요)";
+    for (const [error, reason] of [
+      [new ApiError(429, "요청이 너무 많습니다. 잠시 후 다시 시도해 주세요."), " 요청이 너무 많습니다. 잠시 후 다시 시도해 주세요."],
+      [new ApiError(403, "현직 임원 권한이 필요합니다. 소속과 역할을 확인해 주세요."), " 현직 임원 권한이 필요합니다. 소속과 역할을 확인해 주세요."],
+      [new ApiError(0, "서버에 연결할 수 없습니다. 네트워크 상태를 확인해 주세요."), " 서버에 연결할 수 없습니다. 네트워크 상태를 확인해 주세요."],
+      [new TypeError("x is not a function"), ""], // never the program's own words
+    ] as const) {
+      vi.mocked(ocrReceipt).mockRejectedValue(error);
+      await user.upload(screen.getByLabelText(/증빙/), photo());
+      await waitFor(() => expect(screen.getByRole("status").textContent).toBe(`자동 입력을 하지 못했습니다.${reason}${rest}`));
+      expect(boxes()).toEqual(["", "", "2026-06-15"]);
+    }
+    expect(screen.getByText("새 증빙: r.jpg")).toBeInTheDocument(); // attached all the same
   });
 
   it("증빙 OCR은 선택한 조직의 org_id로 읽는다", async () => {
@@ -615,6 +765,7 @@ describe("TransactionFormPage", () => {
     await user.click(screen.getByRole("button", { name: "임시저장" }));
     expect(await screen.findByText("요청을 처리하지 못했습니다. 잠시 후 다시 시도해 주세요.")).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "증빙 떼기" }));
+    await user.type(screen.getByLabelText("금액"), "5000"); // the receipt's own amount went with it
     await user.click(screen.getByRole("button", { name: "임시저장" }));
     await screen.findByText("상세 화면");
     expect(attachEvidence).toHaveBeenLastCalledWith(11, null);
@@ -643,7 +794,7 @@ describe("학생 연결 (학생회비 수입)", () => {
     fees: [{ id: 1, org_id: 1, cohort: 2026, amount: 300000, created_at: "", updated_at: "" }],
     // 이다라 already paid 100,000 before the app
     payments: [{ id: 9, org_id: 1, student_id: 2, source: "legacy", transaction_id: null, amount: 100000, basis: "excel", request_id: 1, created_at: "" }],
-    entries: [], refunds: [], refundEntries: [],
+    entries: [], refunds: [], refundEntries: [], openRefunds: [],
   };
   beforeEach(() => {
     vi.mocked(listCategories).mockResolvedValue([...cats, feeCat, otherIncome]);
@@ -1018,7 +1169,7 @@ describe("참가자 연결 (행사 참가비 수입)", () => {
     students: [stu(1, "2026000001", "김가나"), stu(2, "2026000002", "이다라"), stu(3, "2025000003", "박마바", 2025)],
     fees: [{ id: 1, org_id: 1, cohort: 2026, amount: 300000, created_at: "", updated_at: "" }],
     payments: [{ id: 9, org_id: 1, student_id: 1, source: "legacy", transaction_id: null, amount: 300000, basis: "excel", request_id: 1, created_at: "" }],
-    entries: [], refunds: [], refundEntries: [],
+    entries: [], refunds: [], refundEntries: [], openRefunds: [],
   };
   const efee = (participant_kind: EventFee["participant_kind"], amount: number): EventFee => ({
     id: amount + 1, org_id: 1, fiscal_year_id: 2, event_id: 5, participant_kind, amount, created_at: "", updated_at: "",
@@ -1262,7 +1413,7 @@ describe("학생 환불 (5-2)", () => {
     students: [stu],
     fees: [{ id: 1, org_id: 1, cohort: 2026, amount: 200000, created_at: "", updated_at: "" }],
     payments: [{ id: 9, org_id: 1, student_id: 1, source: "legacy", transaction_id: null, amount: 200000, basis: "excel", request_id: 1, created_at: "" }],
-    entries: [], refunds: [], refundEntries: [],
+    entries: [], refunds: [], refundEntries: [], openRefunds: [],
   };
   const policy = {
     id: 5, org_id: 1, fiscal_year_id: 2, version: 1, request_id: 3, created_at: "",
@@ -1381,6 +1532,98 @@ describe("학생 환불 (5-2)", () => {
     const link = vi.mocked(setRefundLink).mock.calls[0][1]!;
     expect("policy_id" in link).toBe(false);
     expect(link).toMatchObject({ reason: "overpayment", applied_rate: 1, calculated_amount: 50000, deducted_items: [] });
+  });
+
+  describe("이중 송금 방지: 같은 학생의 다른 환불", () => {
+    const link = (transaction_id: number, student_id = 1) => ({ transaction_id, student_id }) as FeeData["refunds"][number];
+    const waiting: FeeData = { ...feeData, refunds: [link(41)], openRefunds: [{ id: 41, amount: 30000, status: "approving", replaces_id: null }] };
+    const text = "승인 대기 중인 환불 1건 (총 30,000원)이 있습니다. 이미 송금했는지 확인해 주세요. 거래 번호: #41";
+    /** Fills in a refund with its document and opens the dialog. */
+    const toDialog = async (user: ReturnType<typeof userEvent.setup>) => {
+      await openRefund(user);
+      await semesters(user, "1");
+      await user.upload(screen.getByLabelText("추가 증빙 파일"), photo());
+      await user.click(screen.getByRole("button", { name: "저장 후 제출" }));
+      return within(await screen.findByRole("dialog", { name: "학생 환불 제출 확인" }));
+    };
+
+    it("학생을 고르면 알리고, 제출 확인 창에서도 다시 알린 뒤 '그래도 제출'로만 제출한다", async () => {
+      vi.mocked(loadFeeData).mockResolvedValue(waiting);
+      const user = userEvent.setup();
+      renderPage();
+      const dialog = await toDialog(user);
+      expect(screen.getAllByText(text)).toHaveLength(2); // under the student, and in the dialog
+      expect(await dialog.findByText(text)).toBeInTheDocument();
+      expect(submitTransaction).not.toHaveBeenCalled();
+      await user.click(dialog.getByRole("button", { name: "그래도 제출" }));
+      await waitFor(() => expect(submitTransaction).toHaveBeenCalledWith(11));
+    });
+
+    it("대기 환불이 없으면 폼에도 창에도 아무 말이 없고 버튼은 그대로 '제출'이다", async () => {
+      vi.mocked(loadFeeData).mockResolvedValue({ ...waiting, refunds: [link(41, 9)] }); // another student's
+      const user = userEvent.setup();
+      renderPage();
+      const dialog = await toDialog(user);
+      expect(await dialog.findByRole("button", { name: "제출" })).toBeEnabled();
+      expect(screen.queryByText(/이미 송금했는지/)).toBeNull();
+      expect(dialog.queryByRole("status")).toBeNull();
+    });
+
+    it("폼을 연 뒤에 다른 임원이 올린 환불도 창을 열 때 새로 읽어 알리고, 읽는 동안에는 제출할 수 없다", async () => {
+      const user = userEvent.setup();
+      let stored = Promise.resolve(feeData);
+      vi.mocked(loadFeeData).mockImplementation(() => cached("fee", () => stored)); // as in the app: an answer is kept for 3 seconds
+      renderPage();
+      await screen.findByLabelText("금액");
+      let read!: (d: FeeData) => void;
+      stored = new Promise((r) => (read = r));
+      const dialog = await toDialog(user);
+      expect(screen.queryByText(text)).toBeNull();
+      expect(dialog.getByRole("status")).toHaveTextContent("이 학생의 다른 환불을 확인하는 중…");
+      expect(dialog.getByRole("button", { name: "제출" })).toBeDisabled();
+      await act(async () => read(waiting));
+      expect(dialog.getByRole("status")).toHaveTextContent(text);
+      expect(dialog.getByRole("button", { name: "그래도 제출" })).toBeEnabled();
+    });
+
+    it("새로 읽지 못하면 확인하지 못했다고 말하고, 제출은 막지 않는다", async () => {
+      const user = userEvent.setup();
+      renderPage();
+      await screen.findByLabelText("금액");
+      vi.mocked(loadFeeData).mockRejectedValue(new Error("down"));
+      const dialog = await toDialog(user);
+      expect(await dialog.findByText(/다른 환불이 있는지 확인하지 못했습니다/)).toBeInTheDocument();
+      expect(dialog.getByRole("button", { name: "그래도 제출" })).toBeEnabled();
+    });
+
+    it("고치고 있는 환불 자신이나, 방금 임시저장된 자신은 다른 환불로 세지 않는다", async () => {
+      vi.mocked(submitTransaction).mockRejectedValueOnce(new Error("제출할 수 없습니다"));
+      const user = userEvent.setup();
+      renderPage();
+      const dialog = await toDialog(user);
+      vi.mocked(loadFeeData).mockResolvedValue({ ...waiting, refunds: [link(11)], openRefunds: [{ ...waiting.openRefunds[0], id: 11 }] }); // the draft this visit saved
+      await user.click(dialog.getByRole("button", { name: "제출" }));
+      await waitFor(() => expect(submitTransaction).toHaveBeenCalledTimes(1));
+      await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+      await user.click(screen.getByRole("button", { name: "저장 후 제출" }));
+      const again = within(await screen.findByRole("dialog", { name: "학생 환불 제출 확인" }));
+      expect(await again.findByRole("button", { name: "제출" })).toBeEnabled();
+      expect(again.queryByText(/승인 대기 중인 환불/)).toBeNull();
+    });
+
+    it("학생회비 납부의 제출 확인 창은 환불을 묻지 않는다", async () => {
+      vi.mocked(listCategories).mockResolvedValue([{ ...refundCat, id: 4, kind: "income", name: "학생회비", student_fee: true, student_refund: false }]);
+      vi.mocked(loadFeeData).mockResolvedValue(waiting);
+      const user = userEvent.setup();
+      renderPage();
+      await user.selectOptions(await screen.findByLabelText("종류"), "income");
+      await user.selectOptions(screen.getByLabelText("항목"), "4");
+      await user.type(screen.getByLabelText("금액"), "1000");
+      await user.click(screen.getByRole("button", { name: "저장 후 제출" }));
+      const dialog = within(await screen.findByRole("dialog", { name: "학생회비 제출 확인" }));
+      expect(dialog.getByRole("button", { name: "제출" })).toBeEnabled();
+      expect(dialog.queryByRole("status")).toBeNull();
+    });
   });
 
   it("증빙이 없는 환불은 제출 버튼에만 이유를 단다", async () => {

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { checkPaymentAgainstCohort, cohortLabel, cohortOf, countedRefunds, feeSummary, guessStatus, parseCohortInput, previewLegacy, previewRoster, remaining, rosterAlerts, studentFees } from "../fees";
-import type { CohortFee, Student, StudentPayment, StudentRefund, StudentStatus, Transaction } from "../../types/ledger";
+import { checkPaymentAgainstCohort, cohortLabel, cohortOf, countedRefunds, feeSummary, guessStatus, openRefundWarning, parseCohortInput, previewLegacy, previewRoster, remaining, rosterAlerts, studentFees } from "../fees";
+import type { CohortFee, RefundEntry, Student, StudentPayment, StudentRefund, StudentStatus, Transaction } from "../../types/ledger";
 
 const st = (id: number, student_no: string, status: StudentStatus = "enrolled", cohort = 2024, name = `학생${id}`): Student => ({
   id, org_id: 1, student_no, name, status, cohort, entry_type: "regular", created_at: "", updated_at: "",
@@ -257,5 +257,47 @@ describe("rosterAlerts", () => {
     const payments = [legacy(1, 300000), legacy(6, 100000), legacy(7, 400000)];
     const fees = studentFees(students, [fee(2024, 300000)], payments, new Set());
     expect(rosterAlerts(students, fees)).toEqual({ total: 8, unpaid: 2, mismatch: 2, unknown: 1 });
+  });
+});
+
+describe("openRefundWarning", () => {
+  const link = (transaction_id: number, student_id: number) => ({ transaction_id, student_id }) as StudentRefund;
+  const row = (id: number, status: RefundEntry["status"], amount = 30000, replaces_id: number | null = null): RefundEntry => ({ id, status, amount, replaces_id });
+  const say = (openRefunds: RefundEntry[], refunds: StudentRefund[], self: number | null = null, refundEntries = [entry(1, 50000)]) =>
+    openRefundWarning({ refunds, refundEntries, openRefunds }, 1, self);
+
+  it("대기 환불이 없으면 아무 말도 하지 않는다(승인된 것, 다른 학생의 것, 연결을 읽을 수 없는 것은 세지 않는다)", () => {
+    expect(say([], [link(1, 1)])).toBeNull();
+    expect(say([row(2, "approving"), row(3, "approving")], [link(1, 1), link(2, 9)])).toBeNull();
+  });
+
+  it("승인 대기 건수·합계를 말하고, 임시저장이 섞였으면 그것도 말한다", () => {
+    expect(say([row(2, "approving")], [link(2, 1)])).toBe("승인 대기 중인 환불 1건 (총 30,000원)이 있습니다. 이미 송금했는지 확인해 주세요. 거래 번호: #2");
+    expect(say([row(2, "approving"), row(3, "confirming", 5000), row(4, "draft", 1000)], [link(2, 1), link(3, 1), link(4, 1)])).toBe(
+      "승인 대기 중인 환불 3건 (총 36,000원, 임시저장 1건 포함)이 있습니다. 이미 송금했는지 확인해 주세요. 거래 번호: #2, #3, #4",
+    );
+  });
+
+  it("반려된 환불은 따로 말한다: 승인 대기로 부르지 않는다", () => {
+    expect(say([row(2, "rejected")], [link(2, 1)])).toBe("반려된 환불 1건 (총 30,000원)이 있습니다. 이미 송금했는지 확인해 주세요. 거래 번호: #2");
+    expect(say([row(2, "rejected"), row(3, "approving", 7000)], [link(2, 1), link(3, 1)])).toBe(
+      "승인 대기 중인 환불 1건 (총 7,000원)이 있습니다. 이미 송금했는지 확인해 주세요. 반려된 환불 1건 (총 30,000원)도 있습니다. 거래 번호: #2, #3",
+    );
+  });
+
+  it("지금 쓰고 있는 거래 자신은 세지 않는다", () => {
+    expect(say([row(2, "draft")], [link(2, 1)], 2)).toBeNull();
+    expect(say([row(2, "draft"), row(3, "draft")], [link(2, 1), link(3, 1)], 2)).toContain("환불 1건 (총 30,000원");
+  });
+
+  it("이 학생의 승인된 환불을 고치는 수정본은 늘어난 금액만 센다", () => {
+    const links = [link(1, 1), link(2, 1)];
+    expect(say([row(2, "approving", 50000, 1)], links)).toBeNull(); // the same amount: it was sent, and is in the paid amount
+    expect(say([row(2, "approving", 40000, 1)], links)).toBeNull();
+    expect(say([row(2, "approving", 80000, 1)], links)).toContain("1건 (총 30,000원)");
+  });
+
+  it("다른 학생의 환불을 이 학생 앞으로 옮기는 수정본은 전액을 센다", () => {
+    expect(say([row(2, "approving", 50000, 1)], [link(1, 9), link(2, 1)])).toContain("1건 (총 50,000원)");
   });
 });

@@ -211,7 +211,10 @@ export interface FeeData {
   entries: Pick<Transaction, "id" | "amount">[];
   refunds: StudentRefund[]; // every refund row the caller can read
   refundEntries: Pick<Transaction, "id" | "amount">[]; // approved 환불 expenses of all years: only their refunds count as paid back
+  openRefunds: RefundEntry[]; // the ones not in the ledger: undecided or rejected. Never counted, only warned of (lib/fees.ts openRefundWarning)
 }
+
+export type RefundEntry = Pick<Transaction, "id" | "amount" | "status" | "replaces_id">;
 
 export interface PaymentLink {
   student_id: number;

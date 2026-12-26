@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { notify } from "../components/Toast";
 import type { Act } from "../components/FeeTabs";
 import { ledgerErrorMessage, loadFeeData } from "../lib/db/ledger";
-import { countedRefunds, studentFees, type StudentFee } from "../lib/fees";
+import { feesOf, type StudentFee } from "../lib/fees";
 import type { FeeData } from "../types/ledger";
 import type { OrgContextValue } from "../types/org";
 
@@ -47,13 +47,7 @@ export function useRosterData(ctx: OrgContextValue) {
     setActionError(null);
   }, [orgId]);
 
-  const fees = useMemo(
-    () =>
-      data
-        ? studentFees(data.students, data.fees, data.payments, new Set(data.entries.map((e) => e.id)), countedRefunds(data.refunds, data.refundEntries))
-        : new Map<number, StudentFee>(),
-    [data],
-  );
+  const fees = useMemo(() => (data ? feesOf(data) : new Map<number, StudentFee>()), [data]);
 
   const act: Act = async (fn, reload = true) => {
     setBusy(true);

@@ -22,7 +22,7 @@ const feeData: FeeData = {
   students: [stu(1, "2026000001", "김가나"), stu(2, "2026000002", "이다라"), stu(3, "2026000003", "박마바")],
   fees: [{ id: 1, org_id: 1, cohort: 2026, amount: 300000, created_at: "", updated_at: "" }],
   payments: [{ id: 9, org_id: 1, student_id: 1, source: "legacy", transaction_id: null, amount: 300000, basis: "excel", request_id: 1, created_at: "" }],
-  entries: [], refunds: [], refundEntries: [],
+  entries: [], refunds: [], refundEntries: [], openRefunds: [],
 };
 const efee = (participant_kind: EventFee["participant_kind"], amount: number): EventFee => ({
   id: amount + 1, org_id: 1, fiscal_year_id: 2, event_id: 5, participant_kind, amount, created_at: "", updated_at: "",

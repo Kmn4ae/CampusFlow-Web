@@ -118,7 +118,7 @@ describe("Layout", () => {
     vi.mocked(countEvidenceNeeded).mockResolvedValue(4);
     vi.mocked(listBankRows).mockResolvedValue([{ id: 1, counterparty: "홍길동", remit_memo: "", in_amount: 30000, out_amount: 0, occurred_at: "2026-06-16T01:00:00+00:00", transaction_id: null } as BankRow]);
     vi.mocked(listTransactions).mockResolvedValue([]);
-    vi.mocked(loadFeeData).mockResolvedValue({ students: [{ id: 1, org_id: 1, name: "홍길동", student_no: "2024000001", status: "enrolled", cohort: 2024, created_at: "", updated_at: "", entry_type: "regular" }], fees: [], payments: [], entries: [], refunds: [], refundEntries: [] });
+    vi.mocked(loadFeeData).mockResolvedValue({ students: [{ id: 1, org_id: 1, name: "홍길동", student_no: "2024000001", status: "enrolled", cohort: 2024, created_at: "", updated_at: "", entry_type: "regular" }], fees: [], payments: [], entries: [], refunds: [], refundEntries: [], openRefunds: [] });
     renderLayout(makeCtx());
     expect(await screen.findByRole("link", { name: /^은행 대조\s*확인할 항목 5건$/ })).toHaveAttribute("href", "/ledger/bank");
   });
@@ -384,7 +384,7 @@ describe("Layout", () => {
     vi.mocked(myInbox).mockResolvedValue([waiting(1)]);
     vi.mocked(listBankRows).mockResolvedValue([{ id: 1, counterparty: "홍길동", remit_memo: "", in_amount: 30000, out_amount: 0, occurred_at: "2026-06-16T01:00:00+00:00", transaction_id: null } as BankRow]);
     vi.mocked(listTransactions).mockResolvedValue([]);
-    vi.mocked(loadFeeData).mockResolvedValue({ students: [{ id: 1, org_id: 1, name: "홍길동", student_no: "2024000001", status: "enrolled", cohort: 2024, created_at: "", updated_at: "", entry_type: "regular" }], fees: [], payments: [], entries: [], refunds: [], refundEntries: [] });
+    vi.mocked(loadFeeData).mockResolvedValue({ students: [{ id: 1, org_id: 1, name: "홍길동", student_no: "2024000001", status: "enrolled", cohort: 2024, created_at: "", updated_at: "", entry_type: "regular" }], fees: [], payments: [], entries: [], refunds: [], refundEntries: [], openRefunds: [] });
     renderLayout(makeCtx());
     const bell = await screen.findByRole("button", { name: "알림 2건" });
     await userEvent.click(bell);

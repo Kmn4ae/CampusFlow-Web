@@ -7,15 +7,17 @@ import Badge from "../components/ui/Badge";
 import Card from "../components/ui/Card";
 import EmptyState from "../components/ui/EmptyState";
 import PageHeader from "../components/ui/PageHeader";
-import { myInbox } from "../lib/db/ledger";
-import { KIND_LABELS, STATUS_LABELS, formatWon } from "../lib/ledgerFormat";
-import type { Transaction } from "../types/ledger";
+import { listCategories, myInbox } from "../lib/db/ledger";
+import { KIND_LABELS, STATUS_LABELS, formatWon, lacksEvidence } from "../lib/ledgerFormat";
+import type { Category, Transaction } from "../types/ledger";
 import type { OrgContextValue } from "../types/org";
 
 /** 승인 요청: the transactions waiting for me, and the year's change requests (sign-off and history). */
 export default function InboxPage({ ctx }: { ctx: OrgContextValue }) {
+  const orgId = ctx.organization?.id;
   const yearId = ctx.year?.id;
   const [rows, setRows] = useState<Transaction[] | null>(null);
+  const [categories, setCategories] = useState<Category[] | null>(null); // null = which expenses are refunds is not known: no 증빙 없음 then
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -31,6 +33,16 @@ export default function InboxPage({ ctx }: { ctx: OrgContextValue }) {
       stale = true;
     };
   }, [yearId]);
+
+  useEffect(() => {
+    if (orgId == null) return;
+    let stale = false;
+    setCategories(null);
+    listCategories(orgId).then((c) => !stale && setCategories(c), () => undefined);
+    return () => {
+      stale = true;
+    };
+  }, [orgId]);
 
   if (!ctx.year) return <p className="text-sm text-ink-muted">선택된 회계연도가 없습니다.</p>;
 
@@ -54,6 +66,8 @@ export default function InboxPage({ ctx }: { ctx: OrgContextValue }) {
                   <span className="text-ink-muted">{KIND_LABELS[t.kind]}</span>
                   <span className="flex-1 font-medium text-ink max-sm:order-last max-sm:basis-full sm:min-w-24 sm:truncate">{t.summary}</span>
                   <span className={`tabular-nums ${t.kind === "expense" ? "text-expense" : t.kind === "income" ? "text-income" : "text-ink"}`}>{formatWon(t.amount)}</span>
+                  {t.action === "void" ? <Badge tone="danger">취소 요청</Badge> : t.replaces_id != null && <Badge tone="brand">수정본</Badge>}
+                  {categories && lacksEvidence(t, categories) && <Badge tone="warning">증빙 없음</Badge>}
                   <Badge tone={STATUS_TONES[t.status]}>{STATUS_LABELS[t.status]}</Badge>
                 </Link>
               </li>

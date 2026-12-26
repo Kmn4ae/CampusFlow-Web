@@ -2,6 +2,7 @@ import type { FiscalYear, OrgRole } from "../types/org";
 import { ENTRY_TYPE_LABELS, REFUND_REASON_LABELS, ratesText } from "./refund";
 import type {
   AuditLogEntry,
+  Category,
   ChangeRequest,
   ChangeRequestStatus,
   EntryType,
@@ -50,6 +51,17 @@ export const ACTION_LABELS: Record<TransactionAction, string> = {
   revise: "수정 요청",
   void: "취소 요청",
 };
+
+/** An ordinary expense with nothing attached. A refund has its own rule: the DB takes none without a document. */
+export const lacksEvidence = (t: Pick<Transaction, "kind" | "action" | "category_id" | "evidence_path">, categories: Category[]): boolean =>
+  t.kind === "expense" && t.action === "record" && t.evidence_path === "" && !categories.some((c) => c.id === t.category_id && c.student_refund);
+
+/** Asked before such an expense goes to the approvers, on the form and on the detail page. */
+export const noEvidenceQuestion = (t: Pick<Transaction, "occurred_on" | "amount" | "summary">) => ({
+  title: "증빙 사진 없이 제출할까요?",
+  message: `${t.occurred_on} · ${formatWon(t.amount)}\n${t.summary}\n\n승인자가 반려하거나 마감 점검에서 경고가 뜰 수 있습니다.`,
+  confirmLabel: "증빙 없이 제출",
+});
 
 export const SIGNOFF_LABELS: Record<"confirm" | "approve" | "audit" | "reject", string> = {
   confirm: "확인",

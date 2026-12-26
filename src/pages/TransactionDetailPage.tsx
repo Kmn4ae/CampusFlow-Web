@@ -1,4 +1,5 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { flushSync } from "react-dom";
 import { Link, useNavigate, useParams } from "react-router";
 import {
   cancelTransaction,
@@ -7,6 +8,7 @@ import {
   listCategories,
   listEvents,
   listPaymentLinks,
+  loadFeeData,
   loadTransactionDetail,
   rejectTransaction,
   requestVoid,
@@ -24,10 +26,14 @@ import {
   describeLinkAudit,
   formatWon,
   isBlankReason,
+  lacksEvidence,
+  noEvidenceQuestion,
 } from "../lib/ledgerFormat";
+import { clearDbCache } from "../lib/db/cache";
 import { listEventLinks, participantsByIds } from "../lib/db/events";
 import { getRefundLink, listLinkHistory, listTransactionEvidences } from "../lib/db/refunds";
 import { kstDate, kstText } from "../lib/bank";
+import { REFUNDS_UNREAD, openRefundWarning } from "../lib/fees";
 import { ENTRY_TYPE_LABELS, REFUND_REASON_LABELS } from "../lib/refund";
 import { notify } from "../components/Toast";
 import EvidenceView from "../components/EvidenceView";
@@ -106,7 +112,6 @@ export default function TransactionDetailPage({ ctx }: { ctx: OrgContextValue })
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [tick, setTick] = useState(0);
-  const duplicateId = useId();
 
   useEffect(() => {
     if (orgId == null) return;
@@ -138,6 +143,15 @@ export default function TransactionDetailPage({ ctx }: { ctx: OrgContextValue })
     };
   }, [id, orgId, yearId, tick, roster]);
 
+  // Another token with every row, organization and year, and once the screen is left: what was read for one is never asked on the next
+  const here = useRef({});
+  useLayoutEffect(() => {
+    here.current = {};
+    return () => {
+      here.current = {};
+    };
+  }, [id, orgId, yearId]);
+
   // The page's id changed: drop the previous row so its buttons cannot act on the new one.
   useEffect(() => {
     setDetail(undefined);
@@ -160,6 +174,11 @@ export default function TransactionDetailPage({ ctx }: { ctx: OrgContextValue })
     );
   }
   const actions = ctx.readOnlyReason ? [] : detail.actions;
+  const isRefund = tx.action === "record" && categories.some((c) => c.id === tx.category_id && c.student_refund);
+  const bare = lacksEvidence(tx, categories) && !refundInfo?.evidences.length;
+  const row = `${tx.occurred_on} · ${formatWon(tx.amount)}\n${tx.summary}`; // which row a question is about
+  // What the last signature does
+  const effect = tx.action === "void" ? "원본 거래가 장부에서 제외됩니다" : tx.replaces_id != null ? "원본 대신 장부에 반영됩니다" : "장부에 반영됩니다";
   const catNames = new Map(categories.map((c) => [c.id, c.name]));
   const eventNames = new Map(events.map((e) => [e.id, e.name]));
   const who = (uid: string | null) => (uid == null ? "운영자" : (names.get(uid) ?? "이름 미등록"));
@@ -169,16 +188,15 @@ export default function TransactionDetailPage({ ctx }: { ctx: OrgContextValue })
       navigate(action === "edit" ? `/ledger/${tx.id}/edit` : `/ledger/new?replaces=${tx.id}`);
       return;
     }
-    const ok =
-      action !== "cancel" ||
-      (await confirmDialog({
-        title: "거래 작성을 취소할까요?",
-        message: `${tx.occurred_on} · ${formatWon(tx.amount)}\n${tx.summary}\n\n취소하면 되돌릴 수 없습니다.`,
-        confirmLabel: "작성 취소",
-        cancelLabel: "닫기",
-        tone: "danger",
-      }));
-    if (!ok) return;
+    const [at, from] = [here.current, document.activeElement as HTMLElement | null];
+    setBusy(true); // no second click while it is worked out what to ask
+    const question = await questionFor(action);
+    if (here.current !== at) return setBusy(false);
+    if (question) {
+      flushSync(() => setBusy(false)); // the dialog gives the keyboard back to the button: it must be on again
+      from?.focus();
+      if (!(await confirmDialog(question))) return;
+    }
     setBusy(true);
     setActionError(null);
     try {
@@ -196,7 +214,40 @@ export default function TransactionDetailPage({ ctx }: { ctx: OrgContextValue })
     setBusy(false);
   }
 
+  /** What the user has to say yes to first; null = nothing. */
+  async function questionFor(action: TransactionAction): Promise<Parameters<typeof confirmDialog>[0] | null> {
+    if (action === "cancel") {
+      return { title: "거래 작성을 취소할까요?", message: `${row}\n\n취소하면 되돌릴 수 없습니다.`, confirmLabel: "작성 취소", cancelLabel: "닫기", tone: "danger" };
+    }
+    if (action === "void") {
+      return { title: "이 거래의 취소를 요청할까요?", message: `${row}\n사유: ${reason.trim()}\n\n승인되면 원본 거래가 장부에서 제외됩니다.`, confirmLabel: "취소 요청", cancelLabel: "닫기", tone: "danger" };
+    }
+    if (action === "audit") {
+      return {
+        title: "이 거래를 감사 확인할까요?",
+        message: `${row}\n\n기한 초과 거래를 감사 확인하며, 첫 확인 시 학회장에게 지연 경고가 기록됩니다. 총무와 부학회장이 모두 확인하면 ${effect}.`,
+        confirmLabel: "감사 확인",
+        tone: "danger",
+      };
+    }
+    if (action === "submit" && bare) return noEvidenceQuestion(tx);
+    if (action === "submit" && isRefund) {
+      const student = refundInfo?.refund?.student_id;
+      clearDbCache(); // read now, past the 3 second cache: another officer may have written one since the page was opened
+      const warning = student != null ? await loadFeeData(tx.org_id).then((d) => openRefundWarning(d, student, tx.id), () => REFUNDS_UNREAD) : refundError ? REFUNDS_UNREAD : null;
+      if (warning) return { title: "이 환불을 제출할까요?", message: `${row}\n\n${warning}`, confirmLabel: "그래도 제출", tone: "danger" };
+    }
+    return null;
+  }
+
   async function clear() {
+    const ok = await confirmDialog({
+      title: "중복 의심을 해제할까요?",
+      message: `${row}\n\n장부에 이미 있는 증빙과 같은 증빙입니다. 중복이 아닌 것을 확인했을 때만 해제해 주세요. 해제하면 최종 승인할 수 있고, 해제한 사람은 변경 이력에 남습니다.`,
+      confirmLabel: "중복 의심 해제",
+      tone: "danger",
+    });
+    if (!ok) return;
     setBusy(true);
     setActionError(null);
     try {
@@ -213,6 +264,7 @@ export default function TransactionDetailPage({ ctx }: { ctx: OrgContextValue })
   const canClear =
     detail.isAuthor && !ctx.readOnlyReason && ["draft", "confirming", "approving", "rejected"].includes(tx.status);
   const rows: [string, string][] = [
+    ["거래 번호", `#${tx.id}`],
     ["종류", KIND_LABELS[tx.kind]],
     ["항목", tx.category_id == null ? "" : (catNames.get(tx.category_id) ?? "")],
     ["행사", tx.event_id == null ? "" : (eventNames.get(tx.event_id) ?? "")],
@@ -220,7 +272,7 @@ export default function TransactionDetailPage({ ctx }: { ctx: OrgContextValue })
     ["금액", formatWon(tx.amount)],
     ["적요", tx.summary],
     [counterpartyLabel(tx.kind), tx.counterparty],
-    ["메모", tx.memo],
+    [tx.action === "void" ? "취소 사유" : "메모", tx.memo], // the reason of a request is kept in its memo
     ["작성자", who(tx.author_id)],
     ["상태", STATUS_LABELS[tx.status]],
   ];
@@ -256,11 +308,14 @@ export default function TransactionDetailPage({ ctx }: { ctx: OrgContextValue })
         title="거래 상세"
         badge={
           <>
-            {tx.action === "void" && <Badge>(취소 요청)</Badge>}
+            {tx.action === "void" ? <Badge tone="danger">취소 요청</Badge> : tx.replaces_id != null && <Badge tone="brand">수정본</Badge>}
             {tx.prior_year_correction && <Badge tone="warning">전년도 정정</Badge>}
           </>
         }
       />
+      {tx.action === "void" && !["approved", "cancelled"].includes(tx.status) && (
+        <Alert tone="warning">이 요청이 승인되면 원본 거래가 장부에서 제외됩니다.</Alert>
+      )}
       <Card className="space-y-3">
         <dl className="grid grid-cols-[5rem_1fr] gap-x-3 gap-y-1.5 text-sm">
           {rows.map(([k, v]) => (
@@ -284,12 +339,7 @@ export default function TransactionDetailPage({ ctx }: { ctx: OrgContextValue })
           <div className="space-y-1">
             <p className="font-medium">중복 의심: 장부에 같은 증빙이 이미 있습니다.</p>
             <p>작성자가 중복 의심을 해제해야 최종 승인할 수 있습니다.</p>
-            {canClear && (
-              <label className="flex items-center gap-2">
-                <input type="checkbox" id={duplicateId} name={duplicateId} className="h-4 w-4 accent-brand" checked={false} disabled={busy} onChange={() => void clear()} />
-                중복이 아님을 확인합니다
-              </label>
-            )}
+            {canClear && <Button size="sm" disabled={busy} onClick={() => void clear()}>중복 의심 해제</Button>}
           </div>
         </Alert>
       )}
@@ -299,6 +349,7 @@ export default function TransactionDetailPage({ ctx }: { ctx: OrgContextValue })
           <EvidenceView path={tx.evidence_path} />
         </Card>
       )}
+      {bare && <Alert tone="warning"><b className="font-medium">증빙 없음</b> · 이 지출에는 영수증 등 증빙이 붙어 있지 않습니다.</Alert>}
       {refundError && <Alert tone="danger" role="alert">환불 정보를 불러오지 못했습니다.</Alert>}
       {refundInfo && tx.action === "record" && (refundInfo.refund || refundInfo.evidences.length > 0) && (
         <RefundSection info={refundInfo} amount={tx.amount} />
@@ -362,6 +413,8 @@ export default function TransactionDetailPage({ ctx }: { ctx: OrgContextValue })
               <Textarea value={reason} onChange={(e) => setReason(e.target.value)} />
             </FormField>
           )}
+          {actions.includes("approve") && <p className="text-sm text-ink-muted">승인하면 {effect}.</p>}
+          {actions.includes("confirm") && <p className="text-sm text-ink-muted">확인하면 승인자에게 넘어갑니다. 따로 승인할 사람이 없으면 바로 {effect}.</p>}
           <div className="flex flex-wrap gap-2">{stateActions.map(actionButton)}</div>
         </Card>
       )}
@@ -377,7 +430,7 @@ export default function TransactionDetailPage({ ctx }: { ctx: OrgContextValue })
               {tx.replaces_id != null && <Link className={link} to={`/ledger/${tx.replaces_id}`}>원본 보기</Link>}
               {revisions.map((r) => (
                 <Link key={r.id} className={link} to={`/ledger/${r.id}`}>
-                  수정본 #{r.id} ({STATUS_LABELS[r.status]})
+                  {r.action === "void" ? "취소 요청" : "수정본"} #{r.id} ({STATUS_LABELS[r.status]})
                 </Link>
               ))}
             </p>

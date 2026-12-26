@@ -31,7 +31,7 @@ beforeEach(() => {
   vi.mocked(listClosings).mockReset().mockResolvedValue({ closings: [], names: new Map() });
   vi.mocked(listHandoverAcknowledgements).mockReset().mockResolvedValue({ acks: [], names: new Map() });
   vi.mocked(getBudgetExecution).mockReset().mockResolvedValue(null);
-  vi.mocked(loadFeeData).mockReset().mockResolvedValue({ students: [], fees: [], payments: [], entries: [], refunds: [], refundEntries: [] });
+  vi.mocked(loadFeeData).mockReset().mockResolvedValue({ students: [], fees: [], payments: [], entries: [], refunds: [], refundEntries: [], openRefunds: [] });
   vi.mocked(listLedgerEntries).mockReset().mockResolvedValue([]);
   vi.mocked(myInbox).mockReset().mockResolvedValue([]);
   vi.mocked(myRequestInbox).mockReset().mockResolvedValue([]);
@@ -237,7 +237,7 @@ describe("DashboardPage", () => {
       students: [student(1), student(2), student(3, "unknown")],
       fees: [{ id: 1, org_id: 1, cohort: 2026, amount: 300000, created_at: "", updated_at: "" }],
       payments: [{ id: 1, org_id: 1, student_id: 2, source: "legacy", transaction_id: null, amount: 100000, basis: "excel", request_id: 1, created_at: "" }],
-      entries: [], refunds: [], refundEntries: [],
+      entries: [], refunds: [], refundEntries: [], openRefunds: [],
     });
     renderDash();
     const link = await screen.findByRole("link", { name: /학생 명단 특이사항/ });
@@ -270,7 +270,7 @@ describe("DashboardPage", () => {
   it("입금 확인 필요 건수 링크는 은행 대조로 간다; 확인할 입금이 없으면 줄이 없다", async () => {
     vi.mocked(listBankRows).mockResolvedValue([{ id: 1, counterparty: "홍길동", remit_memo: "", in_amount: 30000, out_amount: 0, occurred_at: "2026-06-16T01:00:00+00:00", transaction_id: null } as BankRow]);
     vi.mocked(listTransactions).mockResolvedValue([]);
-    vi.mocked(loadFeeData).mockResolvedValue({ students: [{ id: 1, org_id: 1, name: "홍길동", student_no: "2024000001", status: "enrolled", cohort: 2024, created_at: "", updated_at: "", entry_type: "regular" }], fees: [], payments: [], entries: [], refunds: [], refundEntries: [] });
+    vi.mocked(loadFeeData).mockResolvedValue({ students: [{ id: 1, org_id: 1, name: "홍길동", student_no: "2024000001", status: "enrolled", cohort: 2024, created_at: "", updated_at: "", entry_type: "regular" }], fees: [], payments: [], entries: [], refunds: [], refundEntries: [], openRefunds: [] });
     renderDash();
     expect(await screen.findByRole("link", { name: "입금 확인 필요 1건" })).toHaveAttribute("href", "/ledger/bank");
     cleanup();

@@ -30,7 +30,7 @@ function readSelection(userId: string): Selection {
     return { orgId: null, yearId: null }; // storage blocked or the value is damaged
   }
 }
-function writeSelection(userId: string, sel: Selection) {
+export function writeSelection(userId: string, sel: Selection) {
   try {
     localStorage.setItem(selKey(userId), JSON.stringify(sel));
   } catch {

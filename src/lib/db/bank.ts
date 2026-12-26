@@ -28,6 +28,19 @@ export function listBankRows(orgId: number, startsOn: string, endsOn: string): P
   );
 }
 
+/** The newest stored row of the department, whatever year is on the screen. null = nothing is stored yet. */
+export async function newestBankRow(orgId: number): Promise<Pick<BankRow, "occurred_at" | "balance"> | null> {
+  const r = await supabase
+    .from("bank_rows")
+    .select("occurred_at, balance")
+    .eq("org_id", orgId)
+    .order("occurred_at", { ascending: false })
+    .order("id", { ascending: false })
+    .limit(1);
+  if (r.error) throw new Error(LOAD_FAILED);
+  return r.data[0] ?? null;
+}
+
 /** Withdrawals of the year with no ledger transaction paired: the 증빙 필요 count. */
 export function countEvidenceNeeded(orgId: number, startsOn: string, endsOn: string): Promise<number> {
   const { from, to } = kstRange(startsOn, endsOn);

@@ -1,12 +1,15 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, renderHook, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { Link, MemoryRouter, Route, Routes, useLocation, useNavigationType } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { useOrgContext } from "../../hooks/useOrgContext";
 import { acceptOfficerInvite, previewOfficerInvite } from "../../lib/db/officers";
+import { loadOrgData } from "../../lib/db/org";
 import type { AcceptedInvite, InvitePreview } from "../../types/officers";
 import InviteAcceptPage from "../InviteAcceptPage";
 
 vi.mock("../../lib/db/officers");
+vi.mock("../../lib/db/org", () => ({ loadOrgData: vi.fn() }));
 
 const preview = (over: Partial<InvitePreview> = {}): InvitePreview => ({
   org_name: "컴퓨터학과", year: 2027, role_name: "총무", expires_at: "2026-12-24T03:00:00Z", has_profile: true, full_name: "김새내", ...over,
@@ -19,7 +22,7 @@ const mount = () =>
     <MemoryRouter initialEntries={["/invite/one"]}>
       <Link to="/invite/two">다른 초대</Link>
       <Routes>
-        <Route path="/invite/:token" element={<InviteAcceptPage email="me@x.kr" onSignOut={onSignOut} />} />
+        <Route path="/invite/:token" element={<InviteAcceptPage userId="u1" email="me@x.kr" onSignOut={onSignOut} />} />
         <Route path="/" element={<Home />} />
       </Routes>
     </MemoryRouter>,
@@ -30,6 +33,7 @@ beforeEach(() => {
   vi.mocked(previewOfficerInvite).mockReset().mockResolvedValue(preview());
   vi.mocked(acceptOfficerInvite).mockReset().mockResolvedValue(accepted);
   onSignOut.mockReset();
+  localStorage.clear();
 });
 
 describe("InviteAcceptPage", () => {
@@ -45,6 +49,53 @@ describe("InviteAcceptPage", () => {
     expect(previewOfficerInvite).toHaveBeenCalledTimes(1); // a used link would now preview as null
     await userEvent.click(screen.getByRole("button", { name: "시작하기" }));
     expect(screen.getByText("처음 화면 REPLACE /")).toBeInTheDocument();
+  });
+
+  describe("수락한 학과와 연도로 바로 들어간다", () => {
+    const KEY = "campusflow:sel:u1";
+    // Last year is still open, so it is what the app would pick by itself; the invite is for the year being prepared
+    const orgs = {
+      organizations: [{ id: 5, name: "앞 학과" }, { id: 1, name: "컴퓨터학과" }],
+      roles: [],
+      years: [{ id: 50, org_id: 5, year: 2026, status: "open" }, { id: 2, org_id: 1, year: 2026, status: "open" }, { id: 3, org_id: 1, year: 2027, status: "pending" }],
+      myMemberships: [{ id: 1, fiscal_year_id: 3, role_id: 1, status: "active" }],
+    };
+    const opened = async () => {
+      vi.mocked(loadOrgData).mockResolvedValue(orgs as never);
+      const { result } = renderHook(() => useOrgContext("u1"));
+      await waitFor(() => expect(result.current.loading).toBe(false));
+      return [result.current.organization?.id, result.current.year?.id];
+    };
+
+    it("수락 응답의 학과·연도를 이 계정의 선택으로 저장해, 앱이 그 연도를 연다", async () => {
+      localStorage.setItem(KEY, JSON.stringify({ orgId: 5, yearId: 50 })); // where this account was before
+      localStorage.setItem("campusflow:sel:u2", JSON.stringify({ orgId: 5, yearId: 50 }));
+      mount();
+      await userEvent.click(await acceptButton());
+      await screen.findByRole("status");
+      expect(await opened()).toEqual([1, 3]);
+      expect(JSON.parse(localStorage.getItem(KEY)!)).toEqual({ orgId: 1, yearId: 3 });
+      expect(JSON.parse(localStorage.getItem("campusflow:sel:u2")!)).toEqual({ orgId: 5, yearId: 50 }); // another account's choice
+    });
+
+    it("거부되면 앞의 선택을 건드리지 않는다", async () => {
+      localStorage.setItem(KEY, JSON.stringify({ orgId: 5, yearId: 50 }));
+      vi.mocked(acceptOfficerInvite).mockRejectedValue(new Error("초대를 수락하지 못했습니다."));
+      mount();
+      await userEvent.click(await acceptButton());
+      await screen.findByRole("alert");
+      expect(await opened()).toEqual([5, 50]);
+    });
+
+    it("저장소가 막혀 있어도 수락은 수락이다: 오류 대신 완료 화면이 나온다", async () => {
+      vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+        throw new Error("blocked");
+      });
+      mount();
+      await userEvent.click(await acceptButton());
+      expect(await screen.findByRole("status")).toHaveTextContent("등록되었습니다");
+      expect(screen.queryByRole("alert")).toBeNull();
+    });
   });
 
   it("이름이 없는 계정은 1~30자를 넣어야 하고 앞뒤 공백을 떼어 보낸다", async () => {

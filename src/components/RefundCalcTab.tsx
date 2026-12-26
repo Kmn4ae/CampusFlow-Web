@@ -4,19 +4,19 @@ import RefundCalculator from "./RefundCalculator";
 import StudentPicker from "./StudentPicker";
 import Button from "./ui/Button";
 import Card from "./ui/Card";
-import type { StudentFee } from "../lib/fees";
+import { openRefundWarning, type StudentFee } from "../lib/fees";
 import { formatWon } from "../lib/ledgerFormat";
 import { INITIAL_CALC, calcToQuery, calculateRefund, toInput, type CalcState } from "../lib/refund";
-import type { FeePolicy, Student } from "../types/ledger";
+import type { FeeData, FeePolicy } from "../types/ledger";
 
 /** 환불 계산기: a student's money and the rules in, the refund and its working out; "환불 지출 작성" opens the form with it filled in. */
 export default function RefundCalcTab({
-  students,
+  data,
   fees,
   policy,
   writable,
 }: {
-  students: Student[];
+  data: FeeData;
   fees: Map<number, StudentFee>;
   policy: FeePolicy | null;
   writable: boolean;
@@ -24,7 +24,7 @@ export default function RefundCalcTab({
   const navigate = useNavigate();
   const [studentId, setStudentId] = useState<number | null>(null);
   const [state, setState] = useState<CalcState>(INITIAL_CALC);
-  const student = students.find((s) => s.id === studentId) ?? null;
+  const student = data.students.find((s) => s.id === studentId) ?? null;
   const fee = student ? fees.get(student.id) : undefined;
   const input = useMemo(
     () => (student ? toInput(state, student, { netPaid: fee?.paid ?? 0, due: fee?.due ?? null }, policy?.policy ?? null) : null),
@@ -33,9 +33,17 @@ export default function RefundCalcTab({
   const result = input ? calculateRefund(input) : null;
   return (
     <Card className="max-w-xl space-y-3 text-sm">
-      <StudentPicker students={students} value={studentId} onChange={setStudentId} />
+      <StudentPicker students={data.students} value={studentId} onChange={setStudentId} />
       {student && (
-        <RefundCalculator student={student} fee={fee} policy={policy?.policy ?? null} state={state} result={result} onChange={setState} />
+        <RefundCalculator
+          student={student}
+          fee={fee}
+          policy={policy?.policy ?? null}
+          state={state}
+          result={result}
+          warning={openRefundWarning(data, student.id)}
+          onChange={setState}
+        />
       )}
       {student && writable && (
         <div className="space-y-1">

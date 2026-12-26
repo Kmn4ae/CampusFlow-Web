@@ -43,8 +43,11 @@ export default function DepositPanel({ ctx, matches, onChanged }: { ctx: OrgCont
   if ((!matches || matches.length === 0) && !error && duplicates.length === 0) return null;
   const rows = matches ?? [];
 
-  const studentOf = (m: DepositMatch) => (m.candidates.length === 1 ? m.candidates[0] : m.candidates.find((c) => c.student.id === chosen.get(m.row.id)));
-  const existingOf = (m: DepositMatch) => studentOf(m)?.existing ?? [];
+  // Nobody for a combined deposit: that alone keeps it out of `todo`, whatever was ticked or chosen before the list was read again
+  const studentOf = (m: DepositMatch) =>
+    m.combined ? undefined : m.candidates.length === 1 ? m.candidates[0] : m.candidates.find((c) => c.student.id === chosen.get(m.row.id));
+  // The transaction made by hand for a combined deposit hangs on each of its students
+  const existingOf = (m: DepositMatch) => (m.combined ? [...new Map(m.candidates.flatMap((c) => c.existing).map((t) => [t.id, t])).values()] : (studentOf(m)?.existing ?? []));
   const isOn = (m: DepositMatch) => existingOf(m).length === 0 && studentOf(m) != null && (ticked.get(m.row.id) ?? m.kind === "sure");
   const locked = busy || spent === matches;
   const todo = rows.filter(isOn);
@@ -144,8 +147,8 @@ export default function DepositPanel({ ctx, matches, onChanged }: { ctx: OrgCont
                       />
                     </Td>
                     <Td className="min-w-36 sm:min-w-44">
-                      {m.candidates.length === 1 ? (
-                        `${m.candidates[0].student.name}(${m.candidates[0].student.student_no})`
+                      {m.combined || m.candidates.length === 1 ? (
+                        m.candidates.map((c) => <span key={c.student.id} className="block">{c.student.name}({c.student.student_no})</span>)
                       ) : (
                         <Select
                           aria-label={`${m.row.counterparty} 학생 선택`}
@@ -163,7 +166,7 @@ export default function DepositPanel({ ctx, matches, onChanged }: { ctx: OrgCont
                     <Td className="min-w-40 sm:min-w-48">
                       {blocked ? (
                         <span className="text-xs text-warning">
-                          이 학생의 같은 금액 거래가 이미 제출되어 있습니다(
+                          {m.combined ? "이 학생들의" : "이 학생의"} 같은 금액 거래가 이미 제출되어 있습니다(
                           {existing.map((t, i) => (
                             <span key={t.id}>
                               {i > 0 && ", "}
@@ -177,7 +180,10 @@ export default function DepositPanel({ ctx, matches, onChanged }: { ctx: OrgCont
                       ) : (
                         <>
                           <Badge tone="warning">확인 필요</Badge>
-                          <span className="mt-1 block text-xs text-ink-muted">{m.reason}</span>
+                          <span className="mt-1 block text-xs text-ink-muted">
+                            {m.reason}
+                            {m.combined && <> <Link to="/ledger/new" className="focus-ring rounded text-brand-strong underline">거래 작성 열기</Link></>}
+                          </span>
                         </>
                       )}
                     </Td>
