@@ -46,7 +46,7 @@ export default function Toast() {
   }, []);
   // The live region stays mounted so screen readers announce each new message
   return (
-    <div role="status" className="fixed bottom-4 right-4 z-50 max-w-[calc(100vw-2rem)] print:hidden">
+    <div role="status" className="fixed bottom-4 right-4 z-50 max-w-[calc(100vw-2rem)] break-words break-keep sm:max-w-xl print:hidden">
       {message && (
         <div
           key={message.id}

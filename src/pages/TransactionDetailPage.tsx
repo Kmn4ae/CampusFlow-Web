@@ -187,7 +187,7 @@ export default function TransactionDetailPage({ ctx }: { ctx: OrgContextValue })
   const nextLink = useRef<HTMLAnchorElement>(null);
   useEffect(() => {
     if (left && document.activeElement === document.body) nextLink.current?.focus(); // the pressed button is off or gone: the keyboard goes on from here
-  }, [left]);
+  }, [left, detail]); // either can come last: the button goes with the row that is read again
 
   // Another token with every row, organization and year, and once the screen is left: what was read for one is never asked on the next
   const here = useRef({});
@@ -379,7 +379,7 @@ export default function TransactionDetailPage({ ctx }: { ctx: OrgContextValue })
                     <Badge tone={STATUS_TONES[tx.status]}>{v}</Badge>
                     {wait && (
                       <span className="text-ink-muted">
-                        {wait.elapsed} · {wait.deadline ? `기한 ${overdueDays}일 (${kstText(wait.deadline)}까지)` : `기한 ${overdueDays}일은 승인 대기부터 셉니다`}
+                        {wait.elapsed} · {wait.deadline ? `기한 ${overdueDays}일 (${kstText(wait.deadline).replace(" ", "\u00a0")}까지)` : `기한 ${overdueDays}일은 승인 대기부터 셉니다`}
                       </span>
                     )}
                     {wait?.late && <Badge tone="danger">기한 지남</Badge>}

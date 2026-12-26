@@ -310,6 +310,20 @@ describe("TransactionDetailPage", () => {
         cleanup();
       }
     });
+
+    it("남은 거래를 먼저 읽고 그 뒤에 누른 버튼이 사라져도 링크가 초점을 받는다", async () => {
+      let reread!: (d: TransactionDetail) => void;
+      vi.mocked(myInbox).mockResolvedValue(waiting(31));
+      vi.mocked(loadTransactionDetail).mockReset().mockResolvedValueOnce(detail(["approve"])).mockReturnValue(new Promise((r) => (reread = r)));
+      renderPage();
+      const button = await screen.findByRole("button", { name: "승인" });
+      await userEvent.click(button);
+      await screen.findByRole("link", { name: /다음 승인 건 보기/ });
+      expect(button).toHaveFocus(); // still there, and it keeps the keyboard
+      await act(async () => reread(signed));
+      expect(button).not.toBeInTheDocument();
+      expect(next()).toHaveFocus();
+    });
   });
 
   describe("수정본과 원본의 차이", () => {
