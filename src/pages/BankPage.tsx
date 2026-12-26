@@ -47,9 +47,10 @@ const FOR_GOOD = "가져온 은행 내역은 삭제할 수 없습니다. 학과 
 function compare(last: Pick<BankRow, "occurred_at" | "balance"> | null | undefined, rows: ParsedBankRow[]): [string, string][] {
   if (last === null) return [];
   const first = rows[0];
+  // No-break spaces: on a phone the label must not stay behind when its amount goes to the next line
   return [
-    ["저장된 마지막 내역", last ? `${kstText(last.occurred_at)} · 잔액 ${formatWon(last.balance)}` : "불러오지 못했습니다"],
-    ["가져올 파일의 첫 내역", `${first.occurred_at.slice(0, 16)} · 잔액 ${formatWon(first.balance)} (거래 전 ${formatWon(summarize(rows).opening)})`],
+    ["저장된 마지막 내역", last ? `${kstText(last.occurred_at)} · 잔액\u00a0${formatWon(last.balance)}` : "불러오지 못했습니다"],
+    ["가져올 파일의 첫 내역", `${first.occurred_at.slice(0, 16)} · 잔액\u00a0${formatWon(first.balance)} (거래\u00a0전\u00a0${formatWon(summarize(rows).opening)})`],
   ];
 }
 
@@ -386,8 +387,8 @@ function MatchTab({ ctx, tick, fees, onChanged }: { ctx: OrgContextValue; tick: 
                               {cands.map((t) => {
                                 const what = [t.summary, t.counterparty, fees && linkedStudents(fees, t.id)].filter(Boolean).join(" · ");
                                 return (
-                                  <li key={t.id} className="flex flex-wrap items-center gap-2 text-xs">
-                                    <span className="tabular-nums">
+                                  <li key={t.id} className="flex items-center gap-2 text-xs">
+                                    <span className="min-w-0 tabular-nums max-sm:flex-1">
                                       <Link to={`/ledger/${t.id}`} className="focus-ring rounded text-brand-strong underline">#{t.id}</Link> {t.occurred_on} {what}
                                     </span>
                                     <Button
