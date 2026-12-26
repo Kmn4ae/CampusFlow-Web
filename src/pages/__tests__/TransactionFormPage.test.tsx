@@ -434,6 +434,21 @@ describe("TransactionFormPage", () => {
     expect(boxes()).toEqual(["", "", "2026-06-15"]);
   });
 
+  it.each(["읽은 값", "실패"])("앞 사진의 답(%s)이 늦게 와도 지금 사진의 값과 안내를 바꾸지 않는다", async (kind) => {
+    const user = userEvent.setup();
+    renderPage();
+    await screen.findByLabelText("금액");
+    let late!: () => void;
+    vi.mocked(ocrReceipt).mockImplementationOnce(
+      () => new Promise((read, fail) => (late = () => (kind === "실패" ? fail(new ApiError(429, "요청이 너무 많습니다.")) : read(ocr({ total_amount: 99000, merchant_name: "앞 가게" }))))),
+    );
+    await user.upload(screen.getByLabelText(/증빙/), photo());
+    const line = await attach({ total_amount: null, merchant_name: "문구점" }, user);
+    await act(async () => late());
+    expect(boxes()).toEqual(["", "문구점", "2026-05-03"]);
+    expect(screen.getByRole("status").textContent).toBe(line);
+  });
+
   it("증빙을 떼면 그 영수증이 채운 값도 지우고, 직접 쓴 금액·날짜는 둔다", async () => {
     const user = userEvent.setup();
     await attach({}, user);
