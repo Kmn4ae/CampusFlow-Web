@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { linkBankRow } from "../db/bank";
 import { createFromDeposit, PartialDepositError } from "../db/deposits";
 import { cancelTransaction, saveDraft, setPaymentLinks, submitTransaction } from "../db/ledger";
+import { UnansweredError } from "../unanswered";
 import type { BankRow } from "../../types/bank";
 import type { Student } from "../../types/ledger";
 
@@ -63,6 +64,11 @@ describe("createFromDeposit", () => {
     vi.mocked(submitTransaction).mockRejectedValue(new Error("제출 실패"));
     vi.mocked(cancelTransaction).mockRejectedValue(new Error("취소 실패"));
     await expect(make()).rejects.toThrow("제출 실패");
+  });
+
+  it("제출의 답을 받지 못했으면 그렇다고 돌려준다: 화면이 다시 누르기 전에 확인하라고 말할 수 있게", async () => {
+    vi.mocked(submitTransaction).mockRejectedValue(new UnansweredError("x"));
+    await expect(make()).rejects.toBeInstanceOf(UnansweredError);
   });
 
   it("은행 연결만 실패하면 거래 번호를 알리고, 제출된 거래는 취소하지 않는다", async () => {

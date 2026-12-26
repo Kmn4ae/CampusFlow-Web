@@ -1,9 +1,10 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter } from "react-router";
+import { Link, MemoryRouter, Route, Routes, useLocation } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { DepositMatch } from "../../lib/bankMatch";
 import { createFromDeposit, PartialDepositError } from "../../lib/db/deposits";
+import { UnansweredError } from "../../lib/unanswered";
 import { listCategories } from "../../lib/db/ledger";
 import { answer, mountConfirm } from "../../test/confirm";
 import { makeCtx } from "../../test/orgFixtures";
@@ -289,5 +290,52 @@ describe("DepositPanel", () => {
     release(1);
     await waitFor(() => expect(notify).toHaveBeenCalled());
     expect(createFromDeposit).toHaveBeenCalledTimes(1); // the first finished, the second was never started
+  });
+
+  it("답을 받지 못했으면 다시 누르기 전에 장부에서 확인하라고 하고, 내 거래를 새 탭으로 여는 링크를 준다", async () => {
+    vi.mocked(createFromDeposit).mockRejectedValue(new UnansweredError("요청을 처리하지 못했습니다. 잠시 후 다시 시도해 주세요."));
+    renderPanel([match(1, "홍길동001", [A])]);
+    await make(1);
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("홍길동001 입금에서 멈췄습니다. 서버의 응답을 받지 못했습니다. 이미 처리됐을 수 있으니 다시 누르기 전에 장부에서 확인해 주세요.");
+    const link = within(alert).getByRole("link", { name: "내 거래 새 탭에서 열기" });
+    expect(link).toHaveAttribute("href", "/ledger?mine=1");
+    expect(link).toHaveAttribute("target", "_blank");
+    expect(notify).not.toHaveBeenCalled(); // it is said on the page
+  });
+
+  it.each([
+    ["거절", new Error("금액이 맞지 않습니다"), "금액이 맞지 않습니다", "은행 대조 열기", "/ledger/bank"],
+    ["은행 연결만 실패", new PartialDepositError(41, new Error("이미 다른 은행 내역과 연결된 거래입니다")), "거래(#41)는 제출되었으나 은행 연결에 실패했습니다.", "거래 #41 열기", "/ledger/41"],
+    ["응답 없음", new UnansweredError("x"), "서버의 응답을 받지 못했습니다. 이미 처리됐을 수 있으니", "내 거래 열기", "/ledger?mine=1"],
+  ])("만드는 중에 화면을 떠난 뒤 실패해도 알린다: %s", async (_, error, reason, label, address) => {
+    let refuse: (e: Error) => void = () => {};
+    vi.mocked(createFromDeposit).mockImplementationOnce(() => new Promise((_, r) => (refuse = r)));
+    const Address = () => {
+      const at = useLocation();
+      return <p>주소 {at.pathname + at.search}</p>;
+    };
+    render(
+      <MemoryRouter initialEntries={["/ledger/bank"]}>
+        <Link to="/fees">회비 설정</Link>
+        <Address />
+        <Routes>
+          <Route path="/ledger/bank" element={<DepositPanel ctx={makeCtx()} matches={[match(1, "홍길동001", [A]), match(2, "김철수002", [B])]} onChanged={vi.fn()} />} />
+          <Route path="*" element={null} />
+        </Routes>
+      </MemoryRouter>,
+    );
+    await make(2);
+    await waitFor(() => expect(createFromDeposit).toHaveBeenCalledTimes(1));
+    await userEvent.click(screen.getByRole("link", { name: "회비 설정" }));
+    await act(async () => refuse(error));
+    expect(notify).toHaveBeenCalledTimes(1);
+    const [text, options] = vi.mocked(notify).mock.calls[0];
+    expect(text).toMatch(/^입금 정리: 0건을 처리했습니다\. 2026-06-11 10:00 홍길동001 입금에서 멈췄습니다\. /);
+    expect(text).toContain(reason);
+    expect(options?.action?.label).toBe(label);
+    act(() => options!.action!.onClick()); // the panel is gone, and its way there still works
+    expect(screen.getByText(`주소 ${address}`)).toBeInTheDocument();
+    expect(createFromDeposit).toHaveBeenCalledTimes(1);
   });
 });

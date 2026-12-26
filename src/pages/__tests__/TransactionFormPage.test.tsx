@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { MemoryRouter, Route, Routes } from "react-router";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished, vi } from "vitest";
 import {
   listPaymentLinks,
@@ -27,6 +27,7 @@ import {
   setRefundLink,
 } from "../../lib/db/refunds";
 import { ApiError, heicToJpeg, ocrReceipt } from "../../lib/api";
+import { UnansweredError } from "../../lib/unanswered";
 import { getBudgetExecution } from "../../lib/db/budget";
 import { cached } from "../../lib/db/cache";
 import { listClosings } from "../../lib/db/closing";
@@ -61,6 +62,8 @@ const approved: Transaction = {
 };
 const ev = (id: number, name: string, hidden = false): LedgerEvent => ({ id, org_id: 1, fiscal_year_id: 2, name, hidden, created_at: "" });
 
+const Ledger = () => <p>장부 화면 {useLocation().search}</p>;
+
 function renderPage(first = makeCtx(), path = "/ledger/new") {
   const page = (ctx: typeof first) => (
     <MemoryRouter initialEntries={[path]}>
@@ -68,6 +71,7 @@ function renderPage(first = makeCtx(), path = "/ledger/new") {
         <Route path="/ledger/new" element={<TransactionFormPage ctx={ctx} />} />
         <Route path="/ledger/:id/edit" element={<TransactionFormPage ctx={ctx} />} />
         <Route path="/ledger/:id" element={<p>상세 화면</p>} />
+        <Route path="/ledger" element={<Ledger />} />
       </Routes>
     </MemoryRouter>
   );
@@ -685,6 +689,134 @@ describe("TransactionFormPage", () => {
       await leave();
       moveAway();
       await notAttached();
+    });
+  });
+
+  describe("저장이 실패하면", () => {
+    const LOST = "서버의 응답을 받지 못했습니다. 이미 처리됐을 수 있으니 다시 누르기 전에 장부에서 확인해 주세요.";
+    const lost = () => new UnansweredError("요청을 처리하지 못했습니다. 잠시 후 다시 시도해 주세요.");
+    const editable = () =>
+      vi.mocked(loadTransactionDetail).mockResolvedValue({ tx: approved, actions: ["edit"], signoffs: [], history: [], revisions: [], names: new Map(), isAuthor: true });
+    beforeEach(() => void vi.mocked(notify).mockReset());
+
+    it("답을 못 받은 새 거래는 이미 저장됐을 수 있다고 알리고, 내 임시저장을 새 탭으로 여는 링크를 준다", async () => {
+      vi.mocked(saveDraft).mockRejectedValueOnce(lost());
+      const user = userEvent.setup();
+      renderPage();
+      await fill(user, "1000");
+      await user.click(screen.getByRole("button", { name: "임시저장" }));
+      const alert = await screen.findByRole("alert");
+      expect(alert).toHaveTextContent(LOST);
+      const link = within(alert).getByRole("link", { name: "내 임시저장 새 탭에서 열기" });
+      expect(link).toHaveAttribute("href", "/ledger?status=draft&mine=1");
+      expect(link).toHaveAttribute("target", "_blank"); // what was typed stays here
+      expect(screen.getByRole("button", { name: "임시저장" })).toBeEnabled();
+      expect(notify).not.toHaveBeenCalled();
+    });
+
+    it("번호를 아는 거래면 그 거래를 여는 링크를 준다: 제출의 답을 못 받았을 때도, 수정의 답을 못 받았을 때도", async () => {
+      vi.mocked(submitTransaction).mockRejectedValueOnce(lost());
+      const user = userEvent.setup();
+      renderPage();
+      await fill(user, "1000");
+      await user.click(screen.getByRole("button", { name: "저장 후 제출" }));
+      await answer("증빙 없이 제출");
+      expect(await screen.findByText(LOST)).toBeInTheDocument();
+      expect(screen.getByRole("link", { name: "거래 #11 새 탭에서 열기" })).toHaveAttribute("href", "/ledger/11");
+      cleanup();
+      mountConfirm();
+      editable();
+      vi.mocked(saveDraft).mockRejectedValueOnce(lost());
+      renderPage(makeCtx(), "/ledger/7/edit");
+      await user.click(await screen.findByRole("button", { name: "임시저장" }));
+      expect(await screen.findByRole("link", { name: "거래 #7 새 탭에서 열기" })).toHaveAttribute("href", "/ledger/7");
+    });
+
+    it("DB가 거절한 것이면 그 이유만 말하고, 다시 누르면 앞의 말은 사라진다", async () => {
+      vi.mocked(saveDraft).mockRejectedValueOnce(new Error("이월금은 총무만 입력할 수 있습니다")).mockReturnValueOnce(new Promise(() => {}));
+      const user = userEvent.setup();
+      renderPage();
+      await fill(user, "1000");
+      await user.click(screen.getByRole("button", { name: "임시저장" }));
+      const alert = await screen.findByRole("alert");
+      expect(alert.textContent).toBe("이월금은 총무만 입력할 수 있습니다");
+      await user.click(screen.getByRole("button", { name: "임시저장" }));
+      expect(screen.queryByRole("alert")).toBeNull();
+    });
+
+    describe("이미 다른 화면으로 떠났어도 알림으로 말하고 갈 곳을 준다", () => {
+      /** Presses the button, leaves for the ledger, and then lets the held call fail. */
+      const leaveThenFail = async (held: { mockReturnValueOnce(p: Promise<never>): unknown }, error: Error, press: "임시저장" | "저장 후 제출", path = "/ledger/new") => {
+        let fail!: (e: Error) => void;
+        held.mockReturnValueOnce(new Promise<never>((_, r) => (fail = r)));
+        const user = userEvent.setup();
+        renderPage(makeCtx(), path);
+        if (path.endsWith("/edit")) await screen.findByLabelText("금액");
+        else await fill(user, "1000");
+        await user.click(screen.getByRole("button", { name: press }));
+        if (press === "저장 후 제출") await answer("증빙 없이 제출");
+        await waitFor(() => expect(held).toHaveBeenCalled());
+        await user.click(screen.getByRole("link", { name: "← 장부" }));
+        await act(async () => fail(error));
+        expect(notify).toHaveBeenCalledTimes(1);
+        const [text, options] = vi.mocked(notify).mock.calls[0];
+        act(() => options!.action!.onClick());
+        return [text, options!.action!.label];
+      };
+      beforeEach(() => {
+        vi.mocked(saveDraft).mockClear();
+        vi.mocked(submitTransaction).mockClear();
+      });
+
+      it("저장이 거절됐으면 아무것도 저장되지 않았으므로 작성 화면을 다시 연다", async () => {
+        expect(await leaveThenFail(vi.mocked(saveDraft), new Error("마감된 연도입니다"), "임시저장", "/ledger/new?like=7")).toEqual([
+          "거래를 저장하지 못했습니다. 마감된 연도입니다", "거래 작성 열기",
+        ]);
+        expect(await screen.findByLabelText("항목")).toHaveValue("2"); // with the same start as before
+      });
+
+      it("임시저장 뒤의 제출이 거절됐으면 어디까지 됐는지 말하고 그 거래를 연다", async () => {
+        expect(await leaveThenFail(vi.mocked(submitTransaction), new Error("제출할 수 없습니다"), "저장 후 제출")).toEqual([
+          "임시저장은 했지만 제출하지 못했습니다. 제출할 수 없습니다", "거래 #11 열기",
+        ]);
+        expect(screen.getByText("상세 화면")).toBeInTheDocument();
+      });
+
+      it("고치던 거래의 저장이 거절됐으면 그 거래를 연다", async () => {
+        editable();
+        expect(await leaveThenFail(vi.mocked(saveDraft), new Error("다른 임원이 먼저 처리했습니다"), "임시저장", "/ledger/7/edit")).toEqual([
+          "거래를 저장하지 못했습니다. 다른 임원이 먼저 처리했습니다", "거래 #7 열기",
+        ]);
+      });
+
+      it("답을 못 받았으면 못 했다고 하지 않고, 어느 연도 장부에서 확인할지 말한다", async () => {
+        expect(await leaveThenFail(vi.mocked(saveDraft), lost(), "임시저장")).toEqual([`2026년도 거래 저장: ${LOST}`, "내 임시저장 열기"]);
+        expect(screen.getByText("장부 화면 ?status=draft&mine=1")).toBeInTheDocument();
+        cleanup();
+        mountConfirm();
+        vi.mocked(notify).mockClear();
+        expect(await leaveThenFail(vi.mocked(submitTransaction), lost(), "저장 후 제출")).toEqual([`2026년도 거래 제출: ${LOST}`, "거래 #11 열기"]);
+      });
+
+      it("증빙을 올리지 못한 것도 말한다", async () => {
+        let fail!: (e: Error) => void;
+        vi.mocked(uploadEvidence).mockReturnValueOnce(new Promise((_, r) => (fail = r)));
+        const user = userEvent.setup();
+        renderPage();
+        await screen.findByLabelText("금액");
+        await user.upload(screen.getByLabelText(/증빙/), photo());
+        await screen.findByDisplayValue("12000");
+        await user.selectOptions(screen.getByLabelText("항목"), "2");
+        await user.type(screen.getByLabelText("적요"), "회의 간식");
+        await user.click(screen.getByRole("button", { name: "임시저장" }));
+        await waitFor(() => expect(uploadEvidence).toHaveBeenCalled());
+        await user.click(screen.getByRole("link", { name: "← 장부" }));
+        await act(async () => fail(new Error("증빙 파일을 올리지 못했습니다. 잠시 후 다시 시도해 주세요.")));
+        expect(notify).toHaveBeenCalledExactlyOnceWith(
+          "임시저장은 했지만 연결이나 증빙을 저장하지 못했습니다. 증빙 파일을 올리지 못했습니다. 잠시 후 다시 시도해 주세요.",
+          { action: { label: "거래 #11 열기", onClick: expect.any(Function) } },
+        );
+      });
     });
   });
 
