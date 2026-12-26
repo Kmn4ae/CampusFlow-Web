@@ -51,6 +51,7 @@ import ExtraEvidencesField, { draftKey, planEvidenceSync, type ExtraDraft } from
 import RefundCalculator from "../components/RefundCalculator";
 import StudentPicker from "../components/StudentPicker";
 import { useFrozenYear } from "../hooks/useFrozenYear";
+import { useLeaveWarning } from "../hooks/useLeaveWarning";
 import { REFUNDS_UNREAD, checkPaymentAgainstCohort, countedRefunds, openRefundWarning, studentFees } from "../lib/fees";
 import { receiptDate } from "../lib/receiptDate";
 import {
@@ -337,6 +338,13 @@ function TransactionForm({ ctx, year, data, editing }: { ctx: OrgContextValue; y
   useEffect(() => {
     if (isRefund && !amountTouched && refundResult) setAmount(refundResult.calculatedAmount > 0 ? String(refundResult.calculatedAmount) : "");
   }, [isRefund, amountTouched, refundResult?.calculatedAmount]); // eslint-disable-line react-hooks/exhaustive-deps
+  // What a reload would lose: whatever was entered since the row was last stored. An amount the calculator filled in is not an entry
+  const entered = [
+    kind, categoryId, eventId, correction, date, isRefund && !amountTouched ? null : amount, summary, counterparty, memo,
+    links, eventLinks, refundStudent, calc, adjust, extras, evidence,
+  ];
+  const [stored, setStored] = useState(entered);
+  useLeaveWarning(busy || entered.some((value, i) => value !== stored[i]));
   // Only the confirm dialog shows these rows: not worked out on every keystroke, and students are looked up in a Map, not scanned per link
   const studentById = useMemo(() => new Map((fee?.students ?? []).map((s) => [s.id, s])), [fee?.students]);
   const dialogRows: DialogRow[] = !confirming
@@ -662,6 +670,7 @@ function TransactionForm({ ctx, year, data, editing }: { ctx: OrgContextValue; y
         from?.focus();
         return;
       }
+      setStored(entered); // the row holds all of it: only its submission can still fail
       if (thenSubmit) await submitTransaction(newId);
       notify(thenSubmit ? "제출했습니다." : "임시저장했습니다.");
       if (active.current) navigate(`/ledger/${newId}`);

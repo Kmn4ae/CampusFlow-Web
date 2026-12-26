@@ -196,6 +196,9 @@ export default function SettingsPage({ ctx }: { ctx: OrgContextValue }) {
   useEffect(() => {
     if (location.hash === "#officers") setTab("officers");
   }, [location.hash, location.key]);
+  // Once opened it stays under the other tabs: an invite link that was just made can be read nowhere else
+  const [officersOpened, setOfficersOpened] = useState(false);
+  if (tab === "officers" && !officersOpened) setOfficersOpened(true);
   const orgId = organization?.id;
   const yearId = year?.id;
   const [data, setData] = useState<Loaded | null>(null);
@@ -282,7 +285,7 @@ export default function SettingsPage({ ctx }: { ctx: OrgContextValue }) {
       <PageHeader title="설정" />
       <Tabs label="설정" tabs={TABS.map(([id, label]) => ({ id, label }))} value={tab} onChange={setTab} idPrefix="tab-" panelId="settings-panel" />
       {actionError && <Alert tone="danger" role="alert">{actionError}</Alert>}
-      <div role="tabpanel" id="settings-panel" aria-labelledby={`tab-${tab}`} className="space-y-6">
+      <div role="tabpanel" id="settings-panel" aria-labelledby={`tab-${tab}`}>
         {tab === "basic" && (
           <Card>
             <dl className="grid grid-cols-1 gap-y-2 text-sm sm:grid-cols-[10rem_1fr]">
@@ -322,9 +325,9 @@ export default function SettingsPage({ ctx }: { ctx: OrgContextValue }) {
               />
             </div>
           ))}
-        {tab === "officers" && (
-          <div className="space-y-6">
-            <OfficersPanel ctx={ctx} />
+        {officersOpened && (
+          <div hidden={tab !== "officers"} className="space-y-6">
+            <OfficersPanel ctx={ctx} shown={tab === "officers"} />
             <section aria-label="역할" className="space-y-3">
               <h3 className="text-base font-semibold text-ink">역할</h3>
               <Table>

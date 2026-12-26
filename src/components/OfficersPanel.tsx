@@ -24,10 +24,11 @@ import FormField from "./ui/FormField";
 import { Table, Td, Th } from "./ui/Table";
 import Textarea from "./ui/Textarea";
 
-export default function OfficersPanel({ ctx }: { ctx: OrgContextValue }) {
+/** `shown`: false while another settings tab lies over it. It is read again when it comes back. */
+export default function OfficersPanel({ ctx, shown = true }: { ctx: OrgContextValue; shown?: boolean }) {
   if (!ctx.year) return <p className="text-sm text-ink-muted">선택된 회계연도가 없습니다.</p>;
   // A year has a panel of its own: no list, half-written reason, error or late answer reaches the next one
-  return <YearOfficers key={ctx.year.id} ctx={ctx} year={ctx.year} />;
+  return <YearOfficers key={ctx.year.id} ctx={ctx} year={ctx.year} shown={shown} />;
 }
 
 const nameOf = (o: Officer) => o.fullName ?? "이름 미등록";
@@ -36,7 +37,7 @@ const brief = (reason: string) => {
   return chars.length > 100 ? `${chars.slice(0, 100).join("")}…` : reason;
 };
 
-function YearOfficers({ ctx, year }: { ctx: OrgContextValue; year: FiscalYear }) {
+function YearOfficers({ ctx, year, shown }: { ctx: OrgContextValue; year: FiscalYear; shown: boolean }) {
   const { roles, userId } = ctx;
   const [tick, setTick] = useState(0);
   const [officers, setOfficers] = useState<Officer[] | null>(null);
@@ -61,6 +62,12 @@ function YearOfficers({ ctx, year }: { ctx: OrgContextValue; year: FiscalYear })
     clearDbCache();
     setTick((n) => n + 1);
   }, []);
+
+  const wasShown = useRef(shown);
+  useEffect(() => {
+    if (shown && !wasShown.current) reload();
+    wasShown.current = shown;
+  }, [shown, reload]);
 
   // Read again under what is on the screen: emptying it would take away the invite link that is shown only once.
   // Officers and removals are set together, so the invites never see a seat emptied without the removal that emptied it.
