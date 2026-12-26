@@ -118,7 +118,7 @@ function AuthedApp() {
           <InviteRoute>
             {session ? (
               <Suspense fallback={<Spinner />}>
-                <InviteAcceptPage key={session.user.id} email={session.user.email ?? ""} onSignOut={() => void signOut()} />
+                <InviteAcceptPage key={session.user.id} userId={session.user.id} email={session.user.email ?? ""} onSignOut={() => void signOut()} />
               </Suspense>
             ) : (
               login(INVITE_LOGIN)

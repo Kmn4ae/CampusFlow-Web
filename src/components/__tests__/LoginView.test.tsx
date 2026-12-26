@@ -22,6 +22,28 @@ describe("LoginView Google", () => {
   });
 });
 
+describe("LoginView 앱 안의 브라우저", () => {
+  const NOTICE = /앱 내 브라우저에서는 Google 로그인이 차단될 수 있습니다/;
+  const asked = (userAgent: string) => vi.spyOn(navigator, "userAgent", "get").mockReturnValue(userAgent);
+
+  it("카카오톡에서 열리면 Google 버튼 바로 위에 다른 브라우저로 열라고 알리고, 버튼은 막지 않는다", () => {
+    asked("Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Mobile/15E148 KAKAOTALK 11.2.0");
+    render(<LoginView onSignIn={vi.fn()} onGoogleSignIn={vi.fn()} invitation="초대 안내" />);
+    const google = screen.getByRole("button", { name: "Google로 로그인 · 시작하기" });
+    expect(google.previousElementSibling).toHaveTextContent(
+      "카카오톡 등 앱 내 브라우저에서는 Google 로그인이 차단될 수 있습니다. 화면 메뉴(⋮)에서 '다른 브라우저로 열기(Safari/Chrome)'로 열어 주세요.",
+    );
+    expect(google).toBeEnabled();
+    expect(screen.getByText("초대 안내")).toBeInTheDocument();
+  });
+
+  it("보통 브라우저에서는 그 말이 없다", () => {
+    asked("Mozilla/5.0 (iPhone; CPU iPhone OS 18_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.1 Mobile/15E148 Safari/604.1");
+    render(<LoginView onSignIn={vi.fn()} onGoogleSignIn={vi.fn()} />);
+    expect(screen.queryByText(NOTICE)).toBeNull();
+  });
+});
+
 describe("LoginView 이메일", () => {
   it("한 화면에서 이메일 로그인과 Google 시작을 주고, 처음 온 사람에게 초대 순서를 알린다(회원가입 탭은 없다)", () => {
     render(<LoginView onSignIn={vi.fn()} onGoogleSignIn={vi.fn()} />);

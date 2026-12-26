@@ -5,6 +5,7 @@ import Button from "./ui/Button";
 import Card from "./ui/Card";
 import FormField from "./ui/FormField";
 import Input from "./ui/Input";
+import { isInAppBrowser } from "../lib/inAppBrowser";
 
 const GoogleMark = () => (
   <svg viewBox="0 0 48 48" className="h-4 w-4" aria-hidden>
@@ -70,6 +71,11 @@ export default function LoginView({
           {error && <Alert tone="danger" role="alert">{error}</Alert>}
           <div className="space-y-2">
             <Button type="submit" variant="primary" loading={pending} className="w-full">이메일 로그인</Button>
+            {isInAppBrowser(navigator.userAgent) && (
+              <Alert tone="warning">
+                카카오톡 등 앱 내 브라우저에서는 Google 로그인이 차단될 수 있습니다. 화면 메뉴(⋮)에서 '다른 브라우저로 열기(Safari/Chrome)'로 열어 주세요.
+              </Alert>
+            )}
             <Button disabled={pending} onClick={() => void run(onGoogleSignIn)} className="w-full">
               <GoogleMark />
               Google로 로그인 · 시작하기
