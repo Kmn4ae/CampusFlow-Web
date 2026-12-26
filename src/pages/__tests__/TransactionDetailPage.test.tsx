@@ -1,22 +1,25 @@
 import { act, cleanup, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter, Route, Routes } from "react-router";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   cancelTransaction, clearDuplicate, listCategories, listEvents, listPaymentLinks, loadFeeData, loadTransactionDetail, rejectTransaction, requestVoid,
   signTransaction, studentsByIds, submitTransaction,
 } from "../../lib/db/ledger";
 import { cached } from "../../lib/db/cache";
+import { STATUS_LABELS } from "../../lib/ledgerFormat";
 import { listEventLinks, participantsByIds } from "../../lib/db/events";
+import { listYearOfficers } from "../../lib/db/org";
 import { getRefundLink, listLinkHistory, listTransactionEvidences } from "../../lib/db/refunds";
 import { answer, mountConfirm } from "../../test/confirm";
-import { makeCtx, year } from "../../test/orgFixtures";
+import { makeCtx, officer, role, year } from "../../test/orgFixtures";
 import type { FeeData, Transaction, TransactionAction, TransactionDetail } from "../../types/ledger";
 import { notify } from "../../components/Toast";
 import TransactionDetailPage from "../TransactionDetailPage";
 
 vi.mock("../../lib/db/ledger");
 vi.mock("../../lib/db/events");
+vi.mock("../../lib/db/org");
 vi.mock("../../lib/db/refunds");
 vi.mock("../../components/EvidenceView", () => ({ default: ({ path }: { path: string }) => <p>증빙 보기 {path}</p> }));
 vi.mock("../../components/Toast");
@@ -46,6 +49,7 @@ function renderPage(ctx = makeCtx()) {
 
 beforeEach(() => {
   mountConfirm();
+  vi.mocked(listYearOfficers).mockReset().mockResolvedValue([]);
   vi.mocked(getRefundLink).mockResolvedValue(null);
   vi.mocked(listTransactionEvidences).mockResolvedValue([]);
   vi.mocked(listLinkHistory).mockResolvedValue([]);
@@ -214,6 +218,50 @@ describe("TransactionDetailPage", () => {
     it("경고에 적힌 번호와 맞춰 볼 수 있게 거래 번호를 보인다", async () => {
       await open({});
       expect(screen.getByText("거래 번호").nextSibling).toHaveTextContent("#7");
+    });
+  });
+
+  describe("결재 차례의 경과와 기한", () => {
+    const DAY = 24 * 60 * 60 * 1000;
+    const officers = [
+      officer(1, role(1, "총무", { can_confirm: true }), "김총무"),
+      officer(2, role(2, "학회장", { can_approve: true }), "이학회장"),
+      officer(3, role(3, "부학회장", { can_proxy_approve: true }), "박부학회장"),
+    ];
+    const open = async (over: Partial<Transaction>) => {
+      vi.mocked(loadTransactionDetail).mockResolvedValue(detail([], { tx: { ...tx, evidence_path: "u1/evidence/a.jpg", ...over } }));
+      renderPage();
+      const label = await screen.findByText("상태");
+      return label.nextElementSibling!;
+    };
+    beforeEach(() => void vi.spyOn(Date, "now").mockReturnValue(Date.parse("2026-12-24T14:30:00Z")));
+    afterEach(() => vi.mocked(Date.now).mockRestore());
+
+    it("승인 대기는 지난 날수와 기한 날짜(한국 시각)를, 확인 대기는 기한이 승인 대기부터라는 것을 적는다", async () => {
+      expect(await open({ stage_entered_at: "2026-12-22T14:00:00+00:00" })).toHaveTextContent("승인 대기2일 경과 · 기한 3일 (2026-12-25 23:00까지)");
+      expect(screen.queryByText("기한 지남")).toBeNull();
+      cleanup();
+      expect(await open({ status: "confirming", stage_entered_at: "2026-12-10T14:00:00+00:00" })).toHaveTextContent("확인 대기14일 경과 · 기한 3일은 승인 대기부터 셉니다");
+      expect(screen.queryByText("기한 지남")).toBeNull();
+      expect(listYearOfficers).not.toHaveBeenCalled();
+    });
+
+    it("기한을 넘기면 알리고, 감사할 수 있는 거래면 무엇을 해야 하는지까지 말한다", async () => {
+      vi.mocked(listYearOfficers).mockResolvedValue(officers);
+      const late = { stage_entered_at: new Date(Date.now() - 3 * DAY).toISOString(), author_id: "u1" };
+      expect(await open(late)).toHaveTextContent(/3일 경과 · 기한 3일 .*기한 지남$/);
+      expect(await screen.findByText("승인 기한을 넘겨 감사 확인 대상입니다. 총무와 부학회장이 모두 감사 확인하면 장부에 반영됩니다.")).toBeInTheDocument();
+      cleanup();
+      expect(await open({ ...late, author_id: "u2" })).toHaveTextContent(/기한 지남$/); // the approver wrote it: nobody can audit
+      await act(async () => {});
+      expect(screen.queryByText(/감사 확인 대상/)).toBeNull();
+    });
+
+    it("결정된 거래와 임시저장에는 없다", async () => {
+      for (const status of ["draft", "approved", "rejected"] as const) {
+        expect((await open({ status, stage_entered_at: "2026-12-10T14:00:00+00:00" })).textContent).toBe(STATUS_LABELS[status]);
+        cleanup();
+      }
     });
   });
 
@@ -493,12 +541,70 @@ describe("TransactionDetailPage", () => {
       expect(screen.queryByLabelText("학생 환불")).not.toBeInTheDocument();
     });
 
-    describe("임시저장한 환불의 제출", () => {
-      const refunds = (...rows: [number, number, FeeData["openRefunds"][number]["status"]][]): FeeData => ({
-        students: [], fees: [], payments: [], entries: [], refundEntries: [],
-        refunds: rows.map(([transaction_id, student_id]) => ({ transaction_id, student_id }) as FeeData["refunds"][number]),
-        openRefunds: rows.map(([id, , status]) => ({ id, amount: 30000, status, replaces_id: null })),
+    const refunds = (...rows: [number, number, FeeData["openRefunds"][number]["status"]][]): FeeData => ({
+      students: [], fees: [], payments: [], entries: [], refundEntries: [],
+      refunds: rows.map(([transaction_id, student_id]) => ({ transaction_id, student_id }) as FeeData["refunds"][number]),
+      openRefunds: rows.map(([id, , status]) => ({ id, amount: 30000, status, replaces_id: null })),
+    });
+
+    describe("검토하는 임원이 보는 다른 환불", () => {
+      const warned = () => within(screen.getByLabelText("학생 환불")).queryByRole("status");
+      const open = async (over: Partial<Transaction>, ctx = makeCtx({ userId: "u2" })) => {
+        vi.mocked(loadTransactionDetail).mockResolvedValue(detail(["approve", "reject"], { tx: { ...refundTx, ...over } }));
+        renderPage(ctx);
+        await screen.findByRole("heading", { name: "이 거래 처리" });
+        await act(async () => {});
+      };
+      beforeEach(() => void vi.mocked(loadFeeData).mockReset().mockResolvedValue(refunds([7, 3, "approving"], [41, 3, "confirming"], [42, 3, "rejected"], [43, 9, "approving"])));
+
+      it("승인·확인을 기다리는 환불이면 같은 학생의 대기·반려 환불을 본문에 알린다(자신과 다른 학생의 것은 빼고)", async () => {
+        for (const status of ["approving", "confirming"] as const) {
+          await open({ status });
+          expect(warned()).toHaveTextContent(
+            "승인 대기 중인 환불 1건 (총 30,000원)이 있습니다. 이미 송금했는지 확인해 주세요. 반려된 환불 1건 (총 30,000원)도 있습니다. 거래 번호: #41, #42",
+          );
+          expect(warned()).toHaveClass("text-warning");
+          cleanup();
+        }
       });
+
+      it("다른 환불이 없으면 조용하고, 읽지 못하면 확인하지 못했다고 말하며 거래는 그대로 보인다", async () => {
+        vi.mocked(loadFeeData).mockResolvedValue(refunds([7, 3, "approving"], [43, 9, "approving"]));
+        await open({ status: "approving" });
+        expect(warned()).toBeNull();
+        cleanup();
+        vi.mocked(loadFeeData).mockRejectedValue(new Error("down"));
+        await open({ status: "approving" });
+        expect(warned()).toHaveTextContent("이 학생의 다른 환불이 있는지 확인하지 못했습니다.");
+        expect(screen.getByRole("button", { name: "승인" })).toBeEnabled();
+      });
+
+      it("이미 결정된 환불·취소 요청과 명단을 읽을 수 없는 사람에게는 읽지도 않는다", async () => {
+        await open({ status: "approved" });
+        cleanup();
+        await open({ status: "approving", action: "void" });
+        cleanup();
+        await open({ status: "approving" }, makeCtx({ userId: "u2", canReadRoster: false }));
+        expect(loadFeeData).not.toHaveBeenCalled();
+      });
+
+      it("다른 거래로 넘어가면 앞 거래의 경고가 남지 않는다", async () => {
+        await open({ status: "approving" });
+        expect(warned()).not.toBeNull();
+        cleanup();
+        vi.mocked(loadTransactionDetail).mockImplementation(async (id) => detail([], { tx: { ...refundTx, id, status: "approving", replaces_id: id === 7 ? 41 : null } }));
+        vi.mocked(loadFeeData).mockResolvedValueOnce(refunds([41, 3, "approving"])).mockReturnValue(new Promise(() => {}));
+        renderPage();
+        const original = await screen.findByRole("link", { name: "원본 보기" });
+        await waitFor(() => expect(warned()).not.toBeNull());
+        await userEvent.click(original);
+        await waitFor(() => expect(screen.queryByRole("link", { name: "원본 보기" })).toBeNull());
+        await screen.findByLabelText("학생 환불");
+        expect(warned()).toBeNull();
+      });
+    });
+
+    describe("임시저장한 환불의 제출", () => {
       const open = async () => {
         renderPage();
         return screen.findByRole("button", { name: "제출" });

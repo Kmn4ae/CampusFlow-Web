@@ -29,6 +29,7 @@ import {
   lacksEvidence,
   noEvidenceQuestion,
 } from "../lib/ledgerFormat";
+import { auditable, waitOf } from "../lib/approval";
 import { clearDbCache } from "../lib/db/cache";
 import { listEventLinks, participantsByIds } from "../lib/db/events";
 import { getRefundLink, listLinkHistory, listTransactionEvidences } from "../lib/db/refunds";
@@ -46,6 +47,7 @@ import FormField from "../components/ui/FormField";
 import PageHeader from "../components/ui/PageHeader";
 import Textarea from "../components/ui/Textarea";
 import { STATUS_TONES } from "../components/statusTones";
+import { useYearOfficers } from "../hooks/useYearOfficers";
 import type {
   AuditLogEntry,
   Category,
@@ -142,6 +144,27 @@ export default function TransactionDetailPage({ ctx }: { ctx: OrgContextValue })
       stale = true;
     };
   }, [id, orgId, yearId, tick, roster]);
+
+  // How long a submitted row has waited, and until when. Who holds the seats matters only once it is overdue
+  const overdueDays = ctx.organization?.overdue_days ?? 0;
+  const wait = detail ? waitOf(detail.tx, overdueDays) : null;
+  const officers = useYearOfficers(ctx, wait?.late === true);
+
+  // A refund under review: the same student's other refunds, which the paid amount does not show. Apart from the row, which does not wait for it
+  const reviewed =
+    detail?.tx.action === "record" && (detail.tx.status === "confirming" || detail.tx.status === "approving") ? refundInfo?.refund?.student_id : undefined;
+  const [otherRefunds, setOtherRefunds] = useState<string | null>(null);
+  useEffect(() => {
+    setOtherRefunds(null);
+    if (orgId == null || reviewed == null) return;
+    let stale = false;
+    loadFeeData(orgId)
+      .then((d) => openRefundWarning(d, reviewed, Number(id)), () => REFUNDS_UNREAD)
+      .then((warning) => !stale && setOtherRefunds(warning));
+    return () => {
+      stale = true;
+    };
+  }, [orgId, id, reviewed]);
 
   // Another token with every row, organization and year, and once the screen is left: what was read for one is never asked on the next
   const here = useRef({});
@@ -322,11 +345,26 @@ export default function TransactionDetailPage({ ctx }: { ctx: OrgContextValue })
             <div key={k} className="contents">
               <dt className="text-ink-muted">{k}</dt>
               <dd className={`min-w-0 break-words tabular-nums ${k === "금액" ? `font-semibold ${amountColor}` : "text-ink"}`}>
-                {k === "상태" ? <Badge tone={STATUS_TONES[tx.status]}>{v}</Badge> : v}
+                {k === "상태" ? (
+                  <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                    <Badge tone={STATUS_TONES[tx.status]}>{v}</Badge>
+                    {wait && (
+                      <span className="text-ink-muted">
+                        {wait.elapsed} · {wait.deadline ? `기한 ${overdueDays}일 (${kstText(wait.deadline)}까지)` : `기한 ${overdueDays}일은 승인 대기부터 셉니다`}
+                      </span>
+                    )}
+                    {wait?.late && <Badge tone="danger">기한 지남</Badge>}
+                  </span>
+                ) : (
+                  v
+                )}
               </dd>
             </div>
           ))}
         </dl>
+        {wait?.late && officers && auditable(tx, officers) && (
+          <Alert tone="warning">승인 기한을 넘겨 감사 확인 대상입니다. 총무와 부학회장이 모두 감사 확인하면 {effect}.</Alert>
+        )}
         {tx.rejected_reason && <Alert tone="danger">반려 사유: {tx.rejected_reason}</Alert>}
         {tx.evidence_total != null && tx.evidence_total !== tx.amount && (
           <p role="status" className="text-sm text-warning">
@@ -352,7 +390,7 @@ export default function TransactionDetailPage({ ctx }: { ctx: OrgContextValue })
       {bare && <Alert tone="warning"><b className="font-medium">증빙 없음</b> · 이 지출에는 영수증 등 증빙이 붙어 있지 않습니다.</Alert>}
       {refundError && <Alert tone="danger" role="alert">환불 정보를 불러오지 못했습니다.</Alert>}
       {refundInfo && tx.action === "record" && (refundInfo.refund || refundInfo.evidences.length > 0) && (
-        <RefundSection info={refundInfo} amount={tx.amount} />
+        <RefundSection info={refundInfo} amount={tx.amount} warning={otherRefunds} />
       )}
       {/* A void row (취소 요청) never has links: "없습니다" there would read as if the original had none */}
       {links && tx.action === "record" && (links.links.length > 0 || categories.some((c) => c.id === tx.category_id && c.student_fee)) && (
@@ -475,8 +513,8 @@ export default function TransactionDetailPage({ ctx }: { ctx: OrgContextValue })
   );
 }
 
-/** The refund: who, why, the calculation against the amount actually paid, and the extra documents. */
-function RefundSection({ info, amount }: { info: Awaited<ReturnType<typeof loadRefund>>; amount: number }) {
+/** The refund: who, why, the calculation against the amount actually paid, the student's other refunds, and the extra documents. */
+function RefundSection({ info, amount, warning }: { info: Awaited<ReturnType<typeof loadRefund>>; amount: number; warning: string | null }) {
   const { refund, evidences, student } = info;
   const snap = refund?.applied_rule_snapshot ?? {};
   const adjustment = typeof snap.reason === "string" ? snap.reason : "";
@@ -507,6 +545,7 @@ function RefundSection({ info, amount }: { info: Awaited<ReturnType<typeof loadR
               </>
             )}
           </dl>
+          {warning && <Alert tone="warning" role="status">{warning}</Alert>}
         </>
       )}
       {evidences.length > 0 && (
