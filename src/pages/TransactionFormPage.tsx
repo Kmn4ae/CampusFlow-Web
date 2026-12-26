@@ -339,13 +339,14 @@ function TransactionForm({ ctx, year, data, editing }: { ctx: OrgContextValue; y
   useEffect(() => {
     if (isRefund && !amountTouched && refundResult) setAmount(refundResult.calculatedAmount > 0 ? String(refundResult.calculatedAmount) : "");
   }, [isRefund, amountTouched, refundResult?.calculatedAmount]); // eslint-disable-line react-hooks/exhaustive-deps
-  // What a reload would lose: whatever was entered since the row was last stored. An amount the calculator filled in is not an entry
+  // What a reload would lose: whatever was entered since the row was last stored, also a photo still being converted. An amount the
+  // calculator filled in is not an entry
   const entered = [
     kind, categoryId, eventId, correction, date, isRefund && !amountTouched ? null : amount, summary, counterparty, memo,
     links, eventLinks, refundStudent, calc, adjust, extras, evidence,
   ];
   const [stored, setStored] = useState(entered);
-  useLeaveWarning(busy || entered.some((value, i) => value !== stored[i]));
+  useLeaveWarning(busy || converting || extraBusy || entered.some((value, i) => value !== stored[i]));
   // Only the confirm dialog shows these rows: not worked out on every keystroke, and students are looked up in a Map, not scanned per link
   const studentById = useMemo(() => new Map((fee?.students ?? []).map((s) => [s.id, s])), [fee?.students]);
   const dialogRows: DialogRow[] = !confirming

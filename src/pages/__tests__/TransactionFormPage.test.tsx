@@ -885,6 +885,7 @@ describe("TransactionFormPage", () => {
       ["환불 계산", 8, (u) => u.type(screen.getByLabelText("등록한 학기 수"), "2")],
       ["조정 사유", 8, (u) => u.type(screen.getByLabelText("조정 사유"), "가")],
       ["추가 증빙", 8, (u) => u.click(screen.getByRole("button", { name: "떼기" }))],
+      ["변환 중인 추가 증빙", 8, async (u) => (vi.mocked(heicToJpeg).mockReturnValue(new Promise(() => {})), u.upload(screen.getByLabelText("추가 증빙 파일"), new File(["h"], "서류.heic")))],
     ])("저장된 거래를 열어 %s만 바꿔도 묻는다", async (_, category_id, change) => {
       const income = (id: number, over: Partial<Category>): Category => ({ ...refundCat, id, kind: "income", name: `수입 ${id}`, student_refund: false, ...over });
       vi.mocked(listCategories).mockResolvedValue([...cats, income(4, { student_fee: true }), income(6, { event_fee: true }), refundCat]);
@@ -912,6 +913,22 @@ describe("TransactionFormPage", () => {
       expect(asks()).toBe(false);
       await change(userEvent.setup());
       expect(asks()).toBe(true);
+    });
+
+    it("고른 아이폰 사진을 변환하는 동안에도 묻고, 변환이 실패하거나 그 사진을 떼면 묻지 않는다", async () => {
+      let fail!: (e: Error) => void;
+      vi.mocked(heicToJpeg).mockReturnValueOnce(new Promise((_, reject) => (fail = reject))).mockReturnValueOnce(new Promise(() => {}));
+      const user = userEvent.setup();
+      renderPage();
+      await screen.findByLabelText("금액");
+      await user.upload(screen.getByLabelText(/증빙/), new File(["h"], "a.heic"));
+      expect(asks()).toBe(true);
+      await act(async () => fail(new Error("사진을 변환하지 못했습니다.")));
+      expect(asks()).toBe(false);
+      await user.upload(screen.getByLabelText(/증빙/), new File(["h"], "b.heic"));
+      expect(asks()).toBe(true);
+      await user.click(screen.getByRole("button", { name: "증빙 떼기" }));
+      expect(asks()).toBe(false);
     });
 
     it("저장하는 동안에는 묻고, 저장이 끝나 상세로 넘어가면 묻지 않는다", async () => {
