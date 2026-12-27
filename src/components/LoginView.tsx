@@ -1,8 +1,7 @@
 import { useState, type FormEvent } from "react";
 import Alert from "./ui/Alert";
-import BrandMark from "./ui/BrandMark";
 import Button from "./ui/Button";
-import Card from "./ui/Card";
+import EntryCard from "./ui/EntryCard";
 import FormField from "./ui/FormField";
 import Input from "./ui/Input";
 import { isInAppBrowser } from "../lib/inAppBrowser";
@@ -50,44 +49,34 @@ export default function LoginView({
   }
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-surface p-4">
-      <Card className="w-full max-w-sm sm:p-8">
-        <form onSubmit={submit} className="space-y-5">
-          <div className="flex flex-col items-center gap-3 text-center">
-            <BrandMark className="h-11 w-11 text-2xl" />
-            <div className="space-y-1">
-              <h1 className="text-xl font-semibold tracking-tight text-ink">CampusFlow 로그인</h1>
-              <p className="text-sm text-ink-muted">학생회 장부와 승인, 결산을 한곳에서 관리합니다.</p>
-            </div>
-          </div>
-          {invitation && <Alert>{invitation}</Alert>}
-          {notice && <Alert tone="warning" role="status">{notice}</Alert>}
-          <FormField label="이메일" id="email" required>
-            <Input type="email" name="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} />
-          </FormField>
-          <FormField label="비밀번호" id="password" required>
-            <Input type="password" name="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
-          </FormField>
-          {error && <Alert tone="danger" role="alert">{error}</Alert>}
-          <div className="space-y-2">
-            <Button type="submit" variant="primary" loading={pending} className="w-full">이메일 로그인</Button>
-            {isInAppBrowser(navigator.userAgent) && (
-              <Alert tone="warning">
-                카카오톡 등 앱 내 브라우저에서는 Google 로그인이 차단될 수 있습니다. 화면 메뉴(⋮)에서 '다른 브라우저로 열기(Safari/Chrome)'로 열어 주세요.
-              </Alert>
-            )}
-            <Button disabled={pending} onClick={() => void run(onGoogleSignIn)} className="w-full">
-              <GoogleMark />
-              Google로 로그인 · 시작하기
-            </Button>
-          </div>
-          {!invitation && (
-            <p className="text-balance break-keep text-center text-xs text-ink-muted">
-              처음이라면 Google 계정으로 시작한 뒤, 소속 조직에서 보낸 초대 링크를 열어 참여해 주세요.
-            </p>
+    <EntryCard
+      title="CampusFlow 로그인"
+      subtitle="학생회 장부와 승인, 결산을 한곳에서 관리합니다."
+      foot={!invitation && "처음이라면 Google 계정으로 시작한 뒤, 소속 조직에서 보낸 초대 링크를 열어 참여해 주세요."}
+    >
+      <form onSubmit={submit} className="space-y-4">
+        {invitation && <Alert>{invitation}</Alert>}
+        {notice && <Alert tone="warning" role="status">{notice}</Alert>}
+        <FormField label="이메일" id="email" required>
+          <Input type="email" name="email" autoComplete="email" value={email} onChange={(e) => setEmail(e.target.value)} />
+        </FormField>
+        <FormField label="비밀번호" id="password" required>
+          <Input type="password" name="password" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} />
+        </FormField>
+        {error && <Alert tone="danger" role="alert">{error}</Alert>}
+        <div className="space-y-2">
+          <Button type="submit" variant="primary" loading={pending} className="w-full">이메일 로그인</Button>
+          {isInAppBrowser(navigator.userAgent) && (
+            <Alert tone="warning">
+              카카오톡 등 앱 내 브라우저에서는 Google 로그인이 차단될 수 있습니다. 화면 메뉴(⋮)에서 '다른 브라우저로 열기(Safari/Chrome)'로 열어 주세요.
+            </Alert>
           )}
-        </form>
-      </Card>
-    </main>
+          <Button disabled={pending} onClick={() => void run(onGoogleSignIn)} className="w-full">
+            <GoogleMark />
+            Google로 로그인 · 시작하기
+          </Button>
+        </div>
+      </form>
+    </EntryCard>
   );
 }

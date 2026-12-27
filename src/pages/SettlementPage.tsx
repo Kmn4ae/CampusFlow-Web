@@ -187,14 +187,14 @@ export default function SettlementPage({ ctx }: { ctx: OrgContextValue }) {
     <div className="space-y-6">
       <div className="space-y-6 break-words break-keep print:hidden">
         <PageHeader title="결산" />
-        <Card className="flex flex-wrap items-end gap-3">
-          <FormField label="시작일" className="w-40">
-            <Input type="date" value={period.from} min={year.starts_on} max={year.ends_on} onChange={(e) => setPeriod({ from: e.target.value })} />
+        <Card padded={false} className="grid grid-cols-2 gap-x-2 gap-y-3 p-3 sm:flex sm:flex-wrap sm:items-center sm:gap-x-4">
+          <FormField label="시작일" labelAt="side">
+            <Input type="date" className="sm:w-40" value={period.from} min={year.starts_on} max={year.ends_on} onChange={(e) => setPeriod({ from: e.target.value })} />
           </FormField>
-          <FormField label="종료일" className="w-40">
-            <Input type="date" value={period.to} min={year.starts_on} max={year.ends_on} onChange={(e) => setPeriod({ to: e.target.value })} />
+          <FormField label="종료일" labelAt="side">
+            <Input type="date" className="sm:w-40" value={period.to} min={year.starts_on} max={year.ends_on} onChange={(e) => setPeriod({ to: e.target.value })} />
           </FormField>
-          <Button onClick={() => setParams({}, { replace: true })}>연도 전체</Button>
+          <Button className="w-fit" onClick={() => setParams({}, { replace: true })}>연도 전체</Button>
         </Card>
         {problem && <Alert tone="danger" role="alert">{problem}</Alert>}
         {loadError && tab !== "public" && <Alert tone="danger" role="alert">{loadError}</Alert>}

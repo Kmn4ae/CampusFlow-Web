@@ -28,8 +28,8 @@ function Bars({ title, rows, color }: { title: string; rows: BarRow[]; color: st
             }`}
           >
             <span className="truncate text-ink-muted">{r.label}</span>
-            <span className="h-3 rounded bg-surface-muted">
-              <span className={`block h-3 rounded ${color}`} style={{ width: `${(Math.abs(r.value) / max) * 100}%` }} />
+            <span className="h-2 rounded-xs bg-surface-muted">
+              <span className={`block h-2 rounded-xs ${color}`} style={{ width: `${(Math.abs(r.value) / max) * 100}%` }} />
             </span>
             <span className="text-right tabular-nums text-ink">{formatWon(r.value)}</span>
             {shares && <span className="text-right tabular-nums text-ink-subtle">{pct(r.share)}</span>}
@@ -197,7 +197,7 @@ export default function LedgerDetail({
   } else {
     body = entries.length === 0 ? <Empty text="승인된 거래가 없습니다." /> : <BalanceLine rows={months} />;
     summary = entries.length > 0 && (
-      <Table className="[&_td]:px-2 [&_th]:px-2" aria-label="월별 수입·지출 요약">
+      <Table className="max-sm:[&_td]:px-2 max-sm:[&_th]:px-2" aria-label="월별 수입·지출 요약">
         <thead>
           <tr>
             <Th>월</Th>

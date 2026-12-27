@@ -1011,15 +1011,15 @@ function SubmitDialog(props: {
       onMouseDown={(e) => e.preventDefault()} // the keyboard stays on the buttons wherever the mouse goes
       // The second click of a double click on 저장 후 제출 lands here too: it does not cancel
       onClick={(e) => e.target === e.currentTarget && !busy && performance.now() - shownAt > TOO_SOON && onCancel()}
-      className="fixed inset-0 z-50 flex items-center justify-center overflow-hidden overscroll-contain bg-black/40 p-4 print:hidden"
+      className="fixed inset-0 z-50 flex items-center justify-center overflow-hidden overscroll-contain bg-ink/40 p-4 print:hidden"
     >
-      <div ref={card} role="dialog" aria-modal="true" aria-labelledby="fee-submit-title" className="max-h-[90dvh] w-full max-w-md space-y-3 overflow-y-auto overscroll-contain rounded-2xl bg-card p-4 text-sm text-ink shadow-lg">
+      <div ref={card} role="dialog" aria-modal="true" aria-labelledby="fee-submit-title" className="max-h-[90dvh] w-full max-w-md space-y-3 overflow-y-auto overscroll-contain rounded-lg border border-line bg-card p-5 text-sm text-ink shadow-xl">
         <h3 id="fee-submit-title" className="text-base font-semibold text-ink">{props.title}</h3>
         <p className="tabular-nums">
           {props.date} · {formatWon(props.amount)}
         </p>
         {props.rows.length > 0 ? (
-          <ul tabIndex={0} aria-label={props.listLabel} className="focus-ring max-h-60 space-y-1 overflow-y-auto rounded-lg border border-surface-muted p-2 text-ink-muted">
+          <ul tabIndex={0} aria-label={props.listLabel} className="focus-ring max-h-60 space-y-1 overflow-y-auto rounded-md border border-line px-3 py-2 text-ink-muted">
             {props.rows.map((r) => (
               <li key={r.key} className="flex justify-between gap-2">
                 <span>{r.label}</span>

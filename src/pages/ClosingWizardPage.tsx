@@ -644,7 +644,7 @@ function History({ closings, names }: { closings: FiscalYearClosing[]; names: Ma
       <Table>
         <thead>
           <tr>
-            <Th numeric>요청</Th>
+            <Th numeric className="w-px">요청</Th>
             <Th>상태</Th>
             <Th>요청자</Th>
             <Th>처리</Th>

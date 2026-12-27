@@ -45,9 +45,11 @@ import Alert from "../components/ui/Alert";
 import Badge from "../components/ui/Badge";
 import Button, { buttonClass } from "../components/ui/Button";
 import Card from "../components/ui/Card";
+import Facts, { PAIRS, type Fact } from "../components/ui/Facts";
 import { confirmDialog } from "../components/ui/ConfirmDialog";
 import FormField from "../components/ui/FormField";
 import PageHeader from "../components/ui/PageHeader";
+import { Table, Td, Th } from "../components/ui/Table";
 import Textarea from "../components/ui/Textarea";
 import { STATUS_TONES } from "../components/statusTones";
 import { useYearOfficers } from "../hooks/useYearOfficers";
@@ -316,21 +318,17 @@ export default function TransactionDetailPage({ ctx }: { ctx: OrgContextValue })
   const needsReason = actions.includes("reject") || actions.includes("void");
   const canClear =
     detail.isAuthor && !ctx.readOnlyReason && ["draft", "confirming", "approving", "rejected"].includes(tx.status);
-  const rows: [string, string][] = [
-    ["거래 번호", `#${tx.id}`],
-    ["종류", KIND_LABELS[tx.kind]],
+  const rows: Fact[] = [
+    ["적요", tx.summary, true],
+    ["발생일", tx.occurred_on],
+    ["작성자", who(tx.author_id)],
     ["항목", tx.category_id == null ? "" : (catNames.get(tx.category_id) ?? "")],
     ["행사", tx.event_id == null ? "" : (eventNames.get(tx.event_id) ?? "")],
-    ["발생일", tx.occurred_on],
-    ["금액", formatWon(tx.amount)],
-    ["적요", tx.summary],
-    [counterpartyLabel(tx.kind), tx.counterparty],
-    [tx.action === "void" ? "취소 사유" : "메모", tx.memo], // the reason of a request is kept in its memo
-    ["작성자", who(tx.author_id)],
-    ["상태", STATUS_LABELS[tx.status]],
+    [counterpartyLabel(tx.kind), tx.counterparty, true],
+    [tx.action === "void" ? "취소 사유" : "메모", tx.memo, true], // the reason of a request is kept in its memo
   ];
   if (tx.prior_year_correction) {
-    rows.push(["기록일", day(tx.created_at)]);
+    rows.push(["기록일", day(tx.created_at), !tx.decided_at]);
     if (tx.decided_at) rows.push(["승인일", day(tx.decided_at)]);
   }
 
@@ -356,7 +354,7 @@ export default function TransactionDetailPage({ ctx }: { ctx: OrgContextValue })
   const link = "focus-ring rounded text-sm text-brand-strong underline";
 
   return (
-    <div className="max-w-3xl space-y-6 break-words break-keep">
+    <div className="max-w-4xl space-y-6 break-words break-keep">
       <PageHeader
         back={{ to: "/ledger", label: "장부" }}
         title="거래 상세"
@@ -370,38 +368,66 @@ export default function TransactionDetailPage({ ctx }: { ctx: OrgContextValue })
       {tx.action === "void" && !["approved", "cancelled"].includes(tx.status) && (
         <Alert tone="warning">이 요청이 승인되면 원본 거래가 장부에서 제외됩니다.</Alert>
       )}
-      <Card className="space-y-3">
-        <dl className="grid grid-cols-[5rem_1fr] gap-x-3 gap-y-1.5 text-sm">
-          {rows.map(([k, v]) => (
-            <div key={k} className="contents">
-              <dt className="text-ink-muted">{k}</dt>
-              <dd className={`min-w-0 break-words tabular-nums ${k === "금액" ? `font-semibold ${amountColor}` : "text-ink"}`}>
-                {k === "상태" ? (
-                  <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
-                    <Badge tone={STATUS_TONES[tx.status]}>{v}</Badge>
-                    {wait && (
-                      <span className="text-ink-muted">
-                        {wait.elapsed} · {wait.deadline ? `기한 ${overdueDays}일 (${kstText(wait.deadline).replace(" ", "\u00a0")}까지)` : `기한 ${overdueDays}일은 승인 대기부터 셉니다`}
-                      </span>
-                    )}
-                    {wait?.late && <Badge tone="danger">기한 지남</Badge>}
-                  </span>
-                ) : (
-                  v
-                )}
-              </dd>
-            </div>
-          ))}
+      <Card padded={false} className="overflow-hidden">
+        {/* The head of the voucher: which one, where it stands, how much */}
+        <dl className="flex flex-wrap items-start gap-x-8 gap-y-3 px-3 py-4 text-sm">
+          <div>
+            <dt className="text-xs text-ink-muted">거래 번호</dt>
+            <dd className="mt-1 font-semibold tabular-nums text-ink">{`#${tx.id}`}</dd>
+          </div>
+          <div>
+            <dt className="text-xs text-ink-muted">종류</dt>
+            <dd className="mt-1 text-ink">{KIND_LABELS[tx.kind]}</dd>
+          </div>
+          <div className="min-w-0 sm:flex-1">
+            <dt className="text-xs text-ink-muted">상태</dt>
+            <dd className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 tabular-nums">
+              <Badge tone={STATUS_TONES[tx.status]}>{STATUS_LABELS[tx.status]}</Badge>
+              {wait && (
+                <span className="text-ink-muted">
+                  {wait.elapsed} · {wait.deadline ? <>기한 {overdueDays}일 <span className="whitespace-nowrap">({kstText(wait.deadline)}까지)</span></> : `기한 ${overdueDays}일은 승인 대기부터 셉니다`}
+                </span>
+              )}
+              {wait?.late && <Badge tone="danger">기한 지남</Badge>}
+            </dd>
+          </div>
+          <div className="max-sm:w-full sm:text-right">
+            <dt className="text-xs text-ink-muted">금액</dt>
+            <dd className={`mt-0.5 text-2xl font-semibold tabular-nums tracking-tight ${amountColor}`}>
+              <span className="total-rule">{formatWon(tx.amount)}</span>
+            </dd>
+          </div>
         </dl>
-        {wait?.late && officers && auditable(tx, officers) && (
-          <Alert tone="warning">승인 기한을 넘겨 감사 확인 대상입니다. {titles.confirm}·{titles.proxy} 두 사람이 모두 감사 확인하면 {effect}.</Alert>
-        )}
-        {tx.rejected_reason && <Alert tone="danger">반려 사유: {tx.rejected_reason}</Alert>}
-        {tx.evidence_total != null && tx.evidence_total !== tx.amount && (
-          <p role="status" className="text-sm text-warning">
-            영수증 합계 {formatWon(tx.evidence_total)}과 거래 금액 {formatWon(tx.amount)}이 다릅니다.
-          </p>
-        )}
+        <Facts rows={rows} className={`border-t border-line ${PAIRS}`} />
+        {/* The signatures, one box each, as on a paper voucher. Only the ones that were given: a step can be skipped or stood in for */}
+        <section className="grid grid-cols-[6rem_1fr] gap-px border-t border-surface-muted bg-surface-muted text-sm">
+          <h3 className="bg-surface px-3 py-2 text-ink-muted">서명 이력</h3>
+          {signoffs.length === 0 ? (
+            <p className="bg-card px-3 py-2 text-ink-muted">아직 서명이 없습니다.</p>
+          ) : (
+            <ol className="flex flex-wrap bg-card">
+              {signoffs.map((s) => (
+                <li key={s.id} className="border-r border-surface-muted px-3 py-2 max-sm:w-1/2 max-sm:even:border-r-0 max-sm:nth-[n+3]:border-t sm:min-w-32">
+                  <span className="block text-xs text-ink-muted">{SIGNOFF_LABELS[s.step]}</span>
+                  <span className="block font-medium text-ink">{who(s.user_id)}</span>
+                  <span className="block text-xs tabular-nums text-ink-muted">{day(s.created_at)}</span>
+                  {s.reason && <span className="block max-w-64 text-xs text-ink">{s.reason}</span>}
+                </li>
+              ))}
+            </ol>
+          )}
+        </section>
+        <div className="space-y-3 border-t border-surface-muted p-3 empty:hidden">
+          {wait?.late && officers && auditable(tx, officers) && (
+            <Alert tone="warning">승인 기한을 넘겨 감사 확인 대상입니다. {titles.confirm}·{titles.proxy} 두 사람이 모두 감사 확인하면 {effect}.</Alert>
+          )}
+          {tx.rejected_reason && <Alert tone="danger">반려 사유: {tx.rejected_reason}</Alert>}
+          {tx.evidence_total != null && tx.evidence_total !== tx.amount && (
+            <p role="status" className="text-sm text-warning">
+              영수증 합계 {formatWon(tx.evidence_total)}과 거래 금액 {formatWon(tx.amount)}이 다릅니다.
+            </p>
+          )}
+        </div>
       </Card>
       {changes && (
         <Card as="section" aria-label="원본과 달라진 점" className="space-y-2">
@@ -527,40 +553,40 @@ export default function TransactionDetailPage({ ctx }: { ctx: OrgContextValue })
           )}
         </section>
       )}
-      <Card as="section" className="space-y-2">
-        <h3 className={heading}>서명 이력</h3>
-        {signoffs.length === 0 && <p className="text-sm text-ink-muted">아직 서명이 없습니다.</p>}
-        <ul className="space-y-1 text-sm">
-          {signoffs.map((s) => (
-            <li key={s.id}>
-              {day(s.created_at)} {SIGNOFF_LABELS[s.step]} · {who(s.user_id)}
-              {s.reason && ` · ${s.reason}`}
-            </li>
-          ))}
-        </ul>
-      </Card>
-      <Card as="section" className="space-y-2">
+      <section className="space-y-2">
         <h3 className={heading}>변경 이력</h3>
-        <ul className="space-y-2 text-sm">
-          {refundInfo?.history.map((h) => (
-            <li key={`l${h.id}`}>
-              {kstText(h.created_at)} · {who(h.actor)} · {describeLinkAudit(h)}
-            </li>
-          ))}
-          {history.map((h) => (
-            <li key={h.id}>
-              {kstText(h.created_at)} · {who(h.actor)}
-              <ul className="ml-4 list-disc break-words">
-                {auditChanges(h, catNames, eventNames).map((c) => (
-                  <li key={c.field}>
-                    {c.label}: {c.before || "없음"} → {c.after || "없음"}
-                  </li>
-                ))}
-              </ul>
-            </li>
-          ))}
-        </ul>
-      </Card>
+        <Table aria-label="변경 이력">
+          <thead>
+            <tr><Th>일시 · 사람</Th><Th className="w-full">내용</Th></tr>
+          </thead>
+          <tbody>
+            {refundInfo?.history.map((h) => (
+              <tr key={`l${h.id}`}>
+                <Td className="tabular-nums max-sm:min-w-28 sm:whitespace-nowrap">
+                  {kstText(h.created_at)} <span className="text-ink-muted sm:ml-3">{who(h.actor)}</span>
+                </Td>
+                <Td>{describeLinkAudit(h)}</Td>
+              </tr>
+            ))}
+            {history.map((h) => (
+              <tr key={h.id}>
+                <Td className="tabular-nums max-sm:min-w-28 sm:whitespace-nowrap">
+                  {kstText(h.created_at)} <span className="text-ink-muted sm:ml-3">{who(h.actor)}</span>
+                </Td>
+                <Td>
+                  <ul className="space-y-0.5 break-words tabular-nums">
+                    {auditChanges(h, catNames, eventNames).map((c) => (
+                      <li key={c.field}>
+                        {c.label}: {c.before || "없음"} → {c.after || "없음"}
+                      </li>
+                    ))}
+                  </ul>
+                </Td>
+              </tr>
+            ))}
+          </tbody>
+        </Table>
+      </section>
     </div>
   );
 }
@@ -575,28 +601,19 @@ function RefundSection({ info, amount, warning }: { info: Awaited<ReturnType<typ
       {refund && (
         <>
           <h3 className="text-base font-semibold text-ink">학생 환불</h3>
-          <dl className="grid grid-cols-[7rem_1fr] gap-x-3 gap-y-1 tabular-nums">
-            <dt className="text-ink-muted">환불받는 학생</dt>
-            <dd>{student ? `${student.student_no} ${student.name} (${ENTRY_TYPE_LABELS[student.entry_type]})` : `학생 #${refund.student_id}`}</dd>
-            <dt className="text-ink-muted">사유</dt>
-            <dd>{REFUND_REASON_LABELS[refund.reason]}</dd>
-            <dt className="text-ink-muted">등록한 학기 수</dt>
-            <dd>{refund.consumed_semesters}</dd>
-            <dt className="text-ink-muted">환불율</dt>
-            <dd>{Math.round(Number(refund.applied_rate) * 1000) / 10}%</dd>
-            <dt className="text-ink-muted">뺀 개인 물품</dt>
-            <dd>{refund.deducted_items.length === 0 ? "없음" : refund.deducted_items.map((i) => `${i.name} ${i.qty}개(${formatWon(i.unit_cost)})`).join(", ")}</dd>
-            <dt className="text-ink-muted">계산 금액</dt>
-            <dd>{formatWon(refund.calculated_amount)}</dd>
-            <dt className="text-ink-muted">실제 지급</dt>
-            <dd>{formatWon(amount)}</dd>
-            {amount !== refund.calculated_amount && (
-              <>
-                <dt className="text-ink-muted">조정 사유</dt>
-                <dd>{adjustment || "(없음)"}</dd>
-              </>
-            )}
-          </dl>
+          <Facts
+            className="grid-cols-[7.5rem_1fr] overflow-hidden rounded-md border border-line sm:grid-cols-[7.5rem_1fr_7.5rem_1fr]"
+            rows={[
+              ["환불받는 학생", student ? `${student.student_no} ${student.name} (${ENTRY_TYPE_LABELS[student.entry_type]})` : `학생 #${refund.student_id}`, true],
+              ["사유", REFUND_REASON_LABELS[refund.reason]],
+              ["등록한 학기 수", String(refund.consumed_semesters)],
+              ["환불율", `${Math.round(Number(refund.applied_rate) * 1000) / 10}%`],
+              ["뺀 개인 물품", refund.deducted_items.length === 0 ? "없음" : refund.deducted_items.map((i) => `${i.name} ${i.qty}개(${formatWon(i.unit_cost)})`).join(", ")],
+              ["계산 금액", formatWon(refund.calculated_amount)],
+              ["실제 지급", formatWon(amount)],
+              ...(amount !== refund.calculated_amount ? [["조정 사유", adjustment || "(없음)", true] satisfies Fact] : []),
+            ]}
+          />
           {warning && <Alert tone="warning" role="status">{warning}</Alert>}
         </>
       )}

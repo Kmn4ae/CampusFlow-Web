@@ -26,13 +26,21 @@ export function useControl(props: ControlProps) {
 
 /** The look shared by the three controls. 16px text on a phone, or iOS zooms into the field. */
 export const CONTROL =
-  "focus-ring block w-full rounded-lg border border-line-strong bg-white px-3 text-base text-ink placeholder:text-ink-subtle disabled:cursor-not-allowed disabled:border-line disabled:bg-surface-muted disabled:text-ink-muted aria-invalid:border-danger sm:text-sm";
+  "focus-ring block w-full rounded-md border border-line-strong bg-white px-3 text-base text-ink placeholder:text-ink-subtle disabled:cursor-not-allowed disabled:border-line disabled:bg-surface-muted disabled:text-ink-muted aria-invalid:border-danger sm:text-sm";
+
+const LAYOUT = {
+  top: "space-y-1.5",
+  side: "max-sm:space-y-1.5 sm:flex sm:flex-wrap sm:items-center sm:gap-x-2 sm:gap-y-1",
+  hidden: "space-y-1.5",
+};
 
 /** A label, exactly one control, and its help and error, tied together by id. The `*` and the texts stay outside the label
- * so the control's name is the label alone. Give the id here, not to the control. */
+ * so the control's name is the label alone. Give the id here, not to the control. In a toolbar the label may stand beside
+ * the control (from sm; give that a width), or stay out of sight when the control says it itself (종류 전체). */
 export default function FormField({
   label,
   id: givenId,
+  labelAt = "top",
   required = false,
   help,
   error,
@@ -40,6 +48,7 @@ export default function FormField({
   children,
 }: {
   label: ReactNode;
+  labelAt?: keyof typeof LAYOUT;
   id?: string;
   required?: boolean;
   help?: ReactNode;
@@ -51,8 +60,8 @@ export default function FormField({
   const id = givenId ?? auto;
   const describedBy = [error && `${id}-error`, help && `${id}-help`].filter(Boolean).join(" ") || undefined;
   return (
-    <div className={`space-y-1.5 ${className}`}>
-      <div className="flex gap-0.5 text-sm font-medium text-ink-muted">
+    <div className={`${LAYOUT[labelAt]} ${className}`}>
+      <div className={labelAt === "hidden" ? "sr-only" : "flex shrink-0 gap-0.5 text-sm font-medium text-ink-muted"}>
         <label htmlFor={id}>{label}</label>
         {required && <span aria-hidden className="text-danger">*</span>}
       </div>

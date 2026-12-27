@@ -1,26 +1,21 @@
-import Card from "./ui/Card";
+import Stats from "./ui/Stats";
 import { formatWon } from "../lib/ledgerFormat";
 import type { FeeSummary } from "../lib/fees";
 
-/** 학생회비 cards (fee settings page). 상태 확인 필요 students stay outside 받아야 할·미수 and are listed apart. */
+/** The 학생회비 figures (fee settings page). 상태 확인 필요 students stay outside 받아야 할·미수 and are listed apart. */
 export default function FeeSummaryView({ summary }: { summary: FeeSummary }) {
-  const cards: [string, number, string][] = [
-    ["받아야 할 금액", summary.due, "text-ink"],
-    ["받은 금액", summary.received, "text-income"],
-    ["미수금", summary.outstanding, "text-warning"],
-    ["미연결 입금", summary.unlinked, "text-ink"],
-  ];
   return (
     <div className="space-y-3">
-      <dl className="grid grid-cols-2 gap-3 md:grid-cols-4" aria-label="학생회비 요약">
-        {cards.map(([label, value, color]) => (
-          <Card key={label} padded={false} className="p-3">
-            <dt className="text-xs text-ink-muted">{label}</dt>
-            <dd className={`mt-1 text-lg font-semibold tabular-nums ${color}`}>{formatWon(value)}</dd>
-          </Card>
-        ))}
-      </dl>
-      <div className="space-y-1 px-1 text-xs text-ink-muted">
+      <Stats
+        label="학생회비 요약"
+        items={[
+          { label: "받아야 할 금액", value: formatWon(summary.due) },
+          { label: "받은 금액", value: formatWon(summary.received), color: "text-income" },
+          { label: "미수금", value: formatWon(summary.outstanding), color: "text-warning" },
+          { label: "미연결 입금", value: formatWon(summary.unlinked) },
+        ]}
+      />
+      <div className="space-y-1 text-xs text-ink-muted">
         <p>받아야 할 금액·받은 금액·미수금은 재학·휴학 학생 기준입니다.</p>
         <ul className="space-y-0.5 tabular-nums">
           <li>

@@ -165,7 +165,7 @@ function RosterTab(props: {
   }
   return (
     <div className="space-y-3">
-      <div className="grid grid-cols-2 gap-3 sm:grid-cols-4" role="group" aria-label="명단 요약">
+      <div className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-line bg-surface-muted sm:grid-cols-4" role="group" aria-label="명단 요약">
         {CARDS.map(({ key, label, preset }) => {
           const target = { ...NO_FILTERS, ...preset };
           // Pressed only while the list is exactly what the card counts
@@ -176,13 +176,11 @@ function RosterTab(props: {
               type="button"
               aria-pressed={on}
               onClick={() => setFilters(on ? NO_FILTERS : target)}
-              className={`focus-ring rounded-2xl border p-3 text-left shadow-xs transition-colors ${
-                on ? "border-brand bg-brand-soft" : "border-black/[0.04] bg-card hover:bg-surface"
-              }`}
+              className={`focus-ring -outline-offset-2! px-4 py-3 text-left transition-colors ${on ? "bg-brand-soft" : "bg-card hover:bg-surface"}`}
             >
               <span className="flex items-center justify-between gap-2 text-xs font-medium text-ink-muted">
                 {label}
-                {on ? <Check className="h-4 w-4 text-brand" aria-hidden /> : <ListFilter className="h-4 w-4 text-ink-subtle" aria-hidden />}
+                {on ? <Check className="h-4 w-4 text-brand-strong" aria-hidden /> : <ListFilter className="h-4 w-4 text-ink-subtle" aria-hidden />}
               </span>{" "}
               <span className={`mt-1 block text-lg font-semibold tabular-nums ${key === "unknown" && alerts.unknown > 0 ? "text-warning" : "text-ink"}`}>
                 {alerts[key]}명
@@ -191,7 +189,7 @@ function RosterTab(props: {
           );
         })}
       </div>
-      <div className="grid grid-cols-2 items-center gap-2 sm:flex sm:flex-wrap">
+      <Card padded={false} className="grid grid-cols-2 items-center gap-2 p-3 sm:flex sm:flex-wrap">
         <div className="col-span-2 sm:w-52">
           <Input aria-label="학번·이름 검색" placeholder="학번·이름 검색" value={query} onChange={(e) => set({ query: e.target.value })} />
         </div>
@@ -216,7 +214,7 @@ function RosterTab(props: {
           </Select>
         </div>
         <span className="text-sm tabular-nums text-ink-muted">{shown.length}명</span>
-      </div>
+      </Card>
       <Table className="whitespace-nowrap">
         <thead>
           <tr>

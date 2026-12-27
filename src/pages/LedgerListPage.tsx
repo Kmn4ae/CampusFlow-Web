@@ -82,10 +82,8 @@ function LedgerList({ ctx }: { ctx: OrgContextValue }) {
       <div className="space-y-6">
         {header}
         <SkeletonScreen className="space-y-6">
-          <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-            {[1, 2, 3, 4].map((n) => <Skeleton key={n} className="h-20" />)}
-          </div>
-          <Skeleton className="h-72 md:h-52" />
+          <Skeleton className="h-34 lg:h-17" />
+          <Skeleton className="h-68 lg:h-34" />
           <Skeleton className="h-96" />
         </SkeletonScreen>
       </div>
@@ -116,9 +114,12 @@ function LedgerList({ ctx }: { ctx: OrgContextValue }) {
     <div className="space-y-6 break-words break-keep">
       {header}
       <BalanceSummary totals={ledgerTotals(entries)} />
-      <Card className="space-y-4">
-        <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-          <FormField label="종류">
+      <Card padded={false}>
+        <div className="grid grid-cols-2 gap-2 p-3 lg:grid-cols-[1fr_repeat(4,8rem)]">
+          <FormField label="적요 검색" labelAt="hidden" className="max-lg:col-span-2">
+            <Input placeholder="적요 검색" value={query} onChange={(e) => setQuery(e.target.value)} />
+          </FormField>
+          <FormField label="종류" labelAt="hidden">
             <Select value={kind} onChange={(e) => setKind(e.target.value)}>
               <option value="">종류 전체</option>
               {Object.entries(KIND_LABELS).map(([k, l]) => (
@@ -126,7 +127,7 @@ function LedgerList({ ctx }: { ctx: OrgContextValue }) {
               ))}
             </Select>
           </FormField>
-          <FormField label="항목">
+          <FormField label="항목" labelAt="hidden">
             <Select value={categoryId} onChange={(e) => setCategoryId(e.target.value)}>
               <option value="">항목 전체</option>
               {data.categories.map((c) => (
@@ -134,7 +135,7 @@ function LedgerList({ ctx }: { ctx: OrgContextValue }) {
               ))}
             </Select>
           </FormField>
-          <FormField label="행사">
+          <FormField label="행사" labelAt="hidden">
             <Select value={eventId} onChange={(e) => setEventId(e.target.value)}>
               <option value="">행사 전체</option>
               {data.events.map((e) => (
@@ -142,7 +143,7 @@ function LedgerList({ ctx }: { ctx: OrgContextValue }) {
               ))}
             </Select>
           </FormField>
-          <FormField label="상태">
+          <FormField label="상태" labelAt="hidden">
             <Select value={status} onChange={(e) => setStatus(e.target.value)}>
               <option value="">상태 전체</option>
               {Object.entries(STATUS_LABELS).map(([k, l]) => (
@@ -150,23 +151,22 @@ function LedgerList({ ctx }: { ctx: OrgContextValue }) {
               ))}
             </Select>
           </FormField>
-          <FormField label="적요 검색" className="col-span-2">
-            <Input value={query} onChange={(e) => setQuery(e.target.value)} />
-          </FormField>
-          <FormField label="시작일">
-            <Input type="date" value={from} min={year.starts_on} max={year.ends_on} onChange={(e) => setFrom(e.target.value)} />
-          </FormField>
-          <FormField label="종료일" error={badRange ? "종료일이 시작일보다 앞서 날짜 조건은 적용하지 않았습니다." : null}>
-            <Input type="date" value={to} min={year.starts_on} max={year.ends_on} onChange={(e) => setTo(e.target.value)} />
-          </FormField>
+          <div className="col-span-full grid grid-cols-2 gap-x-2 gap-y-3 max-sm:pt-1 sm:flex sm:flex-wrap sm:items-center sm:gap-x-4 sm:gap-y-2">
+            <FormField label="시작일" labelAt="side">
+              <Input type="date" className="sm:w-40" value={from} min={year.starts_on} max={year.ends_on} onChange={(e) => setFrom(e.target.value)} />
+            </FormField>
+            <FormField label="종료일" labelAt="side" error={badRange ? "종료일이 시작일보다 앞서 날짜 조건은 적용하지 않았습니다." : null}>
+              <Input type="date" className="sm:w-40" value={to} min={year.starts_on} max={year.ends_on} onChange={(e) => setTo(e.target.value)} />
+            </FormField>
+            <label className="col-span-2 flex w-fit items-center gap-2 text-sm text-ink">
+              <input type="checkbox" id={mineId} name={mineId} className="h-4 w-4 accent-brand" checked={mine} onChange={(e) => setMine(e.target.checked)} />
+              내가 작성한 거래만
+            </label>
+          </div>
         </div>
-        <label className="flex items-center gap-2 text-sm text-ink">
-          <input type="checkbox" id={mineId} name={mineId} className="h-4 w-4 accent-brand" checked={mine} onChange={(e) => setMine(e.target.checked)} />
-          내가 작성한 거래만
-        </label>
         {/* Sums under a range that is not applied would read as that range's */}
         {!badRange && (
-          <div role="group" aria-label="검색 결과 합계" className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-2 border-t border-surface-muted pt-3 text-sm">
+          <div role="group" aria-label="검색 결과 합계" className="flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1 rounded-b-lg border-t border-line bg-surface px-3 py-2 text-sm">
             <p className="text-ink-muted tabular-nums">검색 결과 {shown.length}건 · 이월금을 뺀 승인 {summed.length}건 합계</p>
             <dl className="flex flex-wrap gap-x-5 gap-y-1 tabular-nums">
               {([["수입", sums.income, "text-income"], ["지출", sums.expense, "text-expense"], ["순액", sums.income - sums.expense, "text-ink"]] as const).map(
@@ -185,7 +185,7 @@ function LedgerList({ ctx }: { ctx: OrgContextValue }) {
         <Table className="whitespace-nowrap" aria-label="거래 목록">
           <thead>
             <tr>
-              <Th numeric>날짜</Th>
+              <Th numeric className="w-px">날짜</Th>
               {/* On a phone these and 상태 stand under the summary, so that nothing is off to the side */}
               <Th className="max-sm:hidden">종류</Th>
               <Th className="max-sm:hidden">항목</Th>
@@ -204,7 +204,7 @@ function LedgerList({ ctx }: { ctx: OrgContextValue }) {
               const StatusIcon = t.status === "replaced" ? History : Ban;
               const badges = (
                 <>
-                  <Badge tone={STATUS_TONES[t.status]} className={superseded ? "border border-line" : ""}>
+                  <Badge tone={STATUS_TONES[t.status]}>
                     {superseded && <StatusIcon className="mr-1 inline h-3 w-3" aria-hidden />}
                     {STATUS_LABELS[t.status]}
                   </Badge>
@@ -217,7 +217,7 @@ function LedgerList({ ctx }: { ctx: OrgContextValue }) {
                 <tr key={t.id} onClick={() => navigate(`/ledger/${t.id}`)} className={`cursor-pointer ${muted ? "text-ink-muted" : ""}`}>
                   {/* The row click is for the mouse; the link is what the keyboard, screen readers and "open in new tab" use */}
                   <Td numeric>
-                    <Link to={`/ledger/${t.id}`} onClick={(e) => e.stopPropagation()} className="focus-ring rounded underline">{t.occurred_on}</Link>
+                    <Link to={`/ledger/${t.id}`} onClick={(e) => e.stopPropagation()} className="focus-ring rounded underline decoration-line-strong/60 underline-offset-4">{t.occurred_on}</Link>
                   </Td>
                   <Td className="max-sm:hidden">{KIND_LABELS[t.kind]}</Td>
                   <Td className="max-sm:hidden">{category}</Td>

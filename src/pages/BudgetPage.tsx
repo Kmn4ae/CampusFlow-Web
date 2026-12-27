@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useLocation } from "react-router";
+import ExecutionBar from "../components/ExecutionBar";
 import LevelBadge from "../components/LevelBadge";
 import { notify } from "../components/Toast";
 import Alert from "../components/ui/Alert";
@@ -13,7 +14,8 @@ import FormField from "../components/ui/FormField";
 import Input from "../components/ui/Input";
 import PageHeader from "../components/ui/PageHeader";
 import Select from "../components/ui/Select";
-import { Table, Td, Th } from "../components/ui/Table";
+import Stats from "../components/ui/Stats";
+import { Table, Td, Th, TOTAL } from "../components/ui/Table";
 import Tabs from "../components/ui/Tabs";
 import Textarea from "../components/ui/Textarea";
 import { useFrozenYear } from "../hooks/useFrozenYear";
@@ -41,6 +43,7 @@ import type { Category, LedgerEvent } from "../types/ledger";
 import type { Officer, OrgContextValue } from "../types/org";
 
 const signed = (n: number) => `${n > 0 ? "+" : ""}${formatWon(n)}`;
+const overdrawn = (left: number) => (left < 0 ? "text-danger" : undefined);
 
 interface Loaded {
   yearId: number;
@@ -161,26 +164,22 @@ function ExecutionSection({ exec, hasDraft, onEdit }: { exec: BudgetExecution | 
     );
   }
   const s = exec.summary;
-  const cards: [string, string][] = [
-    ["총 예산", formatWon(s.planned_krw)],
-    ["확정 집행", formatWon(s.confirmed_krw)],
-    ["결재 진행", formatWon(s.pending_krw)],
-    ["잔여 예산", formatWon(s.remaining_krw)],
-    ["확정 집행률", percentText(s.execution_rate_pct)],
-  ];
   return (
     <section aria-label="집행률 현황" className="space-y-3">
       <h3 className="text-base font-semibold text-ink">
         집행률 현황 <span className="text-sm font-normal text-ink-muted">v{exec.budget.version_no} {exec.budget.title}</span>
       </h3>
-      <dl className="grid grid-cols-2 gap-3 sm:grid-cols-5">
-        {cards.map(([label, value]) => (
-          <Card key={label}>
-            <dt className="text-xs text-ink-muted">{label}</dt>
-            <dd className="mt-1 font-semibold tabular-nums text-ink">{value}</dd>
-          </Card>
-        ))}
-      </dl>
+      <Stats
+        className="grid-cols-2 md:grid-cols-3 xl:grid-cols-5"
+        cellClassName="max-xl:first:col-span-2"
+        items={[
+          { label: "총 예산", value: formatWon(s.planned_krw) },
+          { label: "확정 집행", value: formatWon(s.confirmed_krw) },
+          { label: "결재 진행", value: formatWon(s.pending_krw) },
+          { label: "잔여 예산", value: formatWon(s.remaining_krw), color: overdrawn(s.remaining_krw) },
+          { label: "확정 집행률", value: percentText(s.execution_rate_pct) },
+        ]}
+      />
       <Table>
         <thead>
           <tr>
@@ -195,20 +194,25 @@ function ExecutionSection({ exec, hasDraft, onEdit }: { exec: BudgetExecution | 
             <tr key={l.id}>
               <Td className="min-w-32" title={l.rationale || undefined}>
                 {/* The warnings stand by the name: at the far end of the row a phone does not show them */}
-                {lineLabel(l)}
-                <LevelBadge planned={l.planned_krw} confirmed={l.confirmed_krw} />
+                <span className="flex flex-wrap items-baseline gap-x-2">
+                  {lineLabel(l)}
+                  <LevelBadge planned={l.planned_krw} confirmed={l.confirmed_krw} />
+                </span>
                 {overWithPending(l) && <span className="block text-xs text-danger">결재 진행 포함 시 초과</span>}
               </Td>
               <Td numeric>{formatWon(l.planned_krw)}</Td>
               <Td numeric>{formatWon(l.confirmed_krw)}</Td>
               <Td numeric>{formatWon(l.pending_krw)}</Td>
-              <Td numeric>{formatWon(l.remaining_krw)}</Td>
-              <Td numeric>{percentText(l.execution_rate_pct)}</Td>
+              <Td numeric className={overdrawn(l.remaining_krw)}>{formatWon(l.remaining_krw)}</Td>
+              <Td numeric>
+                <ExecutionBar of={l} className="inline-block h-1.5 w-20 align-middle max-lg:hidden" />
+                <span className="inline-block min-w-16">{percentText(l.execution_rate_pct)}</span>
+              </Td>
             </tr>
           ))}
         </tbody>
       </Table>
-      <p className="text-sm text-ink">
+      <p className="text-sm tabular-nums text-ink">
         예산 외 집행: 확정 {formatWon(s.unbudgeted_confirmed_krw)} · 결재 진행 {formatWon(s.unbudgeted_pending_krw)}
         <span className="text-ink-muted"> (승인된 예산에 해당 항목·행사의 줄이 없는 지출)</span>
       </p>
@@ -429,7 +433,7 @@ function Editor(props: {
         </Button>
         {/* The amounts are typed without commas: the sum shows a zero too many */}
         <p className="border-t border-surface-muted pt-3 text-sm tabular-nums text-ink-muted">
-          예산 합계 <span className="font-semibold text-ink">{formatWon(toInputs(lines).reduce((sum, l) => sum + (Number.isFinite(l.planned_amount_krw) ? l.planned_amount_krw : 0), 0))}</span>
+          예산 합계 <span className="total-rule font-semibold text-ink">{formatWon(toInputs(lines).reduce((sum, l) => sum + (Number.isFinite(l.planned_amount_krw) ? l.planned_amount_krw : 0), 0))}</span>
         </p>
       </div>
       {error && (
@@ -503,7 +507,7 @@ function VersionsSection({ data }: { data: Loaded }) {
           <tbody>
             {budgets.map((b) => (
               <tr key={b.id}>
-                <Td className="whitespace-nowrap">v{b.version_no}</Td>
+                <Td className="whitespace-nowrap tabular-nums">v{b.version_no}</Td>
                 <Td className="min-w-32">{b.title}</Td>
                 <Td><Badge tone={STATUS_TONES[b.status]}>{STATUS_LABELS[b.status]}</Badge></Td>
                 <Td className="whitespace-nowrap">{names.get(b.created_by) ?? "-"}</Td>
@@ -554,13 +558,13 @@ function VersionsSection({ data }: { data: Loaded }) {
                   <tr><Td colSpan={5}>두 버전의 항목이 같습니다.</Td></tr>
                 )}
               </tbody>
-              <tfoot className="border-t border-line font-semibold">
+              <tfoot className={TOTAL}>
                 <tr>
                   <Th scope="row">합계</Th>
-                  <Td numeric>{signed((rows ?? []).reduce((s, r) => s + r.delta, 0))}</Td>
-                  <Td numeric>{formatWon((rows ?? []).reduce((s, r) => s + (r.before ?? 0), 0))}</Td>
-                  <Td numeric>{formatWon((rows ?? []).reduce((s, r) => s + (r.after ?? 0), 0))}</Td>
-                  <Td className="whitespace-nowrap">같은 항목 {(rows?.length ?? 0) - changed.length}줄</Td>
+                  <Td numeric><span className="total-rule">{signed((rows ?? []).reduce((s, r) => s + r.delta, 0))}</span></Td>
+                  <Td numeric><span className="total-rule">{formatWon((rows ?? []).reduce((s, r) => s + (r.before ?? 0), 0))}</span></Td>
+                  <Td numeric><span className="total-rule">{formatWon((rows ?? []).reduce((s, r) => s + (r.after ?? 0), 0))}</span></Td>
+                  <Td className="whitespace-nowrap font-normal tabular-nums text-ink-muted">같은 항목 {(rows?.length ?? 0) - changed.length}줄</Td>
                 </tr>
               </tfoot>
             </Table>

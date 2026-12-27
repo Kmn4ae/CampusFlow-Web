@@ -10,9 +10,5 @@ const BADGES: Record<Exclude<Level, "ok">, { text: string; tone: "warning" | "da
 export default function LevelBadge({ planned, confirmed }: { planned: number; confirmed: number }) {
   const l = level(planned, confirmed);
   if (l === "ok") return null;
-  return (
-    <Badge tone={BADGES[l].tone} className="ml-2">
-      {BADGES[l].text}
-    </Badge>
-  );
+  return <Badge tone={BADGES[l].tone}>{BADGES[l].text}</Badge>;
 }

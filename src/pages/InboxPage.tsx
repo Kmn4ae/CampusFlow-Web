@@ -56,7 +56,7 @@ export default function InboxPage({ ctx }: { ctx: OrgContextValue }) {
   return (
     <div className="space-y-6 break-words break-keep">
       <PageHeader title="승인 요청" />
-      <Card as="section" aria-label="거래 승인 요청" className="space-y-2">
+      <Card as="section" aria-label="거래 승인 요청" className="space-y-3 overflow-hidden">
         <h3 className="text-base font-semibold text-ink">거래</h3>
         {rows?.some((t) => t.status === "approving") && (
           <p className="text-xs text-ink-muted">
@@ -70,16 +70,17 @@ export default function InboxPage({ ctx }: { ctx: OrgContextValue }) {
         ) : rows.length === 0 ? (
           <EmptyState title="처리할 거래가 없습니다." />
         ) : (
-          <ul className="divide-y divide-surface-muted text-sm">
+          <ul className="-mx-4 -mb-4 divide-y divide-surface-muted border-t border-surface-muted text-sm sm:-mx-5 sm:-mb-5">
             {rows.map((t) => {
               const wait = waitOf(t, overdueDays);
               return (
                 <li key={t.id}>
-                  <Link to={`/ledger/${t.id}`} className="focus-ring flex flex-wrap items-center gap-x-3 gap-y-1 rounded-lg px-2 py-2.5 hover:bg-surface">
+                  <Link to={`/ledger/${t.id}`} className="focus-ring -outline-offset-2! flex flex-wrap items-baseline gap-x-3 gap-y-1 px-4 py-2.5 hover:bg-surface sm:px-5">
                     <span className="tabular-nums text-ink-muted">{t.occurred_on}</span>
                     <span className="text-ink-muted">{KIND_LABELS[t.kind]}</span>
-                    <span className="flex-1 font-medium text-ink max-sm:order-last max-sm:basis-full sm:min-w-24 sm:truncate">{t.summary}</span>
-                    <span className={`tabular-nums ${t.kind === "expense" ? "text-expense" : t.kind === "income" ? "text-income" : "text-ink"}`}>{formatWon(t.amount)}</span>
+                    <span className="flex-1 font-medium text-ink max-sm:-order-2 max-sm:basis-[calc(100%-8rem)] sm:min-w-24 sm:truncate">{t.summary}</span>
+                    {/* The amounts stand in one column on the right: on a phone beside the summary, over the rest */}
+                    <span className={`font-semibold tabular-nums max-sm:-order-1 sm:order-1 sm:ml-auto sm:min-w-28 sm:text-right ${t.kind === "expense" ? "text-expense" : t.kind === "income" ? "text-income" : "text-ink"}`}>{formatWon(t.amount)}</span>
                     {t.action === "void" ? <Badge tone="danger">취소 요청</Badge> : t.replaces_id != null && <Badge tone="brand">수정본</Badge>}
                     {categories && lacksEvidence(t, categories) && <Badge tone="warning">증빙 없음</Badge>}
                     <Badge tone={STATUS_TONES[t.status]}>{STATUS_LABELS[t.status]}</Badge>

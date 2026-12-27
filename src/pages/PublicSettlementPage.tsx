@@ -9,7 +9,8 @@ import Card from "../components/ui/Card";
 import FormField from "../components/ui/FormField";
 import Input from "../components/ui/Input";
 import Select from "../components/ui/Select";
-import { Table, Td, Th } from "../components/ui/Table";
+import Stats from "../components/ui/Stats";
+import { Table, Td, Th, TOTAL } from "../components/ui/Table";
 import { useSecretAddress } from "../hooks/useSecretAddress";
 import { getPublicSettlement } from "../lib/db/publicSettlement";
 import { kstDate } from "../lib/bank";
@@ -98,22 +99,16 @@ export default function PublicSettlementPage() {
 
   const s = data.summary;
   const filtered = category !== "" || query.trim() !== "";
-  const cards: [string, number][] = [
-    ["기초 잔액", s.opening_balance],
-    ["기간 수입", s.period_income],
-    ["기간 지출", s.period_expense],
-    ["기말 잔액", s.closing_balance],
-  ];
 
   return (
     // The body keeps the app's gray: on paper it would show under a short report
     <main className="min-h-screen bg-surface p-4 text-ink print:min-h-0 print:bg-white print:p-0 print:[body:has(&)]:bg-white">
       <article className="mx-auto w-full max-w-5xl space-y-5 break-words break-keep print:max-w-none print:break-normal">
-        <header className="space-y-1">
-          <div className="flex items-center gap-2 pb-2 print:hidden">
-            <BrandMark />
+        <header className="space-y-1 not-print:rounded-lg not-print:border not-print:border-line not-print:bg-card not-print:px-4 not-print:pb-4 sm:not-print:px-5">
+          <div className="-mx-4 mb-4 flex items-center gap-2 border-b border-line px-4 py-3 sm:-mx-5 sm:px-5 print:hidden">
+            <BrandMark className="h-7 w-7 text-sm" />
             <span className="font-semibold">CampusFlow</span>
-            <Badge tone="brand">학우 공개 결산</Badge>
+            <Badge tone="brand" className="ml-auto">학우 공개 결산</Badge>
           </div>
           <p className="text-sm text-ink-muted">
             {s.org_name} · {s.year}년도{s.cabinet_name ? ` · ${s.cabinet_name}` : ""}
@@ -127,14 +122,17 @@ export default function PublicSettlementPage() {
           </p>
         </header>
 
-        <dl className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-          {cards.map(([label, n]) => (
-            <Card key={label} className="print:rounded print:border-slate-200/80 print:p-3 print:shadow-none">
-              <dt className="text-xs text-ink-muted">{label}</dt>
-              <dd className="mt-1 text-lg font-semibold tabular-nums">{formatWon(n)}</dd>
-            </Card>
-          ))}
-        </dl>
+        {/* On paper four boxes apart from each other, as they were laid out */}
+        <Stats
+          className="grid-cols-2 sm:grid-cols-4 print:gap-3 print:overflow-visible print:rounded-none print:border-0 print:bg-transparent"
+          cellClassName="print:rounded print:border print:border-slate-200/80 print:p-3"
+          items={[
+            { label: "기초 잔액", value: formatWon(s.opening_balance) },
+            { label: "기간 수입", value: formatWon(s.period_income), color: "text-ink not-print:text-income" },
+            { label: "기간 지출", value: formatWon(s.period_expense), color: "text-ink not-print:text-expense" },
+            { label: "기말 잔액", value: formatWon(s.closing_balance), total: true },
+          ]}
+        />
 
         <div className="grid gap-5 md:grid-cols-2 print:grid-cols-2">
           <CategoryTable title="수입 항목" rows={s.categories.filter((c) => c.kind === "income")} />
@@ -171,9 +169,9 @@ export default function PublicSettlementPage() {
 
         <section className="space-y-3">
           <h2 className="text-sm font-semibold">거래 내역</h2>
-          <div className="flex flex-wrap items-end gap-3 text-sm print:hidden">
-            <FormField label="항목" className="w-36">
-              <Select value={category} onChange={(e) => setCategory(e.target.value)}>
+          <div className="flex flex-wrap items-end gap-3 text-sm sm:items-center print:hidden">
+            <FormField label="항목" labelAt="side" className="max-sm:w-36">
+              <Select className="sm:w-36" value={category} onChange={(e) => setCategory(e.target.value)}>
                 <option value="">전체</option>
                 {categories.map((c) => (
                   <option key={c} value={c}>
@@ -182,14 +180,14 @@ export default function PublicSettlementPage() {
                 ))}
               </Select>
             </FormField>
-            <FormField label="검색" className="w-48">
-              <Input type="search" placeholder="거래처·적요·행사" value={query} onChange={(e) => setQuery(e.target.value)} />
+            <FormField label="검색" labelAt="side" className="max-sm:w-48">
+              <Input type="search" className="sm:w-56" placeholder="거래처·적요·행사" value={query} onChange={(e) => setQuery(e.target.value)} />
             </FormField>
             <Button onClick={() => window.print()}>
               <Printer className="h-4 w-4" aria-hidden />
               인쇄
             </Button>
-            <span className="pb-2.5 text-ink-muted" aria-live="polite">
+            <span className="tabular-nums text-ink-muted max-sm:pb-2.5" aria-live="polite">
               {filtered ? `${rows.length}건 / 전체 ${data.ledger.length}건` : `${data.ledger.length}건`}
             </span>
           </div>
@@ -256,7 +254,7 @@ export default function PublicSettlementPage() {
 function Notice({ children }: { children: ReactNode }) {
   return (
     <main className="flex min-h-screen items-center justify-center bg-surface p-4">
-      <Card className="flex w-full max-w-sm flex-col gap-3 break-words break-keep">
+      <Card className="flex w-full max-w-sm flex-col gap-4 break-words break-keep">
         <BrandMark />
         {children}
       </Card>
@@ -287,13 +285,10 @@ function CategoryTable({ title, rows }: { title: string; rows: PublicCategorySum
                 <Td numeric className={TD}>{formatWon(r.total)}</Td>
               </tr>
             ))}
-            <tr className="bg-surface/50 font-semibold print:bg-slate-50">
-              {/* The row is shaded already: the cell's own shade on top would make it darker than the rest */}
-              <Th scope="row" className={`${HEAD} not-print:bg-transparent!`}>
-                합계
-              </Th>
+            <tr className={`${TOTAL} print:bg-slate-50`}>
+              <Th scope="row" className={HEAD}>합계</Th>
               <Td numeric className={TD}>{rows.reduce((n, r) => n + r.count, 0)}</Td>
-              <Td numeric className={TD}>{formatWon(rows.reduce((n, r) => n + r.total, 0))}</Td>
+              <Td numeric className={TD}><span className="total-rule">{formatWon(rows.reduce((n, r) => n + r.total, 0))}</span></Td>
             </tr>
           </tbody>
         </Table>

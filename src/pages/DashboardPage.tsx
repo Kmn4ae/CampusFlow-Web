@@ -10,6 +10,7 @@ import EmptyState from "../components/ui/EmptyState";
 import PageHeader from "../components/ui/PageHeader";
 import Skeleton, { SkeletonScreen } from "../components/ui/Skeleton";
 import BalanceSummary from "../components/BalanceSummary";
+import ExecutionBar from "../components/ExecutionBar";
 import NewEntryButton from "../components/NewEntryButton";
 import { useBudgetToApprove } from "../hooks/useBudgetToApprove";
 import { useDepositReview } from "../hooks/useDeposits";
@@ -31,20 +32,6 @@ import type { Category, LedgerTotals, Transaction } from "../types/ledger";
 import { READ_ONLY_LABELS, type FiscalYearStatus, type OrgContextValue } from "../types/org";
 
 const STATUS_LABELS: Record<FiscalYearStatus, string> = { pending: "준비 중", open: "진행 중", closed: "마감" };
-
-/** Confirmed spending, then what is still being approved, as one bar of the plan. The amounts under it say the same. */
-function ExecutionBar({ summary }: { summary: BudgetExecution["summary"] }) {
-  const { planned_krw: planned, confirmed_krw: confirmed, pending_krw: pending } = summary;
-  if (planned <= 0) return null;
-  // Spending can pass the plan, and a pending correction can be negative: the bar stays inside its track
-  const end = (won: number) => Math.min(100, Math.max(0, (won * 100) / planned));
-  return (
-    <div aria-hidden className="relative h-2.5 overflow-hidden rounded-full bg-surface-muted">
-      <div className="absolute inset-y-0 left-0 rounded-full bg-brand/35" style={{ width: `${end(confirmed + pending)}%` }} />
-      <div className={`absolute inset-y-0 left-0 rounded-full ${confirmed > planned ? "bg-danger" : "bg-brand"}`} style={{ width: `${end(confirmed)}%` }} />
-    </div>
-  );
-}
 
 export default function DashboardPage({ ctx }: { ctx: OrgContextValue }) {
   const { organization, year, readOnlyReason } = ctx;
@@ -138,7 +125,8 @@ export default function DashboardPage({ ctx }: { ctx: OrgContextValue }) {
     todos.push({
       // A label and its count are not broken over two lines
       to: "/students",
-      text: `학생 명단 특이사항 · 미납\u00a0${alerts.unpaid}명 · 금액\u00a0불일치\u00a0${alerts.mismatch}명 · 상태\u00a0확인\u00a0필요\u00a0${alerts.unknown}명`,
+      text: "학생 명단 특이사항",
+      note: `미납\u00a0${alerts.unpaid}명 · 금액\u00a0불일치\u00a0${alerts.mismatch}명 · 상태\u00a0확인\u00a0필요\u00a0${alerts.unknown}명`,
       open: alerts.unpaid + alerts.mismatch + alerts.unknown > 0,
     });
   }
@@ -172,12 +160,7 @@ export default function DashboardPage({ ctx }: { ctx: OrgContextValue }) {
       {ledgerError && <Alert tone="danger" role="alert">장부 정보를 불러오지 못했습니다.</Alert>}
       {!ledger && !ledgerError && (
         <SkeletonScreen className="space-y-6">
-          <div className="space-y-3">
-            <Skeleton className="h-40 sm:h-28" />
-            <div className="grid gap-3 sm:grid-cols-3">
-              {[1, 2, 3].map((n) => <Skeleton key={n} className="h-12 sm:h-20" />)}
-            </div>
-          </div>
+          <Skeleton className="h-74 sm:h-48" />
           <div className="grid gap-6 lg:grid-cols-2">
             <Skeleton className="h-64" />
             <Skeleton className="h-64" />
@@ -207,23 +190,21 @@ export default function DashboardPage({ ctx }: { ctx: OrgContextValue }) {
         // Two columns only when there are two cards: a year without an approved budget gives 처리할 일 the whole row
         <div className={`grid gap-6 ${exec === null ? "" : "lg:grid-cols-2"}`}>
           {(todos.length > 0 || (roster && rosterError)) && (
-            <Card as="section" aria-label="처리할 일" className="space-y-3 text-sm">
+            <Card as="section" aria-label="처리할 일" className="space-y-3 overflow-hidden text-sm">
               <h3 className="flex min-h-8 items-center text-base font-semibold text-ink">처리할 일</h3>
               {roster && rosterError && <Alert tone="danger" role="alert">학생 명단 정보를 불러오지 못했습니다.</Alert>}
-              <ul className="space-y-1.5">
+              <ul className="-mx-4 -mb-4 divide-y divide-surface-muted border-t border-surface-muted sm:-mx-5 sm:-mb-5">
                 {todos.map(({ to, text, note, open }) => {
                   const Icon = open ? CircleAlert : CheckCircle2;
                   return (
                     <li key={text}>
                       <Link
                         to={to}
-                        className={`focus-ring flex items-center gap-2 rounded-lg px-3 py-2.5 ${
-                          open ? "bg-warning-soft/60 font-medium text-ink hover:bg-warning-soft" : "text-ink-muted hover:bg-surface"
-                        }`}
+                        className={`focus-ring -outline-offset-2! flex items-center gap-2.5 px-4 py-2.5 hover:bg-surface sm:px-5 ${open ? "font-medium text-ink" : "text-ink-muted"}`}
                       >
                         <Icon className={`h-4 w-4 shrink-0 ${open ? "text-warning" : ""}`} aria-hidden />
                         <span className="min-w-0 flex-1">
-                          {text} {note && <span className="text-xs font-normal text-ink-muted">{note}</span>}
+                          {text} {note && <span className="text-xs font-normal tabular-nums text-ink-muted">{note}</span>}
                         </span>
                         <ChevronRight className="h-4 w-4 shrink-0 text-ink-subtle" aria-hidden />
                       </Link>
@@ -241,22 +222,22 @@ export default function DashboardPage({ ctx }: { ctx: OrgContextValue }) {
                 <Link to="/ledger/budget" className={buttonClass("secondary", "sm")}>예산 보기</Link>
               </div>
               <p className="text-ink-muted">
-                확정 집행률 <span className="text-2xl font-bold tabular-nums tracking-tight text-ink">{percentText(exec.summary.execution_rate_pct)}</span>
+                확정 집행률 <span className="text-xl font-semibold tabular-nums tracking-tight text-ink">{percentText(exec.summary.execution_rate_pct)}</span>
               </p>
-              <ExecutionBar summary={exec.summary} />
+              <ExecutionBar of={exec.summary} />
               <p className="flex flex-wrap gap-x-4 gap-y-1 tabular-nums text-ink-muted">
                 <span>예산 {formatWon(exec.summary.planned_krw)}</span>
                 {([["bg-brand", "확정", exec.summary.confirmed_krw], ["bg-brand/35", "결재 진행", exec.summary.pending_krw]] as const).map(([color, label, won]) => (
-                  <span key={label}><i aria-hidden className={`mr-1.5 inline-block h-2 w-2 rounded-full ${color}`} />{label} {formatWon(won)}</span>
+                  <span key={label}><i aria-hidden className={`mr-1.5 inline-block h-2 w-2 rounded-xs ${color}`} />{label} {formatWon(won)}</span>
                 ))}
               </p>
               <ul className="space-y-1">
                 {attentionLines(exec).map(({ line, pending }) => (
                   <li key={line.id} className="flex items-baseline justify-between gap-3 text-ink">
-                    <span className="min-w-0">
+                    <span className="flex min-w-0 flex-wrap items-baseline gap-x-2">
                       {lineLabel(line)}
                       <LevelBadge planned={line.planned_krw} confirmed={line.confirmed_krw} />
-                      {pending && <span className="ml-2 text-xs text-danger">결재 진행 포함 시 초과</span>}
+                      {pending && <span className="text-xs text-danger">결재 진행 포함 시 초과</span>}
                     </span>
                     <span className="shrink-0 tabular-nums">{percentText(line.execution_rate_pct)}</span>
                   </li>
@@ -267,7 +248,7 @@ export default function DashboardPage({ ctx }: { ctx: OrgContextValue }) {
         </div>
       )}
       {ledger && (
-        <Card as="section" aria-label="최근 승인 거래" className="space-y-2 text-sm">
+        <Card as="section" aria-label="최근 승인 거래" className="space-y-2 overflow-hidden text-sm">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <h3 className="text-base font-semibold text-ink">최근 승인 거래</h3>
             <Link to="/ledger" className={`${buttonClass("ghost", "sm")} -mr-3`}>
@@ -277,17 +258,23 @@ export default function DashboardPage({ ctx }: { ctx: OrgContextValue }) {
           {recent.length === 0 ? (
             <EmptyState title="승인된 수입·지출이 아직 없습니다." />
           ) : (
-            <ul className="-mx-2 divide-y divide-surface-muted">
+            <ul className="-mx-4 -mb-4 divide-y divide-surface-muted border-t border-surface-muted sm:-mx-5 sm:-mb-5">
               {recent.map((t) => (
                 <li key={t.id}>
-                  <Link to={`/ledger/${t.id}`} className="focus-ring flex items-center justify-between gap-4 rounded-lg px-2 py-3 hover:bg-surface">
-                    <span className="min-w-0">
-                      <span className="block font-medium text-ink">{t.summary}</span>
-                      <span className="block text-xs tabular-nums text-ink-muted">
-                        {[t.occurred_on, t.category_id != null && categoryNames.get(t.category_id)].filter(Boolean).join(" · ")}
+                  <Link to={`/ledger/${t.id}`} className="focus-ring -outline-offset-2! flex items-center justify-between gap-4 px-4 py-2 hover:bg-surface sm:px-5 lg:grid lg:grid-cols-[6rem_1fr_10rem_9rem] lg:items-baseline lg:py-2.5">
+                    <span className="min-w-0 lg:contents">
+                      <span className="block font-medium text-ink lg:order-2">{t.summary}</span>
+                      {/* From lg a line of the ledger: date, summary, category, amount */}
+                      <span className="block text-xs tabular-nums text-ink-muted lg:contents lg:text-sm">
+                        <span className="lg:order-1">{t.occurred_on}</span>
+                        {t.category_id != null && categoryNames.get(t.category_id) ? (
+                          <><span className="lg:hidden"> · </span><span className="lg:order-3">{categoryNames.get(t.category_id)}</span></>
+                        ) : (
+                          <span className="max-lg:hidden lg:order-3" />
+                        )}
                       </span>
                     </span>
-                    <span className={`shrink-0 font-semibold tabular-nums tracking-tight ${t.kind === "income" ? "text-income" : "text-expense"}`}>
+                    <span className={`shrink-0 font-semibold tabular-nums lg:order-4 lg:text-right ${t.kind === "income" ? "text-income" : "text-expense"}`}>
                       {t.kind === "income" ? "+" : "−"}{formatWon(t.amount)}
                     </span>
                   </Link>
