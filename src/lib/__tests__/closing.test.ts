@@ -9,13 +9,14 @@ import {
   phraseOk,
   requestProblems,
   seatHolders,
+  seatTitles,
   canAcknowledgeHandover,
   HANDOVER_NOTE_MAX,
   handoverNoteLength,
   handoverProgress,
   priorClosedYearOf,
 } from "../closing";
-import { officer, role, year } from "../../test/orgFixtures";
+import { OWN_TITLES, officer, role, year } from "../../test/orgFixtures";
 import type { ClosingReadiness, FiscalYearClosing, HandoverAck } from "../../types/closing";
 
 const treasurer = role(1, "총무", { can_confirm: true });
@@ -31,6 +32,16 @@ const ready = (over: Partial<ClosingReadiness> = {}): ClosingReadiness => ({
   year_id: 2, closing_balance_krw: 1000, chk01_open_transactions: 0, chk02_open_requests: 0, chk06_balance_ok: true,
   chk03_missing_evidence: 0, chk04_duplicate_suspects: 0, chk04_unlinked_bank_rows: 0, bank_row_count: 0,
   bank_ending_balance_krw: null, balance_diff_krw: null, blocked: false, note_required: false, ...over,
+});
+
+describe("seatTitles", () => {
+  it("조직이 정한 역할 이름을 권한으로 찾는다", () => {
+    expect(seatTitles(OWN_TITLES)).toEqual({ approve: "회장", proxy: "부회장", confirm: "회계" });
+    expect(seatTitles([role(9, "서기"), ...OWN_TITLES].reverse())).toEqual({ approve: "회장", proxy: "부회장", confirm: "회계" });
+  });
+  it("역할을 아직 못 읽었거나 자리가 없으면 원래 이름을 쓴다", () => {
+    expect(seatTitles([])).toEqual({ approve: "학회장", proxy: "부학회장", confirm: "총무" });
+  });
 });
 
 describe("seatHolders", () => {

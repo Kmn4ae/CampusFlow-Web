@@ -30,7 +30,7 @@ import {
   percentText,
   toInputs,
 } from "../lib/budget";
-import { seatHolders } from "../lib/closing";
+import { seatHolders, seatTitles } from "../lib/closing";
 import { approveBudget, getBudgetExecution, listBudgetLines, listBudgets, upsertBudgetDraft, type BudgetList } from "../lib/db/budget";
 import { listCategories, listEvents } from "../lib/db/ledger";
 import { listYearOfficers } from "../lib/db/org";
@@ -98,7 +98,7 @@ export default function BudgetPage({ ctx }: { ctx: OrgContextValue }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- ctx.roles follows the organization
   }, [yearId, orgId, tick]);
 
-  if (!year || !organization) return <p className="text-sm text-ink-muted">선택된 학과 또는 회계연도가 없습니다.</p>;
+  if (!year || !organization) return <p className="text-sm text-ink-muted">선택된 조직 또는 회계연도가 없습니다.</p>;
   // Kept with the year it was read for: another year never shows this one's budget, not even for a render
   const data = loaded && loaded.yearId === year.id ? loaded : null;
   const reload = () => setTick((t) => t + 1);
@@ -264,6 +264,7 @@ function EditorSection({ ctx, data, frozen, onChanged }: { ctx: OrgContextValue;
         draft={draft}
         seed={seed}
         maySign={maySign}
+        titles={seatTitles(ctx.roles)}
         onCancelCopy={() => setCopy(null)}
         onChanged={() => {
           setCopy(null);
@@ -280,10 +281,11 @@ function Editor(props: {
   draft: Budget | null;
   seed: { title: string; lines: EditLine[] } | null;
   maySign: boolean;
+  titles: ReturnType<typeof seatTitles>;
   onCancelCopy: () => void;
   onChanged: () => void;
 }) {
-  const { data, draft, seed, maySign } = props;
+  const { data, draft, seed, maySign, titles } = props;
   const yearId = data.yearId;
   const base = useMemo(
     () => ({ title: draft?.title ?? "", note: draft?.note ?? "", lines: draft ? linesFromBudget(data.draftLines) : [] }),
@@ -453,7 +455,7 @@ function Editor(props: {
         {dirty && draft && <span className="text-sm text-warning">저장하지 않은 변경이 있습니다.</span>}
       </div>
       {maySign && approveBlock && <p className="text-sm text-ink-muted">{approveBlock}</p>}
-      {draft && !maySign && <p className="text-sm text-ink-muted">승인은 학회장(공석이면 부학회장)만 할 수 있습니다.</p>}
+      {draft && !maySign && <p className="text-sm text-ink-muted">승인은 {titles.approve}(공석이면 {titles.proxy})만 할 수 있습니다.</p>}
     </div>
   );
 }

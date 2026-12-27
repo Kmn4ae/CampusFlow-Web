@@ -42,6 +42,7 @@ const CONSTRAINT_MESSAGES: [string, string][] = [
   ["cohort_fees_org_id_cohort_key", "이 학번의 회비 기준이 방금 정해졌습니다. 목록을 다시 확인해 주세요."],
   ["student_payments_one_link", "같은 학생이 이 거래에 두 번 연결될 수 없습니다."],
   ["event_payments_transaction_id_participant_id_key", "같은 참가자가 이 거래에 두 번 연결될 수 없습니다."],
+  ["organizations_slug_key", "이미 쓰고 있는 영문 식별자입니다."], // two additions at the same moment
   ["fiscal_year_closings_one_active", "이미 마감을 요청했거나 마감된 연도입니다. 화면을 새로 고쳐 주세요."],
 ];
 

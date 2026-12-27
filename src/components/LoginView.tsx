@@ -83,7 +83,7 @@ export default function LoginView({
           </div>
           {!invitation && (
             <p className="text-balance break-keep text-center text-xs text-ink-muted">
-              처음이라면 Google 계정으로 시작한 뒤, 학과 관리자가 보낸 초대 링크를 열어 참여해 주세요.
+              처음이라면 Google 계정으로 시작한 뒤, 소속 조직에서 보낸 초대 링크를 열어 참여해 주세요.
             </p>
           )}
         </form>

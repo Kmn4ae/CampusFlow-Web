@@ -1,6 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { kstText } from "../lib/bank";
-import { seatHolders } from "../lib/closing";
+import { seatHolders, seatTitles } from "../lib/closing";
 import { prepareNextFiscalYear } from "../lib/db/closing";
 import { cancelOfficerInvite, createOfficerInvite, getYearInviteManager, listOfficerInvites, type InviteList } from "../lib/db/officers";
 import { listYearOfficers } from "../lib/db/org";
@@ -107,6 +107,7 @@ export default function OfficerInvites({
     priorId == null ? null : prior && "error" in prior ? prior.error : removed ? null : "해임 기록을 읽지 못해 초대 권한을 확인할 수 없습니다.";
   const held = new Set(officers.filter((o) => o.membership.status === "active").map((o) => o.role.id));
   const listError = list && "error" in list ? list.error : null;
+  const titles = seatTitles(ctx.roles);
   const shared = { userId: ctx.userId, roles: ctx.roles, names: data?.names, reload };
 
   return (
@@ -118,7 +119,7 @@ export default function OfficerInvites({
           invites={invites.filter((i) => i.fiscal_year_id === year.id)}
           manager={manager}
           error={listError ?? priorError}
-          managedBy="학회장(공석이면 부학회장)"
+          managedBy={`${titles.approve}(공석이면 ${titles.proxy})`}
           blocked={frozen ? "마감 요청 중에는 이 연도의 임원을 초대할 수 없습니다." : null}
           options={invitableRoles(ctx.roles, held, invites.filter((i) => i.fiscal_year_id === year.id))}
           create={(roleId, email) => createOfficerInvite(year.id, roleId, email)}
@@ -133,7 +134,7 @@ export default function OfficerInvites({
           // removed from it still gets the form then, and the database refuses what they send.
           manager={nextId == null ? (seatHolders(officers).approve?.membership.user_id ?? null) : next && "manager" in next ? next.manager : undefined}
           error={listError ?? (next && "error" in next ? next.error : null)}
-          managedBy="학회장(공석이거나 다음 연도에서 해임됐으면 부학회장)"
+          managedBy={`${titles.approve}(공석이거나 다음 연도에서 해임됐으면 ${titles.proxy})`}
           blocked={null}
           // the next year's officers cannot be read from here, so held roles stay on offer and are only marked
           options={invitableRoles(ctx.roles, new Set(), nextInvites).map((r) =>
@@ -143,7 +144,7 @@ export default function OfficerInvites({
           formNote="다음 연도가 아직 없으면 ‘인계 대기’ 상태로 함께 준비합니다."
           note={
             year.status === "closed" &&
-            "다음 연도가 이미 열려 있으면 그 연도의 학회장이 초대합니다. 그 연도에 임원이 없으면 운영자에게 등록을 요청해 주세요."
+            `다음 연도가 이미 열려 있으면 초대는 그 연도의 ${titles.approve}만 할 수 있습니다. 그 연도에 임원이 없으면 운영자에게 등록을 요청해 주세요.`
           }
         />
       )}

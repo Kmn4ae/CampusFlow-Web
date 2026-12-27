@@ -18,11 +18,14 @@ export const officer = (id: number, r: OrgRole, fullName: string | null, over: P
   fullName,
 });
 
+/** An organization with titles of its own: whatever a screen says of a seat has to use these. */
+export const OWN_TITLES = [role(1, "회계", { can_confirm: true }), role(2, "회장", { can_approve: true }), role(3, "부회장", { can_proxy_approve: true })];
+
 const treasurer = role(1, "총무", { can_confirm: true });
 export const makeCtx = (over: Partial<OrgContextValue> = {}): OrgContextValue => ({
   userId: "u1", loading: false, error: null, organizations: [org], organization: org,
   years: [year(2, 2026, { cabinet_name: "도약" }), year(1, 2025)], year: year(2, 2026, { cabinet_name: "도약" }),
-  roles: [treasurer, role(2, "학회장", { can_approve: true })], myRoles: [treasurer], readOnlyReason: null, canReadRoster: true,
+  roles: [treasurer, role(2, "학회장", { can_approve: true })], myRoles: [treasurer], readOnlyReason: null, canReadRoster: true, isOperator: false,
   selectOrganization: vi.fn(), selectYear: vi.fn(), reload: vi.fn(),
   ...over,
 });

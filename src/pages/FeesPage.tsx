@@ -59,7 +59,7 @@ export default function FeesPage({ ctx }: { ctx: OrgContextValue }) {
 
   const tabKey = `${orgId}:${yearId}:${current?.id ?? 0}`;
 
-  if (!ctx.organization) return <p className="text-sm text-ink-muted">선택된 학과가 없습니다.</p>;
+  if (!ctx.organization) return <p className="text-sm text-ink-muted">선택된 조직이 없습니다.</p>;
   if (!ctx.canReadRoster) return <p className="text-sm text-ink-muted">회비 설정은 진행 중이거나 인계 대기 중인 연도의 임원만 볼 수 있습니다.</p>;
 
   const writable = !ctx.readOnlyReason && yearId != null;

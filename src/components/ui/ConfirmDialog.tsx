@@ -20,7 +20,7 @@ interface Question {
 type Asked = Question & { answer(ok: boolean): void };
 
 /** Asks before an action; true only when its button was pressed. Also no: when nobody can ask (another question is open,
- * or no Layout), and when the screen, year or department it was asked in goes away. What runs afterwards must use the
+ * or no host), and when the screen, year or department it was asked in goes away. What runs afterwards must use the
  * values the question was made from: the page goes on living behind it, unlike behind the browser's own dialog. */
 export const confirmDialog = (question: Question): Promise<boolean> =>
   new Promise((resolve) => {
@@ -28,7 +28,7 @@ export const confirmDialog = (question: Question): Promise<boolean> =>
     if (window.dispatchEvent(asked)) resolve(false); // nobody took it
   });
 
-/** The one place where questions are shown; Layout mounts it. `scope` is where the reader is: a new one answers no. */
+/** The one place where questions are shown; Layout mounts it, and a screen outside it its own. `scope` is where the reader is: a new one answers no. */
 export default function ConfirmDialog({ scope }: { scope: string }) {
   const id = useId();
   const [question, setQuestion] = useState<Asked | null>(null); // still shown while it fades out

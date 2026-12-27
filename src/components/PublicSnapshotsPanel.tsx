@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { kstText } from "../lib/bank";
+import { seatTitles } from "../lib/closing";
 import { listSnapshots, publishSnapshot, revokeSnapshot, type SnapshotList } from "../lib/db/publicSettlement";
 import { canPublishRole, defaultTitle, expiryError, expiryIso, shareUrl, snapshotStatus, titleError, todayKst } from "../lib/publicSettlement";
 import type { OrgContextValue } from "../types/org";
@@ -27,6 +28,7 @@ type Loaded = { yearId: number; list: SnapshotList } | { yearId: number; error: 
  * see, who may publish or withdraw, expiry and masking are decided by the database; this only asks and shows the answer. */
 export default function PublicSnapshotsPanel({ ctx, period, periodProblem }: { ctx: OrgContextValue; period: SettlementPeriod; periodProblem: string | null }) {
   const { year } = ctx;
+  const titles = seatTitles(ctx.roles);
   const yearId = year?.id;
   const [loaded, setLoaded] = useState<Loaded | null>(null);
   const [titleInput, setTitleInput] = useState<string | null>(null);
@@ -162,7 +164,7 @@ export default function PublicSnapshotsPanel({ ctx, period, periodProblem }: { c
         <p className="text-ink-muted">
           {year.status === "pending"
             ? "아직 열리지 않은 연도는 결산을 공개할 수 없습니다."
-            : "결산 공개(발행·폐기)는 총무·학회장·부학회장만 할 수 있습니다. 아래 목록은 볼 수 있습니다."}
+            : `결산 공개(발행·폐기)는 ${titles.confirm}·${titles.approve}·${titles.proxy}만 할 수 있습니다. 아래 목록은 볼 수 있습니다.`}
         </p>
       )}
       {created && (

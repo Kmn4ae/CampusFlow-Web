@@ -8,7 +8,7 @@ import { listClosings, prepareNextFiscalYear } from "../../lib/db/closing";
 import { cancelOfficerInvite, createOfficerInvite, getYearInviteManager, listOfficerInvites } from "../../lib/db/officers";
 import { listYearOfficers } from "../../lib/db/org";
 import { answer, mountConfirm } from "../../test/confirm";
-import { makeCtx, officer, role, year } from "../../test/orgFixtures";
+import { OWN_TITLES, makeCtx, officer, role, year } from "../../test/orgFixtures";
 import type { CreatedInvite, OfficerInvite } from "../../types/officers";
 import type { Officer, OrgContextValue } from "../../types/org";
 import OfficerInvites from "../OfficerInvites";
@@ -515,11 +515,20 @@ describe("다음 연도 초대", () => {
     expect(r.queryByLabelText("이메일")).toBeNull();
   });
 
+  it("초대하는 자리는 조직이 정한 역할 이름으로 부른다", async () => {
+    const { unmount } = mount(ctxAs("u1", { roles: OWN_TITLES }));
+    expect((await ready()).getByText("초대는 회장(공석이면 부회장)만 만들 수 있습니다.")).toBeInTheDocument();
+    expect((await ready(NEXT)).getByText("초대는 회장(공석이거나 다음 연도에서 해임됐으면 부회장)만 만들 수 있습니다.")).toBeInTheDocument();
+    unmount();
+    mount(ctxAs("u2", { roles: OWN_TITLES, year: year(2, 2026, { status: "closed" }) }));
+    expect((await ready(NEXT)).getByText(/초대는 그 연도의 회장만 할 수 있습니다/)).toBeInTheDocument();
+  });
+
   it("마감된 연도: 이 연도 구역은 없고 다음 연도 안내가 더 있다", async () => {
     mount(ctxAs("u2", { year: year(2, 2026, { status: "closed" }) }));
     const r = await ready(NEXT);
     expect(screen.queryByRole("region", { name: THIS })).toBeNull();
-    expect(r.getByText(/다음 연도가 이미 열려 있으면 그 연도의 학회장이 초대합니다/)).toBeInTheDocument();
+    expect(r.getByText(/다음 연도가 이미 열려 있으면 초대는 그 연도의 학회장만 할 수 있습니다/)).toBeInTheDocument();
     expect(r.getByLabelText("이메일")).toBeInTheDocument();
   });
 

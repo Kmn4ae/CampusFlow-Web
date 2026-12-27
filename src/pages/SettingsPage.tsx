@@ -228,7 +228,7 @@ export default function SettingsPage({ ctx }: { ctx: OrgContextValue }) {
 
   // The change requests moved to 승인 요청: old links to /settings#requests land there
   if (location.hash === "#requests") return <Navigate to="/inbox" replace />;
-  if (!organization) return <p className="text-sm text-ink-muted">선택된 학과가 없습니다.</p>;
+  if (!organization) return <p className="text-sm text-ink-muted">선택된 조직이 없습니다.</p>;
 
   const writable = !ctx.readOnlyReason && year != null;
 
@@ -291,7 +291,7 @@ export default function SettingsPage({ ctx }: { ctx: OrgContextValue }) {
             <dl className="grid grid-cols-1 gap-y-2 text-sm sm:grid-cols-[10rem_1fr]">
               <SettingRow key={`n${organization.id}:${yearId}:${organization.name}`} label="조직명" current={organization.name} {...row}
                 onRequest={(name) => ask("org_name", { name: name.trim() })} />
-              <dt className="text-ink-muted">학과 영문 식별자</dt>
+              <dt className="text-ink-muted">영문 식별자</dt>
               <dd className="mb-2 min-w-0 sm:mb-0">
                 <span className="break-all">{organization.slug}</span>
                 <p className="text-xs text-ink-muted">운영자가 정한 값이며 바꿀 수 없습니다</p>

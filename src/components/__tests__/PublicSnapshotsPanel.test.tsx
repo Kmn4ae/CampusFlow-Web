@@ -3,7 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { listSnapshots, publishSnapshot, revokeSnapshot } from "../../lib/db/publicSettlement";
 import { answer, mountConfirm } from "../../test/confirm";
-import { makeCtx, role, year } from "../../test/orgFixtures";
+import { OWN_TITLES, makeCtx, role, year } from "../../test/orgFixtures";
 import type { OrgContextValue } from "../../types/org";
 import type { SnapshotMeta } from "../../types/publicSettlement";
 import PublicSnapshotsPanel from "../PublicSnapshotsPanel";
@@ -95,6 +95,11 @@ describe("PublicSnapshotsPanel", () => {
     await screen.findByText("발행한 공개 결산이 없습니다.");
     expect(screen.queryByRole("button", { name: "발행" })).toBeNull();
     expect(screen.getByText(/총무·학회장·부학회장만/)).toBeInTheDocument();
+  });
+  it("발행할 수 있는 사람은 조직이 정한 역할 이름으로 부른다", async () => {
+    mount(makeCtx({ roles: OWN_TITLES, myRoles: [role(9, "서기")] }));
+    await screen.findByText("발행한 공개 결산이 없습니다.");
+    expect(screen.getByText(/회계·회장·부회장만 할 수 있습니다/)).toBeInTheDocument();
   });
   it("pending 연도는 설명만", async () => {
     mount(makeCtx({ year: year(3, 2027, { status: "pending" }) }));

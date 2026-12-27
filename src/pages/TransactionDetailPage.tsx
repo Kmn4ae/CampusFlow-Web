@@ -32,6 +32,7 @@ import {
   noEvidenceQuestion,
 } from "../lib/ledgerFormat";
 import { auditable, waitOf } from "../lib/approval";
+import { seatTitles } from "../lib/closing";
 import { clearDbCache } from "../lib/db/cache";
 import { listEventLinks, participantsByIds } from "../lib/db/events";
 import { getRefundLink, listLinkHistory, listTransactionEvidences } from "../lib/db/refunds";
@@ -225,6 +226,7 @@ export default function TransactionDetailPage({ ctx }: { ctx: OrgContextValue })
   const bare = lacksEvidence(tx, categories) && !refundInfo?.evidences.length;
   const row = `${tx.occurred_on} · ${formatWon(tx.amount)}\n${tx.summary}`; // which row a question is about
   // What the last signature does
+  const titles = seatTitles(ctx.roles);
   const effect = tx.action === "void" ? "원본 거래가 장부에서 제외됩니다" : tx.replaces_id != null ? "원본 대신 장부에 반영됩니다" : "장부에 반영됩니다";
   const catNames = new Map(categories.map((c) => [c.id, c.name]));
   const eventNames = new Map(events.map((e) => [e.id, e.name]));
@@ -276,7 +278,7 @@ export default function TransactionDetailPage({ ctx }: { ctx: OrgContextValue })
     if (action === "audit") {
       return {
         title: "이 거래를 감사 확인할까요?",
-        message: `${row}\n\n기한 초과 거래를 감사 확인하며, 첫 확인 시 학회장에게 지연 경고가 기록됩니다. 총무와 부학회장이 모두 확인하면 ${effect}.`,
+        message: `${row}\n\n기한 초과 거래를 감사 확인하며, 첫 확인 시 ${titles.approve}에게 지연 경고가 기록됩니다. ${titles.confirm}·${titles.proxy} 두 사람이 모두 확인하면 ${effect}.`,
         confirmLabel: "감사 확인",
         tone: "danger",
       };
@@ -392,7 +394,7 @@ export default function TransactionDetailPage({ ctx }: { ctx: OrgContextValue })
           ))}
         </dl>
         {wait?.late && officers && auditable(tx, officers) && (
-          <Alert tone="warning">승인 기한을 넘겨 감사 확인 대상입니다. 총무와 부학회장이 모두 감사 확인하면 {effect}.</Alert>
+          <Alert tone="warning">승인 기한을 넘겨 감사 확인 대상입니다. {titles.confirm}·{titles.proxy} 두 사람이 모두 감사 확인하면 {effect}.</Alert>
         )}
         {tx.rejected_reason && <Alert tone="danger">반려 사유: {tx.rejected_reason}</Alert>}
         {tx.evidence_total != null && tx.evidence_total !== tx.amount && (

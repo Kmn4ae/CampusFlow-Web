@@ -15,7 +15,7 @@ export function readOnlyReason(year: FiscalYear, myMemberships: Membership[]): R
   return member ? null : "not_member";
 }
 
-const EMPTY: OrgData = { organizations: [], roles: [], years: [], myMemberships: [] };
+const EMPTY: OrgData = { organizations: [], roles: [], years: [], myMemberships: [], isOperator: false };
 
 // The chosen organization and year survive a reload; one key per account so nobody inherits another's choice.
 // An id that no longer exists is simply not found below, and the default takes over.
@@ -125,6 +125,7 @@ export function useOrgContext(userId: string): OrgContextValue {
     myRoles: roles.filter((r) => myRoleIds.has(r.id)),
     readOnlyReason: year ? readOnlyReason(year, data.myMemberships) : null,
     canReadRoster,
+    isOperator: data.isOperator,
     selectOrganization,
     selectYear,
     reload,

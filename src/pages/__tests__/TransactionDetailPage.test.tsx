@@ -12,7 +12,7 @@ import { listEventLinks, participantsByIds } from "../../lib/db/events";
 import { listYearOfficers } from "../../lib/db/org";
 import { getRefundLink, listLinkHistory, listTransactionEvidences } from "../../lib/db/refunds";
 import { answer, mountConfirm } from "../../test/confirm";
-import { makeCtx, officer, role, year } from "../../test/orgFixtures";
+import { OWN_TITLES, makeCtx, officer, role, year } from "../../test/orgFixtures";
 import type { FeeData, Transaction, TransactionAction, TransactionDetail } from "../../types/ledger";
 import { notify } from "../../components/Toast";
 import TransactionDetailPage from "../TransactionDetailPage";
@@ -93,6 +93,16 @@ describe("TransactionDetailPage", () => {
     expect(screen.queryByLabelText("사유")).not.toBeInTheDocument();
   });
 
+  it("감사 확인의 설명은 조직이 정한 역할 이름으로 부른다", async () => {
+    vi.mocked(listYearOfficers).mockResolvedValue(OWN_TITLES.map((r) => officer(r.id, r, r.name)));
+    const late = { ...tx, author_id: "u9", stage_entered_at: "2026-04-02T00:00:00Z" };
+    vi.mocked(loadTransactionDetail).mockResolvedValue(detail(["audit"], { tx: late }));
+    renderPage(makeCtx({ roles: OWN_TITLES }));
+    expect(await screen.findByText(/^승인 기한을 넘겨 .* 회계·부회장 두 사람이 모두 감사 확인하면 장부에 반영됩니다\.$/)).toBeInTheDocument();
+    await userEvent.click(screen.getByRole("button", { name: "감사 확인" }));
+    expect(await answer("취소")).toMatch(/첫 확인 시 회장에게 지연 경고가 기록됩니다\. 회계·부회장 두 사람이 모두 확인하면 장부에 반영됩니다\.$/);
+  });
+
   it("반려·취소 요청은 공백 사유면 비활성이고, 호출 때 불러온 tx 원본을 넘긴다", async () => {
     const user = userEvent.setup();
     vi.mocked(loadTransactionDetail).mockResolvedValue(detail(["reject", "void"]));
@@ -130,7 +140,7 @@ describe("TransactionDetailPage", () => {
     renderPage();
     await userEvent.click(await screen.findByRole("button", { name: "감사 확인" }));
     expect(await answer("취소")).toBe(
-      "이 거래를 감사 확인할까요?\n2026-04-01 · 3,000원\n간식\n\n기한 초과 거래를 감사 확인하며, 첫 확인 시 학회장에게 지연 경고가 기록됩니다. 총무와 부학회장이 모두 확인하면 장부에 반영됩니다.",
+      "이 거래를 감사 확인할까요?\n2026-04-01 · 3,000원\n간식\n\n기한 초과 거래를 감사 확인하며, 첫 확인 시 학회장에게 지연 경고가 기록됩니다. 총무·부학회장 두 사람이 모두 확인하면 장부에 반영됩니다.",
     );
     expect(signTransaction).not.toHaveBeenCalled();
     await userEvent.click(screen.getByRole("button", { name: "감사 확인" }));
@@ -396,7 +406,7 @@ describe("TransactionDetailPage", () => {
       vi.mocked(listYearOfficers).mockResolvedValue(officers);
       const late = { stage_entered_at: new Date(Date.now() - 3 * DAY).toISOString(), author_id: "u1" };
       expect(await open(late)).toHaveTextContent(/3일 경과 · 기한 3일 .*기한 지남$/);
-      expect(await screen.findByText("승인 기한을 넘겨 감사 확인 대상입니다. 총무와 부학회장이 모두 감사 확인하면 장부에 반영됩니다.")).toBeInTheDocument();
+      expect(await screen.findByText("승인 기한을 넘겨 감사 확인 대상입니다. 총무·부학회장 두 사람이 모두 감사 확인하면 장부에 반영됩니다.")).toBeInTheDocument();
       cleanup();
       expect(await open({ ...late, author_id: "u2" })).toHaveTextContent(/기한 지남$/); // the approver wrote it: nobody can audit
       await act(async () => {});

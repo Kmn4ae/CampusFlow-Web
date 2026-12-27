@@ -48,7 +48,7 @@ describe("LoginView 이메일", () => {
   it("한 화면에서 이메일 로그인과 Google 시작을 주고, 처음 온 사람에게 초대 순서를 알린다(회원가입 탭은 없다)", () => {
     render(<LoginView onSignIn={vi.fn()} onGoogleSignIn={vi.fn()} />);
     expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual(["이메일 로그인", "Google로 로그인 · 시작하기"]);
-    expect(screen.getByText("처음이라면 Google 계정으로 시작한 뒤, 학과 관리자가 보낸 초대 링크를 열어 참여해 주세요.")).toBeInTheDocument();
+    expect(screen.getByText("처음이라면 Google 계정으로 시작한 뒤, 소속 조직에서 보낸 초대 링크를 열어 참여해 주세요.")).toBeInTheDocument();
     expect(screen.queryByRole("tab")).toBeNull();
   });
 

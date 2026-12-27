@@ -62,7 +62,7 @@ export default function EventsPage({ ctx }: { ctx: OrgContextValue }) {
   const events = ev.data?.events ?? [];
   const selected = events.find((e) => e.id === eventId) ?? events.find((e) => !e.hidden) ?? events[0] ?? null;
 
-  if (!ctx.organization || !ctx.year) return <p className="text-sm text-ink-muted">선택된 학과·회계연도가 없습니다.</p>;
+  if (!ctx.organization || !ctx.year) return <p className="text-sm text-ink-muted">선택된 조직·회계연도가 없습니다.</p>;
 
   // Writes keep the controls locked until what they changed has been read again
   const locked = rd.busy || rd.loading || ev.loading || ev.error != null || (roster && rd.error != null);

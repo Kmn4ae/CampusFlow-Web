@@ -105,7 +105,7 @@ export default function DepositPanel({ ctx, matches, onChanged }: { ctx: OrgCont
         입금 정리 · 확실 {sure}건 · 확인 필요 {rows.length - sure}건
       </h3>
       <p className="text-xs text-ink-muted">
-        이름과 학번 뒤 3자리(또는 전체 학번)가 맞는 학생회비 입금입니다. 체크한 입금마다 학생회비 거래를 만들어 제출하고 은행 입금과 연결하며, 승인은 건마다 총무·학회장이 합니다.
+        이름과 학번 뒤 3자리(또는 전체 학번)가 맞는 학생회비 입금입니다. 체크한 입금마다 학생회비 거래를 만들어 제출하고 은행 입금과 연결하며, 확인과 승인은 건마다 따로 받습니다.
       </p>
       {duplicates.map((d) => (
         <Alert

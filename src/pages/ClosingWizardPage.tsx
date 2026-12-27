@@ -32,6 +32,7 @@ import {
   priorClosedYearOf,
   requestProblems,
   seatHolders,
+  seatTitles,
   CONFIRM_PHRASE,
 } from "../lib/closing";
 import {
@@ -135,11 +136,12 @@ export default function ClosingWizardPage({ ctx }: { ctx: OrgContextValue }) {
     [refresh],
   );
 
-  if (!ctx.organization || !year) return <p className="text-sm text-ink-muted">선택된 학과나 연도가 없습니다.</p>;
+  if (!ctx.organization || !year) return <p className="text-sm text-ink-muted">선택된 조직이나 연도가 없습니다.</p>;
   const data = loaded && loaded.yearId === year.id ? loaded : null;
   const closing = data ? activeClosing(data.list.closings) : null;
   const actors = data ? closingActors(ctx.userId, data.officers, closing) : null;
   const prior = priorClosedYearOf(ctx.years, year);
+  const titles = seatTitles(ctx.roles);
   const takeover = data && prior && (
     <PriorHandover key={year.id} ctx={ctx} year={year} prior={prior} officers={data.officers} busy={busy} run={run} tick={tick} />
   );
@@ -148,7 +150,7 @@ export default function ClosingWizardPage({ ctx }: { ctx: OrgContextValue }) {
     <div className="space-y-6 break-words break-keep">
       <PageHeader
         title={`연도 마감 · ${year.year}년도`}
-        subtitle="1단계 사전 점검 → 2단계 마감 요청(총무)·확정(학회장) → 3단계 다음 연도 열기"
+        subtitle={`1단계 사전 점검 → 2단계 마감 요청(${titles.confirm})·확정(${titles.approve}) → 3단계 다음 연도 열기`}
       />
       {loadError && <Alert tone="danger" role="alert">{loadError}</Alert>}
       {actionError && <Alert tone="danger" role="alert">{actionError}</Alert>}
@@ -164,7 +166,7 @@ export default function ClosingWizardPage({ ctx }: { ctx: OrgContextValue }) {
             <OpenPanel ctx={ctx} data={data} canRequest={actors.canRequest} asOfficer={asOfficer} busy={busy} run={run} refresh={() => setTick((t) => t + 1)} />
           )}
           {year.status === "open" && closing?.status === "requested" && (
-            <RequestedPanel closing={closing} names={data.list.names} actors={actors} busy={busy} run={run} />
+            <RequestedPanel closing={closing} names={data.list.names} titles={titles} actors={actors} busy={busy} run={run} />
           )}
           {year.status !== "closed" && closing && takeover}
           {year.status === "closed" && (
@@ -366,6 +368,7 @@ function OpenPanel({
   const readiness = data.readiness;
   const reported = parseReported(reportedText);
   const treasurer = seatHolders(data.officers).confirm;
+  const titles = seatTitles(ctx.roles);
   const rows = useMemo(() => (readiness ? checkRows(readiness) : []), [readiness]);
   if (!asOfficer) return <Alert>연도 마감 점검은 그 연도의 임원만 볼 수 있습니다.</Alert>;
   if (!readiness) return <p className="text-sm text-ink-muted">점검 결과를 불러오지 못했습니다.</p>;
@@ -406,7 +409,7 @@ function OpenPanel({
         <h3 className={h3}>2단계 · 마감 요청</h3>
         {!canRequest ? (
           <p className="text-sm text-ink-muted">
-            마감 요청은 총무만 할 수 있습니다{treasurer ? ` (현재 총무: ${treasurer.fullName ?? "이름 없음"})` : " (이 연도에는 총무가 없습니다)"}.
+            마감 요청은 {titles.confirm}만 할 수 있습니다 ({treasurer ? `현재 ${titles.confirm}: ${treasurer.fullName ?? "이름 없음"}` : "이 연도에는 그 자리가 비어 있습니다"}).
           </p>
         ) : (
           <form
@@ -424,7 +427,7 @@ function OpenPanel({
               if (!ok) return;
               void run(
                 () => requestFiscalYearClose(year.id, note.trim(), reported.value),
-                () => "마감을 요청했습니다. 학회장의 확정을 기다립니다.",
+                () => `마감을 요청했습니다. ${titles.approve}의 확정을 기다립니다.`,
               );
             }}
           >
@@ -451,9 +454,9 @@ function OpenPanel({
 
 /** A request in flight: the snapshot, the freeze, the withdrawal and the approval (step 3). */
 function RequestedPanel({
-  closing, names, actors, busy, run,
+  closing, names, titles, actors, busy, run,
 }: {
-  closing: FiscalYearClosing; names: Map<string, string>; actors: ReturnType<typeof closingActors>; busy: boolean; run: Run;
+  closing: FiscalYearClosing; names: Map<string, string>; titles: ReturnType<typeof seatTitles>; actors: ReturnType<typeof closingActors>; busy: boolean; run: Run;
 }) {
   const [phrase, setPhrase] = useState("");
   return (
@@ -485,9 +488,9 @@ function RequestedPanel({
           </div>
         </div>
       ) : actors.isRequester ? (
-        <p className="text-sm text-ink-muted">요청한 사람은 직접 확정할 수 없습니다. 학회장(없으면 부학회장)의 확정을 기다립니다.</p>
+        <p className="text-sm text-ink-muted">요청한 사람은 직접 확정할 수 없습니다. {titles.approve}(없으면 {titles.proxy})의 확정을 기다립니다.</p>
       ) : (
-        <p className="text-sm text-ink-muted">학회장(없으면 부학회장)의 확정을 기다리고 있습니다.</p>
+        <p className="text-sm text-ink-muted">{titles.approve}(없으면 {titles.proxy})의 확정을 기다리고 있습니다.</p>
       )}
       {actors.canCancel && (
         <div className="border-t border-surface-muted pt-3">
@@ -516,6 +519,7 @@ function ClosedPanel({
   const nextId = next?.status === "pending" ? next.id : preparedId;
   const isApproveSeat = seatHolders(data.officers).approve?.membership.user_id === ctx.userId;
   const names = data.list.names;
+  const titles = seatTitles(ctx.roles);
   const orgId = ctx.organization!.id;
   // The year id once it is known to have no invite at all; unknown (loading, failed read) warns about nothing
   const [uninvitedId, setUninvitedId] = useState<number | null>(null);
@@ -570,7 +574,7 @@ function ClosedPanel({
             다음 연도({next.year}년도)는 이미 {next.status === "closed" ? "마감되었습니다" : "열려 있습니다"}.
           </p>
         ) : !isApproveSeat ? (
-          <p className="text-sm text-ink-muted">다음 연도는 학회장(없으면 부학회장)이 준비하고 엽니다.</p>
+          <p className="text-sm text-ink-muted">다음 연도는 {titles.approve}(없으면 {titles.proxy})만 준비하고 열 수 있습니다.</p>
         ) : nextId == null ? (
           <div className="space-y-2">
             {inviteGuide}
