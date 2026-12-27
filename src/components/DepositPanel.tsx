@@ -130,8 +130,8 @@ export default function DepositPanel({ ctx, matches, onChanged }: { ctx: OrgCont
         </Alert>
       )}
       {rows.length > 0 && (
-        <>
-          <Table>
+        <div>
+          <Table wrapperClassName="rounded-b-none">
             <thead>
               <tr>
                 <Th aria-label="선택" />
@@ -216,10 +216,13 @@ export default function DepositPanel({ ctx, matches, onChanged }: { ctx: OrgCont
               })}
             </tbody>
           </Table>
-          <Button variant="primary" disabled={locked || todo.length === 0} onClick={() => void run()}>
-            {busy ? "만드는 중…" : `선택한 ${todo.length}건 만들기`}
-          </Button>
-        </>
+          {/* The foot of the table: what the ticks above it come to */}
+          <div className="rounded-b-lg border border-t-0 border-line bg-surface px-3 py-2">
+            <Button variant="primary" disabled={locked || todo.length === 0} onClick={() => void run()}>
+              {busy ? "만드는 중…" : `선택한 ${todo.length}건 만들기`}
+            </Button>
+          </div>
+        </div>
       )}
     </section>
   );

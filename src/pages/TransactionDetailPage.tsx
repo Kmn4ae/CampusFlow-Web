@@ -555,14 +555,14 @@ export default function TransactionDetailPage({ ctx }: { ctx: OrgContextValue })
       )}
       <section className="space-y-2">
         <h3 className={heading}>변경 이력</h3>
-        <Table aria-label="변경 이력">
+        <Table className="max-sm:[&_td]:px-2 max-sm:[&_th]:px-2" aria-label="변경 이력">
           <thead>
             <tr><Th>일시 · 사람</Th><Th className="w-full">내용</Th></tr>
           </thead>
           <tbody>
             {refundInfo?.history.map((h) => (
               <tr key={`l${h.id}`}>
-                <Td className="tabular-nums max-sm:min-w-28 sm:whitespace-nowrap">
+                <Td className="tabular-nums max-sm:min-w-26 sm:whitespace-nowrap">
                   {kstText(h.created_at)} <span className="text-ink-muted sm:ml-3">{who(h.actor)}</span>
                 </Td>
                 <Td>{describeLinkAudit(h)}</Td>
@@ -570,7 +570,7 @@ export default function TransactionDetailPage({ ctx }: { ctx: OrgContextValue })
             ))}
             {history.map((h) => (
               <tr key={h.id}>
-                <Td className="tabular-nums max-sm:min-w-28 sm:whitespace-nowrap">
+                <Td className="tabular-nums max-sm:min-w-26 sm:whitespace-nowrap">
                   {kstText(h.created_at)} <span className="text-ink-muted sm:ml-3">{who(h.actor)}</span>
                 </Td>
                 <Td>
