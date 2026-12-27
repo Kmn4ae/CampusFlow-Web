@@ -128,7 +128,7 @@ function Invite({ token, userId, email, onSignOut }: Props & { token: string }) 
           >
             <dl className="space-y-1.5 text-sm text-ink">
               {[
-                ["학과", preview.org_name],
+                ["조직", preview.org_name],
                 ["연도", `${preview.year}년도`],
                 ["역할", preview.role_name],
                 ["만료", `${kstText(preview.expires_at)}(한국 시각)`],

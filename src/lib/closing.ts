@@ -1,5 +1,5 @@
 import type { ClosingReadiness, FiscalYearClosing, HandoverAck } from "../types/closing";
-import type { FiscalYear, FiscalYearStatus, Officer } from "../types/org";
+import type { FiscalYear, FiscalYearStatus, Officer, OrgRole } from "../types/org";
 
 /** The phrase typed before the two steps that cannot be undone (closing for good, opening the next year). UI only. */
 export const CONFIRM_PHRASE = "확인했습니다";
@@ -9,6 +9,14 @@ export const NOTE_MAX = 500;
 const MAX_REPORTED = 1_000_000_000_000; // a bigint column; far above any real balance, keeps the number exact in JS
 
 export const CLOSING_LABELS = { requested: "마감 요청 중", closed: "마감 확정", cancelled: "철회됨" } as const;
+
+/** What the organization calls its three seats: each chooses its own titles (20261236), so a text that names a seat asks here.
+ * What a seat may do never depends on its title. No particle that changes with the last letter (이/가, 와/과) after one. */
+export const seatTitles = (roles: OrgRole[]) => ({
+  approve: roles.find((r) => r.can_approve)?.name ?? "학회장",
+  proxy: roles.find((r) => r.can_proxy_approve)?.name ?? "부학회장",
+  confirm: roles.find((r) => r.can_confirm)?.name ?? "총무",
+});
 
 /** Holder of a seat in the year, as the DB reads it: 총무 = can_confirm, 학회장 = can_approve, else the 대행 role. */
 export function seatHolders(officers: Officer[]): { confirm: Officer | null; approve: Officer | null } {

@@ -3,7 +3,7 @@ import { MemoryRouter } from "react-router";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { listCategories, myInbox } from "../../lib/db/ledger";
 import { listYearOfficers } from "../../lib/db/org";
-import { makeCtx, officer, role, year } from "../../test/orgFixtures";
+import { OWN_TITLES, makeCtx, officer, role, year } from "../../test/orgFixtures";
 import type { Category, Transaction } from "../../types/ledger";
 import InboxPage from "../InboxPage";
 
@@ -14,10 +14,10 @@ vi.mock("../../components/RequestsPanel", () => ({ default: () => <p>변경 요�
 
 const tx = (id: number, summary: string, over: Partial<Transaction> = {}) =>
   ({ id, kind: "expense", category_id: 2, amount: 12000, summary, occurred_on: "2026-04-01", status: "approving", action: "record", replaces_id: null, evidence_path: "u1/evidence/a.jpg", ...over }) as Transaction;
-const renderInbox = () =>
+const renderInbox = (ctx = makeCtx()) =>
   render(
     <MemoryRouter>
-      <InboxPage ctx={makeCtx()} />
+      <InboxPage ctx={ctx} />
     </MemoryRouter>,
   );
 
@@ -98,7 +98,13 @@ describe("InboxPage", () => {
       expect(line(/어제 온 지출/)).toMatch(/승인 대기1일 경과 · 기한 3일$/);
       expect(line(/확인할 지출/)).toMatch(/확인 대기9일 경과$/);
       expect(listYearOfficers).toHaveBeenCalledExactlyOnceWith(2, expect.anything());
-      expect(screen.getByText(/승인 대기가 기한을 넘기면 총무와 부학회장이 감사 확인할 수 있고/)).toBeInTheDocument();
+      expect(screen.getByText(/승인 대기가 기한을 넘기면 총무·부학회장 두 사람이 감사 확인할 수 있고/)).toBeInTheDocument();
+    });
+
+    it("자리는 조직이 정한 역할 이름으로 부른다", async () => {
+      vi.mocked(myInbox).mockResolvedValue([tx(1, "지출", { stage_entered_at: ago(1), author_id: "u9" })]);
+      renderInbox(makeCtx({ roles: OWN_TITLES }));
+      expect(await screen.findByText(/회계·부회장 두 사람이 감사 확인할 수 있고, 감사 확인하면 회장에게 지연 경고가 기록됩니다/)).toBeInTheDocument();
     });
 
     it("늦은 거래가 없으면 임원을 묻지 않고, 임원을 못 읽으면 기한 지남까지만 말한다", async () => {

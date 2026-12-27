@@ -53,7 +53,7 @@ describe("초대 주소", () => {
     render(tree());
     expect(await screen.findByText(/사용할 수 없는 초대입니다/)).toBeInTheDocument();
     expect(screen.getByText("new@x.kr")).toBeInTheDocument();
-    expect(screen.queryByText("소속된 학과가 없습니다")).toBeNull();
+    expect(screen.queryByText("소속된 조직이 없습니다")).toBeNull();
     expect(useOrgContext).not.toHaveBeenCalled();
   });
 

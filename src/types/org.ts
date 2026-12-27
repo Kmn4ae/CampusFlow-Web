@@ -10,6 +10,29 @@ export interface Organization {
   overdue_days: number; // 1..14, days before the 총무·부학회장 may audit a pending approval (20261212)
 }
 
+/** What an operator is told of every organization (public.operator_organizations, 20261236). */
+export interface OperatorOrganization {
+  id: number;
+  name: string;
+  slug: string;
+  year: number | null; // the open year, else the latest; null: put in by hand without one
+  approver_title: string | null;
+  approver_name: string | null; // null = the seat is empty
+}
+
+/** What an operator fills in for a new organization (public.create_organization, 20261236). */
+export interface NewOrganization {
+  name: string;
+  slug: string;
+  year: number;
+  startMonth: number; // 1..12
+  approverTitle: string;
+  deputyTitle: string;
+  confirmerTitle: string;
+  email: string; // of whoever takes the approving seat
+  fullName: string;
+}
+
 export interface OrgRole {
   id: number;
   org_id: number;
@@ -88,6 +111,7 @@ export interface OrgContextValue {
   // Officer of an open or pending year of the org (DB private.can_read_roster): the roster, payments and student
   // requests are readable. Per org, not per selected year; writing still follows readOnlyReason (open year only).
   canReadRoster: boolean;
+  isOperator: boolean; // may add organizations (/organizations); says nothing about the ones on screen
   selectOrganization(id: number): void; // also resets the year to that org's default
   selectYear(id: number): void;
   reload(): void;

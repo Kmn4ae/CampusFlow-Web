@@ -121,7 +121,7 @@ export default function DashboardPage({ ctx }: { ctx: OrgContextValue }) {
     };
   }, [yearId, priorId, ctx.userId]);
 
-  if (!organization || !year) return <p className="text-sm text-ink-muted">선택된 학과 또는 회계연도가 없습니다.</p>;
+  if (!organization || !year) return <p className="text-sm text-ink-muted">선택된 조직 또는 회계연도가 없습니다.</p>;
   const exec = budget?.yearId === year.id ? budget.exec : undefined; // undefined: not answered yet
 
   // What needs doing first; a count of zero stays a link, only quieter

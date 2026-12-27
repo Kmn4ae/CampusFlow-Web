@@ -367,9 +367,9 @@ describe("SettingsPage", () => {
     expect(within(within(expense).getByText("환불").closest("li")!).queryByRole("button", { name: "숨기기" })).not.toBeInTheDocument();
   });
 
-  it("학과 영문 식별자는 바꿀 수 없다고 말하고, 지연 기준 일수에는 단위가 붙는다", async () => {
+  it("영문 식별자는 바꿀 수 없다고 말하고, 지연 기준 일수에는 단위가 붙는다", async () => {
     renderPage();
-    expect(screen.getByText("학과 영문 식별자")).toBeInTheDocument();
+    expect(screen.getByText("영문 식별자")).toBeInTheDocument();
     expect(screen.getByText("운영자가 정한 값이며 바꿀 수 없습니다")).toBeInTheDocument();
     const form = await screen.findByRole("form", { name: "지연 기준 일수" });
     expect(form.closest("dd")).toHaveTextContent("3일");

@@ -37,7 +37,7 @@ vi.mock("../pages/DashboardPage", () => ({
   },
 }));
 
-const data = (name?: string): OrgData => ({ organizations: name ? [{ ...org, name }] : [], roles: [], years: [], myMemberships: [] });
+const data = (name?: string): OrgData => ({ organizations: name ? [{ ...org, name }] : [], roles: [], years: [], myMemberships: [], isOperator: false });
 const load = vi.mocked(loadOrgData);
 const open = () =>
   render(

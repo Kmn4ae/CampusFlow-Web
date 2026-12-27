@@ -9,7 +9,7 @@ import { listCategories, listEvents } from "../../lib/db/ledger";
 import { listYearOfficers } from "../../lib/db/org";
 import { answer, mountConfirm } from "../../test/confirm";
 import { allowMotion } from "../../test/motion";
-import { makeCtx, officer, role, year } from "../../test/orgFixtures";
+import { OWN_TITLES, makeCtx, officer, role, year } from "../../test/orgFixtures";
 import type { Budget, BudgetExecution, BudgetLine, ExecutionLine } from "../../types/budget";
 import type { FiscalYearClosing } from "../../types/closing";
 import type { Category, LedgerEvent } from "../../types/ledger";
@@ -230,6 +230,13 @@ describe("승인", () => {
     await screen.findByLabelText("금액 1");
     expect(screen.queryByRole("button", { name: "승인" })).toBeNull();
     expect(screen.getByText(/승인은 학회장/)).toBeInTheDocument();
+  });
+
+  it("승인하는 자리는 조직이 정한 역할 이름으로 부른다", async () => {
+    withDraft();
+    renderPage(ctxAs("u1", { roles: OWN_TITLES }));
+    await openTab("예산 편성");
+    expect(await screen.findByText("승인은 회장(공석이면 부회장)만 할 수 있습니다.")).toBeInTheDocument();
   });
 
   it("저장하지 않은 변경이 있으면 승인할 수 없다", async () => {

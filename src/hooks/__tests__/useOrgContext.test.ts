@@ -56,6 +56,13 @@ describe("useOrgContext", () => {
     expect(result.current.roles.map((r) => r.id)).toEqual([3]);
   });
 
+  it("운영자인지는 읽은 그대로이고, 읽기 전에는 아니다", async () => {
+    vi.mocked(loadOrgData).mockResolvedValue({ ...data, isOperator: true } as never);
+    const { result } = renderHook(() => useOrgContext("u1"));
+    expect(result.current.isOperator).toBe(false);
+    await waitFor(() => expect(result.current.isOperator).toBe(true));
+  });
+
   describe("remembered choice", () => {
     const key = (u: string) => `campusflow:sel:${u}`;
     const open = async (u = "u1") => {
@@ -148,7 +155,7 @@ describe("useOrgContext", () => {
   });
 
   it("returns empty organizations as-is and reports load errors", async () => {
-    vi.mocked(loadOrgData).mockResolvedValueOnce({ organizations: [], roles: [], years: [], myMemberships: [] });
+    vi.mocked(loadOrgData).mockResolvedValueOnce({ organizations: [], roles: [], years: [], myMemberships: [], isOperator: false });
     const { result } = renderHook(() => useOrgContext("u1"));
     await waitFor(() => expect(result.current.loading).toBe(false));
     expect(result.current.organizations).toEqual([]);

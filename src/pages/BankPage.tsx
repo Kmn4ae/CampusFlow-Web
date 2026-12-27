@@ -40,7 +40,7 @@ const PREVIEW_ROWS = 200;
 const pdfError = (f: File): string | null => (f.name.toLowerCase().endsWith(".pdf") ? fileError(f) : "PDF 파일만 올릴 수 있습니다.");
 const errorText = (e: unknown) => (e instanceof Error ? e.message : "요청을 처리하지 못했습니다. 잠시 후 다시 시도해 주세요.");
 
-const FOR_GOOD = "가져온 은행 내역은 삭제할 수 없습니다. 학과 통장 파일이 맞는지 확인해 주세요.";
+const FOR_GOOD = "가져온 은행 내역은 삭제할 수 없습니다. 이 조직의 통장 파일이 맞는지 확인해 주세요.";
 
 /** The end of what is stored beside the start of the file, to see whether it is the same account. The first row's own balance
  * is after its amount: the one before it is what the stored one should be equal to. `last`: null = nothing stored, undefined = not known. */
@@ -107,7 +107,7 @@ function ImportPanel({ ctx, onImported }: { ctx: OrgContextValue; onImported(): 
           (await confirmDialog({
             title: "빠진 기간이 있을 수 있습니다",
             message: [
-              `${ctx.organization?.name ?? "이 학과"}에 이미 있는 내역과 이어지지 않습니다.`,
+              `${ctx.organization?.name ?? "이 조직"}에 이미 있는 내역과 이어지지 않습니다.`,
               compare(last, rows).map(([k, v]) => `${k}: ${v}`).join("\n"),
               `${FOR_GOOD} 그래도 가져오면 빠진 기간의 거래는 나중에 따로 가져와야 합니다.`,
             ].filter(Boolean).join("\n\n"),

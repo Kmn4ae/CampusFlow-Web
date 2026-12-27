@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, Outlet, useLocation } from "react-router";
 import {
-  Archive, Bell, BookOpen, CalendarDays, FileSpreadsheet, Inbox, Landmark, LayoutDashboard, LogOut, PieChart, Settings, User, Users, Wallet, X,
+  Archive, Bell, BookOpen, Building2, CalendarDays, FileSpreadsheet, Inbox, Landmark, LayoutDashboard, LogOut, PieChart, Settings, User, Users, Wallet, X,
   type LucideIcon,
 } from "lucide-react";
 import { useBudgetToApprove } from "../hooks/useBudgetToApprove";
@@ -60,6 +60,7 @@ const NAV: { label?: string; items: NavItem[] }[] = [
   },
 ];
 const SETTINGS: NavItem = { to: "/settings", label: "설정", icon: Settings }; // stands apart, at the foot of the menu
+const ORGANIZATIONS: NavItem = { to: "/organizations", label: "조직 관리", icon: Building2 }; // over it, for an operator
 
 /** The one menu item a screen belongs to: the longest address it is at or under, so /ledger/bank is 은행 대조 and /ledger/12 is 장부. */
 const currentItem = (pathname: string) =>
@@ -304,7 +305,7 @@ export default function Layout({
               >
                 <p className="break-all font-medium">{email}</p>
                 <dl className="grid grid-cols-[4.5rem_1fr] gap-y-1">
-                  <dt className="text-ink-subtle">학과</dt>
+                  <dt className="text-ink-subtle">조직</dt>
                   <dd>{organization?.name}</dd>
                   <dt className="text-ink-subtle">회계연도</dt>
                   <dd>{year && `${year.year}년도${year.cabinet_name && ` · ${year.cabinet_name}`}`}</dd>
@@ -348,7 +349,7 @@ export default function Layout({
             <div className="flex max-h-[calc(100dvh-3.5rem)] flex-col md:h-full">
               <div className="shrink-0 space-y-3 p-4 pb-2">
                 {organizations.length > 1 ? (
-                  <FormField label="학과">
+                  <FormField label="조직">
                     <Select value={organization?.id ?? ""} onChange={(e) => ctx.selectOrganization(Number(e.target.value))}>
                       {organizations.map((o) => (
                         <option key={o.id} value={o.id}>
@@ -383,7 +384,10 @@ export default function Layout({
                     );
                   })}
                 </div>
-                <div className="shrink-0 border-t border-surface-muted p-3">{navLink(SETTINGS)}</div>
+                <div className="shrink-0 border-t border-surface-muted p-3">
+                  {ctx.isOperator && navLink(ORGANIZATIONS)}
+                  {navLink(SETTINGS)}
+                </div>
               </nav>
             </div>
           </div>

@@ -44,7 +44,7 @@ export default function StudentsPage({ ctx }: { ctx: OrgContextValue }) {
   const { data, fees, error, loading, busy, actionError, act, reload } = useRosterData(ctx);
   const [importing, setImporting] = useState(false);
 
-  if (!ctx.organization) return <p className="text-sm text-ink-muted">선택된 학과가 없습니다.</p>;
+  if (!ctx.organization) return <p className="text-sm text-ink-muted">선택된 조직이 없습니다.</p>;
   if (!ctx.canReadRoster) return <p className="text-sm text-ink-muted">학생 명단은 진행 중이거나 인계 대기 중인 연도의 임원만 볼 수 있습니다.</p>;
 
   // Roster and requests are written in the open year only (the DB refuses the rest)
@@ -395,7 +395,7 @@ function ImportTab({ students, orgId, busy, act, onDone }: { students: Student[]
       preview.unknown.length === 0 ||
       (await confirmDialog({
         title: `학생 ${preview.unknown.length}명의 상태가 바뀝니다`,
-        message: "파일에 없는 재학·휴학 학생이 '상태 확인 필요'로 바뀝니다. 학과 전체 명단인지 확인해 주세요.",
+        message: "파일에 없는 재학·휴학 학생이 '상태 확인 필요'로 바뀝니다. 전체 학생 명단인지 확인해 주세요.",
         confirmLabel: "명단 반영",
       }));
     if (!ok) return;
@@ -450,7 +450,7 @@ function ImportTab({ students, orgId, busy, act, onDone }: { students: Student[]
           </p>
           {preview.unknown.length > 0 && (
             <p className="text-warning">
-              한 학년만 올리면 다른 학년의 재학·휴학 학생이 모두 '상태 확인 필요'가 됩니다. 학과 전체 명단인지 확인해 주세요.
+              한 학년만 올리면 다른 학년의 재학·휴학 학생이 모두 '상태 확인 필요'가 됩니다. 전체 학생 명단인지 확인해 주세요.
             </p>
           )}
           {newCohorts.size > 0 && (

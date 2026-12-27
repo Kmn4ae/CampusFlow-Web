@@ -309,7 +309,7 @@ describe("가져오기", () => {
   });
 
   describe("되돌릴 수 없는 가져오기", () => {
-    const FOR_GOOD = "가져온 은행 내역은 삭제할 수 없습니다. 학과 통장 파일이 맞는지 확인해 주세요.";
+    const FOR_GOOD = "가져온 은행 내역은 삭제할 수 없습니다. 이 조직의 통장 파일이 맞는지 확인해 주세요.";
     const preview = async () => {
       vi.mocked(parseKbPdf).mockResolvedValue([parsed("2026-06-16 10:00:00", 30000, 0, 970000), parsed("2026-06-17 09:00:00", 0, 5000, 975000)]);
       await openImport();
@@ -398,7 +398,7 @@ describe("가져오기", () => {
     // says which department it saves into
     expect(await answer("그래도 가져오기")).toBe(
       "빠진 기간이 있을 수 있습니다\n컴퓨터학과에 이미 있는 내역과 이어지지 않습니다.\n\n" +
-        "가져온 은행 내역은 삭제할 수 없습니다. 학과 통장 파일이 맞는지 확인해 주세요. 그래도 가져오면 빠진 기간의 거래는 나중에 따로 가져와야 합니다.",
+        "가져온 은행 내역은 삭제할 수 없습니다. 이 조직의 통장 파일이 맞는지 확인해 주세요. 그래도 가져오면 빠진 기간의 거래는 나중에 따로 가져와야 합니다.",
     );
     await waitFor(() => expect(importBankRows).toHaveBeenCalledTimes(2));
     expect(vi.mocked(importBankRows).mock.calls.map((c) => c[2])).toEqual([false, true]);

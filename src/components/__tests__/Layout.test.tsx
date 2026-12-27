@@ -211,15 +211,24 @@ describe("Layout", () => {
     expect(ctx.selectYear).toHaveBeenCalledWith(1);
   });
 
+  it("조직 관리 링크는 운영자에게만 있다", () => {
+    renderLayout(makeCtx({ isOperator: true }));
+    expect(screen.getByRole("link", { name: "조직 관리" })).toHaveAttribute("href", "/organizations");
+    cleanup();
+    renderLayout(makeCtx());
+    expect(screen.queryByRole("link", { name: "조직 관리" })).toBeNull();
+    expect(screen.getByRole("link", { name: "설정" })).toBeInTheDocument();
+  });
+
   it("조직이 2개 이상일 때만 조직 select를 보여준다", () => {
     renderLayout(makeCtx());
-    expect(screen.queryByLabelText("학과")).toBeNull();
+    expect(screen.queryByLabelText("조직")).toBeNull();
   });
 
   it("조직이 2개 이상이면 조직 select를 보여준다", async () => {
     const ctx = makeCtx({ organizations: [org, { ...org, id: 2, name: "수학과" }] });
     renderLayout(ctx);
-    await userEvent.selectOptions(screen.getByLabelText("학과"), "2");
+    await userEvent.selectOptions(screen.getByLabelText("조직"), "2");
     expect(ctx.selectOrganization).toHaveBeenCalledWith(2);
   });
 
@@ -333,7 +342,7 @@ describe("Layout", () => {
     expect(screen.queryByRole("dialog", { name: "내 정보" })).toBeNull();
   });
 
-  it("프로필은 이메일·학과·연도·역할과 권한을 보여준다", async () => {
+  it("프로필은 이메일·조직·연도·역할과 권한을 보여준다", async () => {
     renderLayout(makeCtx());
     await userEvent.click(screen.getByRole("button", { name: "내 정보" }));
     const pop = within(screen.getByRole("dialog", { name: "내 정보" }));

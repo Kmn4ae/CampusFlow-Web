@@ -151,7 +151,7 @@ describe("StudentsPage", () => {
     expect(preview).toHaveTextContent("추가 1명 · 변경 0명 · 상태 확인 필요로 바뀜 1명");
     expect(preview).toHaveTextContent("새 학생 회비 기준: 2026년도 1명");
     fireEvent.click(within(preview).getByRole("button", { name: "반영" }));
-    expect(await answer("취소")).toBe("학생 1명의 상태가 바뀝니다\n파일에 없는 재학·휴학 학생이 '상태 확인 필요'로 바뀝니다. 학과 전체 명단인지 확인해 주세요.");
+    expect(await answer("취소")).toBe("학생 1명의 상태가 바뀝니다\n파일에 없는 재학·휴학 학생이 '상태 확인 필요'로 바뀝니다. 전체 학생 명단인지 확인해 주세요.");
     expect(importRoster).not.toHaveBeenCalled();
     fireEvent.click(within(preview).getByRole("button", { name: "반영" }));
     await answer("명단 반영");

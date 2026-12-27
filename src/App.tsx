@@ -26,6 +26,7 @@ const SettlementPage = lazy(() => import("./pages/SettlementPage"));
 const ClosingWizardPage = lazy(() => import("./pages/ClosingWizardPage"));
 const PublicSettlementPage = lazy(() => import("./pages/PublicSettlementPage"));
 const InviteAcceptPage = lazy(() => import("./pages/InviteAcceptPage"));
+const OrganizationsPage = lazy(() => import("./pages/OrganizationsPage"));
 
 function Spinner() {
   return (
@@ -65,7 +66,7 @@ function SignedIn({ userId, email, onSignOut }: { userId: string; email: string;
       </div>
     );
   }
-  if (ctx.organizations.length === 0) return <NoOrgView email={email} onRetry={ctx.reload} onSignOut={onSignOut} />;
+  if (ctx.organizations.length === 0) return <NoOrgView email={email} isOperator={ctx.isOperator} onRetry={ctx.reload} onSignOut={onSignOut} />;
   return (
     <Routes>
       <Route element={<Layout ctx={ctx} email={email} onSignOut={onSignOut} />}>
@@ -124,6 +125,19 @@ function AuthedApp() {
               login(INVITE_LOGIN)
             )}
           </InviteRoute>
+        }
+      />
+      {/* Before SignedIn as well: an operator adds the first organization while belonging to none */}
+      <Route
+        path="/organizations"
+        element={
+          session ? (
+            <Suspense fallback={<Spinner />}>
+              <OrganizationsPage key={session.user.id} email={session.user.email ?? ""} />
+            </Suspense>
+          ) : (
+            <Navigate to="/login" replace />
+          )
         }
       />
       <Route

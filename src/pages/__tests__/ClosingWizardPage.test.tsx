@@ -18,7 +18,7 @@ import {
 import { listOfficerInvites } from "../../lib/db/officers";
 import { listYearOfficers } from "../../lib/db/org";
 import { answer, mountConfirm } from "../../test/confirm";
-import { makeCtx, officer, role, year } from "../../test/orgFixtures";
+import { OWN_TITLES, makeCtx, officer, role, year } from "../../test/orgFixtures";
 import type { ClosingReadiness, FiscalYearClosing, HandoverAck } from "../../types/closing";
 import type { OfficerInvite } from "../../types/officers";
 import type { OrgContextValue } from "../../types/org";
@@ -311,6 +311,40 @@ describe("마감 확인서 PDF", () => {
   });
 });
 
+describe("조직이 정한 역할 이름", () => {
+  const own = (userId: string, over: Partial<OrgContextValue> = {}) => renderPage(ctxAs(userId, { roles: OWN_TITLES, ...over }));
+
+  it("요청 전: 단계 설명, 누가 요청하는지, 그 자리가 비었는지", async () => {
+    const { unmount } = own("u2");
+    expect(await screen.findByText("마감 요청은 회계만 할 수 있습니다 (현재 회계: 김총무).")).toBeInTheDocument();
+    expect(screen.getByText("1단계 사전 점검 → 2단계 마감 요청(회계)·확정(회장) → 3단계 다음 연도 열기")).toBeInTheDocument();
+    unmount();
+    vi.mocked(listYearOfficers).mockResolvedValue([officers[1]]);
+    own("u2");
+    expect(await screen.findByText("마감 요청은 회계만 할 수 있습니다 (이 연도에는 그 자리가 비어 있습니다).")).toBeInTheDocument();
+  });
+
+  it("요청한 직후의 알림", async () => {
+    own("u1");
+    await userEvent.click(await screen.findByRole("button", { name: "마감 요청" }));
+    await answer("마감 요청");
+    await waitFor(() => expect(notify).toHaveBeenCalledWith("마감을 요청했습니다. 회장의 확정을 기다립니다."));
+  });
+
+  it("요청 중과 마감 뒤", async () => {
+    setClosings(closing());
+    const requester = own("u1");
+    expect(await screen.findByText("요청한 사람은 직접 확정할 수 없습니다. 회장(없으면 부회장)의 확정을 기다립니다.")).toBeInTheDocument();
+    requester.unmount();
+    const other = own("u3");
+    expect(await screen.findByText("회장(없으면 부회장)의 확정을 기다리고 있습니다.")).toBeInTheDocument();
+    other.unmount();
+    setClosings(closing({ status: "closed", approved_by: "u2", approved_at: "2026-12-22T01:00:00Z" }));
+    own("u1", { year: year(2, 2026, { status: "closed" }), readOnlyReason: "closed" });
+    expect(await screen.findByText("다음 연도는 회장(없으면 부회장)만 준비하고 열 수 있습니다.")).toBeInTheDocument();
+  });
+});
+
 describe("마감 확정 뒤: 다음 연도", () => {
   const closedYear = year(2, 2026, { status: "closed" });
   const closed = () => closing({ status: "closed", approved_by: "u2", approved_at: "2026-12-22T01:00:00Z" });
@@ -328,7 +362,7 @@ describe("마감 확정 뒤: 다음 연도", () => {
 
   it("학회장 자리가 아니면 다음 연도 버튼이 없다", async () => {
     renderPage(ctxAs("u1", { year: closedYear, readOnlyReason: "closed" }));
-    expect(await screen.findByText(/학회장\(없으면 부학회장\)이 준비하고 엽니다/)).toBeInTheDocument();
+    expect(await screen.findByText("다음 연도는 학회장(없으면 부학회장)만 준비하고 열 수 있습니다.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "다음 연도 준비" })).toBeNull();
   });
 
@@ -450,7 +484,7 @@ describe("다음 연도: 초대 안내와 경고", () => {
 
   it("학회장 자리가 아니면 안내도 초대 조회도 없다", async () => {
     renderPage(ctxAs("u1", { year: closedYear, readOnlyReason: "closed", years: [next, closedYear] }));
-    await screen.findByText(/학회장\(없으면 부학회장\)이 준비하고 엽니다/);
+    await screen.findByText("다음 연도는 학회장(없으면 부학회장)만 준비하고 열 수 있습니다.");
     expect(screen.queryByRole("link", { name: "설정 › 임원·역할" })).toBeNull();
     expect(listOfficerInvites).not.toHaveBeenCalled();
   });
@@ -517,7 +551,7 @@ describe("이력 · 연도 전환", () => {
 
   it("연도가 없으면 안내", () => {
     renderPage(ctxAs("u1", { year: null }));
-    expect(screen.getByText(/선택된 학과나 연도가 없습니다/)).toBeInTheDocument();
+    expect(screen.getByText(/선택된 조직이나 연도가 없습니다/)).toBeInTheDocument();
   });
 });
 
