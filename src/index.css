@@ -39,6 +39,17 @@
   --color-danger-strong: #8f1a11;
   --color-danger-soft: #fdf1ef;
 
+  /* The navy shell around the page. What stands on it uses the usual names, through `on-side` */
+  --color-side: #131c2e;
+  --color-side-raised: #1d293e; /* the organization and the year, a row under the mouse */
+  --color-side-active: #2a3d5f; /* the screen that is open */
+  --color-side-line: #243247;
+  --color-side-edge: #6b7c96; /* around a field, 3:1 */
+  --color-side-ink: #f1f5f9;
+  --color-side-ink-muted: #b9c4d4;
+  --color-side-ink-subtle: #94a3b8;
+  --color-side-brand: #8db4ee;
+
   /* Motion glides to a stop. The hooks are in lib/motion.ts. */
   --ease-glide: cubic-bezier(0.22, 1, 0.36, 1);
 }
@@ -54,6 +65,24 @@
       font-variant-numeric: normal;
     }
   }
+}
+
+/* The sidebar and the logo's corner of the top bar (on a phone the whole bar) are navy. What stands in them is the same part as
+   on a card, a field, its label, the focus ring or the mark: here each name takes its value on navy (tokens.test.ts follows it) */
+@utility on-side {
+  --color-card: var(--color-side);
+  --color-surface: var(--color-side-raised);
+  --color-surface-muted: var(--color-side-line);
+  --color-line: var(--color-side-line);
+  --color-line-strong: var(--color-side-edge);
+  --color-ink: var(--color-side-ink);
+  --color-ink-muted: var(--color-side-ink-muted);
+  --color-ink-subtle: var(--color-side-ink-subtle);
+  --color-brand: var(--color-side-brand);
+  --color-brand-strong: var(--color-side-ink);
+  --color-brand-soft: var(--color-side-active);
+  color: var(--color-ink);
+  color-scheme: dark;
 }
 
 /* The one focus ring of every control */
@@ -72,7 +101,13 @@
   }
 }
 
-/* A select's own arrow (ink-subtle), as far in from the edge as its text: the browser's sticks to the border */
+/* The line drawn through a box of a paper form that is not used */
+@utility crossed {
+  background-image: linear-gradient(to top right, transparent calc(50% - 0.5px), var(--color-line) 0 calc(50% + 0.5px), transparent 0);
+}
+
+/* A select's own arrow, as far in from the edge as its text: the browser's sticks to the border. One gray for the white fields
+   and the navy ones, 3:1 on both */
 @utility chevron {
   appearance: none;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23657082' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");

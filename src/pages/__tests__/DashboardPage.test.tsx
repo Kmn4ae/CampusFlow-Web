@@ -90,6 +90,93 @@ describe("DashboardPage", () => {
     expect(screen.getByText("마감됨")).toBeInTheDocument();
   });
 
+  describe("누르지 않아도 보이는 수입·지출 개요", () => {
+    const overview = () => screen.findByRole("region", { name: "수입·지출 개요" });
+    const months = (panel: HTMLElement) => within(within(panel).getByRole("list", { name: "월별 금액" })).getAllByRole("listitem");
+
+    it("달마다 수입과 지출을 막대로 세운다. 이월금은 수입이 아니고, 오지 않은 달은 자리만 있다", async () => {
+      vi.setSystemTime("2026-06-30T15:30:00Z"); // 7월 in Korea
+      vi.mocked(listLedgerEntries).mockResolvedValue([
+        tx(1, "carryover", 9000),
+        tx(2, "income", 500, { category_id: 1, occurred_on: "2026-04-02" }),
+        tx(3, "expense", 200, { category_id: 2, occurred_on: "2026-05-03" }),
+      ]);
+      renderDash();
+      const panel = await overview();
+      const columns = [...within(panel).getByRole("img", { name: "월별 수입·지출 막대그래프" }).children];
+      expect(columns).toHaveLength(12);
+      const heights = columns.map((c) => [...c.children].map((bar) => Math.round(parseFloat((bar as HTMLElement).style.height))));
+      expect(heights).toEqual([[0, 0], [83, 0], [0, 33], ...Array(9).fill([0, 0])]); // of an axis that ends at 600원
+      expect(months(panel).map((m) => m.getAttribute("aria-label"))).toEqual([
+        "3월 · 수입 0원 · 지출 0원 · 월말 잔액 9,000원",
+        "4월 · 수입 500원 · 지출 0원 · 월말 잔액 9,500원",
+        ...["5월 · 수입 0원 · 지출 200원", "6월 · 수입 0원 · 지출 0원", "7월 · 수입 0원 · 지출 0원"].map((m) => `${m} · 월말 잔액 9,300원`),
+      ]);
+    });
+
+    it("지출이 많은 항목부터 다섯 개를 보이고 나머지는 하나로 묶는다. 여섯 개까지는 묶지 않는다", async () => {
+      const spent = (n: number) => Array.from({ length: n }, (_, i) => tx(i + 1, "expense", 100 * (i + 1), { category_id: i + 1 }));
+      const rows = async () => within(within(await overview()).getByText("항목별 지출").closest("figure")!).getAllByRole("listitem").map((li) => li.textContent);
+      vi.mocked(listCategories).mockResolvedValue(Array.from({ length: 8 }, (_, i) => ({ id: i + 1, name: `항목${i + 1}` }) as Category));
+      vi.mocked(listLedgerEntries).mockResolvedValue(spent(8)); // 3,600원
+      renderDash();
+      expect(await rows()).toEqual(["항목8800원22%", "항목7700원19%", "항목6600원17%", "항목5500원14%", "항목4400원11%", "그 밖 3개600원17%"]);
+      cleanup();
+      vi.mocked(listLedgerEntries).mockResolvedValue(spent(6));
+      renderDash();
+      expect(await rows()).toHaveLength(6);
+      expect(screen.queryByText(/그 밖/)).toBeNull();
+    });
+
+    it("쓴 돈이 있으면 비율을 0%로 적지 않는다", async () => {
+      vi.mocked(listLedgerEntries).mockResolvedValue([tx(1, "expense", 1_000_000, { category_id: 1 }), tx(2, "expense", 1_000, { category_id: 2 })]);
+      renderDash();
+      const figure = within(await overview()).getByRole("heading", { name: "항목별 지출", level: 3 }).closest("figure")!;
+      expect(within(figure).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["학생회비1,000,000원100%", "식비1,000원<1%"]);
+    });
+
+    it("탭 키로는 한 번만 서고 화살표로 달을 오가며, 가리킨 달의 금액이 뜨고 Esc로 닫힌다", async () => {
+      vi.setSystemTime("2027-02-10T00:00:00Z");
+      vi.mocked(listLedgerEntries).mockResolvedValue([tx(1, "income", 500, { occurred_on: "2026-04-02" })]);
+      renderDash();
+      const all = months(await overview());
+      expect(all.filter((m) => m.tabIndex === 0)).toEqual([all[0]]);
+      act(() => all[0].focus());
+      await userEvent.keyboard("{ArrowRight}");
+      expect(all[1]).toHaveFocus();
+      expect(screen.getByRole("tooltip")).toHaveTextContent("4월수입 500원지출 0원월말 잔액 500원");
+      await userEvent.keyboard("{Escape}"); // it lies over other months
+      expect(screen.queryByRole("tooltip")).toBeNull();
+      expect(all[1]).toHaveFocus();
+      await userEvent.keyboard("{ArrowLeft}{ArrowLeft}"); // stops at the first
+      expect(all[0]).toHaveFocus();
+      expect(screen.getByRole("tooltip")).toHaveTextContent("3월수입 0원");
+    });
+
+    it("금액을 누르면 그 자리에 그 금액의 그래프가 서고, 다시 누르면 개요로 돌아온다", async () => {
+      vi.mocked(listLedgerEntries).mockResolvedValue([tx(1, "income", 500, { category_id: 1 })]);
+      renderDash();
+      await overview();
+      const card = screen.getByRole("button", { name: "총 수입 500원" });
+      await userEvent.click(card);
+      expect(screen.getByRole("region", { name: "상세 그래프" })).toBeInTheDocument();
+      expect(screen.queryByRole("region", { name: "수입·지출 개요" })).toBeNull();
+      await userEvent.click(card);
+      expect(await overview()).toBeInTheDocument();
+    });
+
+    it("승인된 수입·지출이 없으면(이월금만 있어도) 빈 그래프 대신 안내한다", async () => {
+      for (const rows of [[], [tx(1, "carryover", 9000)]]) {
+        vi.mocked(listLedgerEntries).mockResolvedValue(rows);
+        renderDash();
+        const panel = await overview();
+        expect(panel).toHaveTextContent("그래프로 보일 거래가 아직 없습니다.");
+        expect(within(panel).queryByRole("img")).toBeNull();
+        cleanup();
+      }
+    });
+  });
+
   it("카드를 누르면 그 상세 그래프가 열리고, 같은 카드를 다시 누르면 접힌다", async () => {
     vi.mocked(listLedgerEntries).mockResolvedValue([
       tx(1, "carryover", 1000, { summary: "첫 해 이월" }),

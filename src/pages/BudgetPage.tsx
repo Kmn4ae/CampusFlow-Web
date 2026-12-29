@@ -180,19 +180,22 @@ function ExecutionSection({ exec, hasDraft, onEdit }: { exec: BudgetExecution | 
           { label: "확정 집행률", value: percentText(s.execution_rate_pct) },
         ]}
       />
-      <Table>
+      <Table className="max-sm:[&_td]:px-2 max-sm:[&_th]:px-2">
         <thead>
           <tr>
             <Th>항목·행사</Th>
-            {["예산", "확정 집행", "결재 진행", "잔여", "확정 집행률"].map((h) => (
-              <Th key={h} numeric>{h}</Th>
+            <Th numeric>예산</Th>
+            <Th numeric>확정 집행</Th>
+            {/* Where the sheet is too narrow for them, these stand under the two amounts they belong to */}
+            {["결재 진행", "잔여", "확정 집행률"].map((h) => (
+              <Th key={h} numeric className="max-lg:hidden">{h}</Th>
             ))}
           </tr>
         </thead>
         <tbody>
           {exec.lines.map((l) => (
             <tr key={l.id}>
-              <Td className="min-w-32" title={l.rationale || undefined}>
+              <Td className="min-w-28 sm:min-w-32" title={l.rationale || undefined}>
                 {/* The warnings stand by the name: at the far end of the row a phone does not show them */}
                 <span className="flex flex-wrap items-baseline gap-x-2">
                   {lineLabel(l)}
@@ -200,12 +203,19 @@ function ExecutionSection({ exec, hasDraft, onEdit }: { exec: BudgetExecution | 
                 </span>
                 {overWithPending(l) && <span className="block text-xs text-danger">결재 진행 포함 시 초과</span>}
               </Td>
-              <Td numeric>{formatWon(l.planned_krw)}</Td>
-              <Td numeric>{formatWon(l.confirmed_krw)}</Td>
-              <Td numeric>{formatWon(l.pending_krw)}</Td>
-              <Td numeric className={overdrawn(l.remaining_krw)}>{formatWon(l.remaining_krw)}</Td>
               <Td numeric>
-                <ExecutionBar of={l} className="inline-block h-1.5 w-20 align-middle max-lg:hidden" />
+                {formatWon(l.planned_krw)}
+                <span className={`block text-xs lg:hidden ${overdrawn(l.remaining_krw) || "text-ink-muted"}`}>잔여 {formatWon(l.remaining_krw)}</span>
+              </Td>
+              <Td numeric>
+                {formatWon(l.confirmed_krw)}
+                <span className="block text-xs text-ink-muted lg:hidden">{percentText(l.execution_rate_pct)}</span>
+                {l.pending_krw > 0 && <span className="block text-xs text-ink-muted lg:hidden">결재 진행 {formatWon(l.pending_krw)}</span>}
+              </Td>
+              <Td numeric className="max-lg:hidden">{formatWon(l.pending_krw)}</Td>
+              <Td numeric className={`max-lg:hidden ${overdrawn(l.remaining_krw)}`}>{formatWon(l.remaining_krw)}</Td>
+              <Td numeric className="max-lg:hidden">
+                <ExecutionBar of={l} className="inline-block h-1.5 w-20 align-middle" />
                 <span className="inline-block min-w-16">{percentText(l.execution_rate_pct)}</span>
               </Td>
             </tr>

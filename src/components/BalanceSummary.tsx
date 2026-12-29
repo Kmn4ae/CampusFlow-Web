@@ -9,7 +9,7 @@ import Stats from "./ui/Stats";
 /**
  * Carryover, income, expense and the current balance (from ledgerTotals of ledger_entries).
  * Without onSelect: one static strip. With it (the dashboard): the balance large on top, `actions` beside it, the other
- * three under it, and each one a toggle button (a chart opens below).
+ * three under it, and each one a toggle button: the panel below shows its charts, and the overview again once it is let go.
  */
 export default function BalanceSummary({
   totals,
@@ -41,7 +41,8 @@ export default function BalanceSummary({
     ["income", "총 수입", totals.income, "text-income"],
     ["expense", "총 지출", totals.expense, "text-expense"],
   ];
-  const open = (key: Metric) => `transition-colors ${selected === key ? "bg-brand-soft" : "hover:bg-surface"}`;
+  const open = (key: Metric) =>
+    `transition-colors ${selected === key ? "bg-brand-soft after:absolute after:inset-x-0 after:bottom-0 after:h-0.75 after:bg-brand-strong" : "hover:bg-surface"}`;
   const chevron = (key: Metric, className = "") => (
     <ChevronDown
       className={`h-4 w-4 shrink-0 text-ink-subtle transition-transform duration-200 ease-glide ${selected === key ? "rotate-180" : ""} ${className}`}
@@ -77,7 +78,7 @@ export default function BalanceSummary({
             aria-pressed={selected === key}
             onClick={() => onSelect(key)}
             // A phone: one line each. From sm: the name over the amount
-            className={`focus-ring -outline-offset-2! grid grid-cols-[1fr_auto_auto] items-center gap-x-2 px-4 py-3 text-left sm:grid-cols-[1fr_auto] sm:px-5 ${open(key)}`}
+            className={`focus-ring -outline-offset-2! relative grid grid-cols-[1fr_auto_auto] items-center gap-x-2 px-4 py-3 text-left sm:grid-cols-[1fr_auto] sm:px-5 ${open(key)}`}
           >
             <span className="text-sm text-ink-muted sm:text-xs">{label}</span>{" "}
             <span className={`font-semibold tabular-nums tracking-tight sm:order-last sm:col-span-2 sm:text-lg ${color}`}><CountUp value={value} /></span>

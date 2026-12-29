@@ -26,7 +26,7 @@ export function useControl(props: ControlProps) {
 
 /** The look shared by the three controls. 16px text on a phone, or iOS zooms into the field. */
 export const CONTROL =
-  "focus-ring block w-full rounded-md border border-line-strong bg-white px-3 text-base text-ink placeholder:text-ink-subtle disabled:cursor-not-allowed disabled:border-line disabled:bg-surface-muted disabled:text-ink-muted aria-invalid:border-danger sm:text-sm";
+  "focus-ring block w-full rounded-md border border-line-strong bg-card px-3 text-base text-ink placeholder:text-ink-subtle disabled:cursor-not-allowed disabled:border-line disabled:bg-surface-muted disabled:text-ink-muted aria-invalid:border-danger sm:text-sm";
 
 const LAYOUT = {
   top: "space-y-1.5",

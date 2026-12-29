@@ -5,7 +5,6 @@ import Alert from "../components/ui/Alert";
 import Badge from "../components/ui/Badge";
 import { buttonClass } from "../components/ui/Button";
 import Card from "../components/ui/Card";
-import Collapse from "../components/ui/Collapse";
 import EmptyState from "../components/ui/EmptyState";
 import PageHeader from "../components/ui/PageHeader";
 import Skeleton, { SkeletonScreen } from "../components/ui/Skeleton";
@@ -19,7 +18,7 @@ import { useFrozenYear } from "../hooks/useFrozenYear";
 import { useMyRejected } from "../hooks/useMyRejected";
 import { useRosterData } from "../hooks/useRosterData";
 import { rosterAlerts } from "../lib/fees";
-import LedgerDetail, { type Metric } from "../components/LedgerDetail";
+import LedgerDetail, { LedgerOverview, type Metric } from "../components/LedgerDetail";
 import LevelBadge from "../components/LevelBadge";
 import { attentionLines, lineLabel, percentText } from "../lib/budget";
 import { CLOSING_LABELS, activeClosing, priorClosedYearOf } from "../lib/closing";
@@ -33,6 +32,16 @@ import { READ_ONLY_LABELS, type FiscalYearStatus, type OrgContextValue } from ".
 
 const STATUS_LABELS: Record<FiscalYearStatus, string> = { pending: "준비 중", open: "진행 중", closed: "마감" };
 
+/** The head of a card of the dashboard: what it is, and the way to the screen behind it. */
+function CardHead({ title, to, link }: { title: string; to?: string; link?: string }) {
+  return (
+    <div className="flex min-h-12 items-center justify-between gap-2 border-b border-line px-4 py-1 sm:px-5">
+      <h3 className="text-base font-semibold text-ink">{title}</h3>
+      {to && <Link to={to} className={`${buttonClass("ghost", "sm")} -mr-3`}>{link} <ChevronRight className="h-4 w-4" aria-hidden /></Link>}
+    </div>
+  );
+}
+
 export default function DashboardPage({ ctx }: { ctx: OrgContextValue }) {
   const { organization, year, readOnlyReason } = ctx;
   const yearId = year?.id;
@@ -44,7 +53,7 @@ export default function DashboardPage({ ctx }: { ctx: OrgContextValue }) {
     categories: Category[];
   } | null>(null);
   const [ledgerError, setLedgerError] = useState(false);
-  const [metric, setMetric] = useState<Metric | null>(null); // the card whose chart is open
+  const [metric, setMetric] = useState<Metric | null>(null); // the amount whose charts are open; null = the overview
   // The approved budget's execution of this year (exec null: none, or it could not be read: the card is simply absent).
   // Kept with its year so another year never shows it, not even for the render before the effect runs.
   const [budget, setBudget] = useState<{ yearId: number; exec: BudgetExecution | null } | null>(null);
@@ -152,20 +161,23 @@ export default function DashboardPage({ ctx }: { ctx: OrgContextValue }) {
         badge={<Badge tone={tone}>{status}</Badge>}
         subtitle={
           <>
-            <span className="block">{year.year}년도{year.cabinet_name && ` · ${year.cabinet_name}`}</span>
-            <span className="block tabular-nums">{year.starts_on} ~ {year.ends_on}</span>
+            <span className="mr-4 inline-block">{year.year}년도{year.cabinet_name && ` · ${year.cabinet_name}`}</span>
+            <span className="inline-block tabular-nums">{year.starts_on} ~ {year.ends_on}</span>
           </>
         }
       />
       {ledgerError && <Alert tone="danger" role="alert">장부 정보를 불러오지 못했습니다.</Alert>}
       {!ledger && !ledgerError && (
         <SkeletonScreen className="space-y-6">
-          <Skeleton className="h-74 sm:h-48" />
-          <div className="grid gap-6 lg:grid-cols-2">
-            <Skeleton className="h-64" />
-            <Skeleton className="h-64" />
+          <div className="space-y-3">
+            <Skeleton className="h-76 sm:h-46" />
+            <Skeleton className="h-160 lg:h-84" />
           </div>
-          <Skeleton className="h-80" />
+          <div className="grid gap-6 lg:grid-cols-2">
+            <Skeleton className="h-74" />
+            <Skeleton className="h-74" />
+          </div>
+          <Skeleton className="h-78 lg:h-64" />
         </SkeletonScreen>
       )}
       {ledger && (
@@ -181,19 +193,21 @@ export default function DashboardPage({ ctx }: { ctx: OrgContextValue }) {
               </>
             }
           />
-          <Collapse open={metric != null} gap="0.75rem">
-            {metric && <LedgerDetail metric={metric} entries={ledger.entries} categories={ledger.categories} totals={ledger.totals} year={year} />}
-          </Collapse>
+          {metric ? (
+            <LedgerDetail metric={metric} entries={ledger.entries} categories={ledger.categories} totals={ledger.totals} year={year} />
+          ) : (
+            <LedgerOverview entries={ledger.entries} categories={ledger.categories} year={year} />
+          )}
         </section>
       )}
       {(ledger || ledgerError) && (
         // Two columns only when there are two cards: a year without an approved budget gives 처리할 일 the whole row
         <div className={`grid gap-6 ${exec === null ? "" : "lg:grid-cols-2"}`}>
           {(todos.length > 0 || (roster && rosterError)) && (
-            <Card as="section" aria-label="처리할 일" className="space-y-3 overflow-hidden text-sm">
-              <h3 className="flex min-h-8 items-center text-base font-semibold text-ink">처리할 일</h3>
-              {roster && rosterError && <Alert tone="danger" role="alert">학생 명단 정보를 불러오지 못했습니다.</Alert>}
-              <ul className="-mx-4 -mb-4 divide-y divide-surface-muted border-t border-surface-muted sm:-mx-5 sm:-mb-5">
+            <Card as="section" aria-label="처리할 일" padded={false} className="overflow-hidden text-sm">
+              <CardHead title="처리할 일" />
+              {roster && rosterError && <Alert tone="danger" role="alert" className="m-3">학생 명단 정보를 불러오지 못했습니다.</Alert>}
+              <ul className="divide-y divide-surface-muted">
                 {todos.map(({ to, text, note, open }) => {
                   const Icon = open ? CircleAlert : CheckCircle2;
                   return (
@@ -216,49 +230,43 @@ export default function DashboardPage({ ctx }: { ctx: OrgContextValue }) {
           )}
           {exec === undefined && <Skeleton className="min-h-52" />}
           {exec && (
-            <Card as="section" aria-label="예산 집행" className="space-y-3 text-sm">
-              <div className="flex flex-wrap items-center justify-between gap-2">
-                <h3 className="text-base font-semibold text-ink">예산 집행</h3>
-                <Link to="/ledger/budget" className={buttonClass("secondary", "sm")}>예산 보기</Link>
+            <Card as="section" aria-label="예산 집행" padded={false} className="text-sm">
+              <CardHead title="예산 집행" to="/ledger/budget" link="예산 보기" />
+              <div className="space-y-3 p-4 sm:px-5">
+                <p className="text-ink-muted">
+                  확정 집행률 <span className="text-xl font-semibold tabular-nums tracking-tight text-ink">{percentText(exec.summary.execution_rate_pct)}</span>
+                </p>
+                <ExecutionBar of={exec.summary} />
+                <p className="flex flex-wrap gap-x-4 gap-y-1 tabular-nums text-ink-muted">
+                  <span>예산 {formatWon(exec.summary.planned_krw)}</span>
+                  {([["bg-brand", "확정", exec.summary.confirmed_krw], ["bg-brand/35", "결재 진행", exec.summary.pending_krw]] as const).map(([color, label, won]) => (
+                    <span key={label}><i aria-hidden className={`mr-1.5 inline-block h-2 w-2 rounded-xs ${color}`} />{label} {formatWon(won)}</span>
+                  ))}
+                </p>
+                <ul className="space-y-1">
+                  {attentionLines(exec).map(({ line, pending }) => (
+                    <li key={line.id} className="flex items-baseline justify-between gap-3 text-ink">
+                      <span className="flex min-w-0 flex-wrap items-baseline gap-x-2">
+                        {lineLabel(line)}
+                        <LevelBadge planned={line.planned_krw} confirmed={line.confirmed_krw} />
+                        {pending && <span className="text-xs text-danger">결재 진행 포함 시 초과</span>}
+                      </span>
+                      <span className="shrink-0 tabular-nums">{percentText(line.execution_rate_pct)}</span>
+                    </li>
+                  ))}
+                </ul>
               </div>
-              <p className="text-ink-muted">
-                확정 집행률 <span className="text-xl font-semibold tabular-nums tracking-tight text-ink">{percentText(exec.summary.execution_rate_pct)}</span>
-              </p>
-              <ExecutionBar of={exec.summary} />
-              <p className="flex flex-wrap gap-x-4 gap-y-1 tabular-nums text-ink-muted">
-                <span>예산 {formatWon(exec.summary.planned_krw)}</span>
-                {([["bg-brand", "확정", exec.summary.confirmed_krw], ["bg-brand/35", "결재 진행", exec.summary.pending_krw]] as const).map(([color, label, won]) => (
-                  <span key={label}><i aria-hidden className={`mr-1.5 inline-block h-2 w-2 rounded-xs ${color}`} />{label} {formatWon(won)}</span>
-                ))}
-              </p>
-              <ul className="space-y-1">
-                {attentionLines(exec).map(({ line, pending }) => (
-                  <li key={line.id} className="flex items-baseline justify-between gap-3 text-ink">
-                    <span className="flex min-w-0 flex-wrap items-baseline gap-x-2">
-                      {lineLabel(line)}
-                      <LevelBadge planned={line.planned_krw} confirmed={line.confirmed_krw} />
-                      {pending && <span className="text-xs text-danger">결재 진행 포함 시 초과</span>}
-                    </span>
-                    <span className="shrink-0 tabular-nums">{percentText(line.execution_rate_pct)}</span>
-                  </li>
-                ))}
-              </ul>
             </Card>
           )}
         </div>
       )}
       {ledger && (
-        <Card as="section" aria-label="최근 승인 거래" className="space-y-2 overflow-hidden text-sm">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="text-base font-semibold text-ink">최근 승인 거래</h3>
-            <Link to="/ledger" className={`${buttonClass("ghost", "sm")} -mr-3`}>
-              장부 전체 보기 <ChevronRight className="h-4 w-4" aria-hidden />
-            </Link>
-          </div>
+        <Card as="section" aria-label="최근 승인 거래" padded={false} className="overflow-hidden text-sm">
+          <CardHead title="최근 승인 거래" to="/ledger" link="장부 전체 보기" />
           {recent.length === 0 ? (
             <EmptyState title="승인된 수입·지출이 아직 없습니다." />
           ) : (
-            <ul className="-mx-4 -mb-4 divide-y divide-surface-muted border-t border-surface-muted sm:-mx-5 sm:-mb-5">
+            <ul className="divide-y divide-surface-muted">
               {recent.map((t) => (
                 <li key={t.id}>
                   <Link to={`/ledger/${t.id}`} className="focus-ring -outline-offset-2! flex items-center justify-between gap-4 px-4 py-2 hover:bg-surface sm:px-5 lg:grid lg:grid-cols-[6rem_1fr_10rem_9rem] lg:items-baseline lg:py-2.5">

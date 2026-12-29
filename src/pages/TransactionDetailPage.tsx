@@ -41,6 +41,7 @@ import { REFUNDS_UNREAD, openRefundWarning } from "../lib/fees";
 import { ENTRY_TYPE_LABELS, REFUND_REASON_LABELS } from "../lib/refund";
 import { notify } from "../components/Toast";
 import EvidenceView from "../components/EvidenceView";
+import SignBoxes from "../components/SignBoxes";
 import Alert from "../components/ui/Alert";
 import Badge from "../components/ui/Badge";
 import Button, { buttonClass } from "../components/ui/Button";
@@ -151,10 +152,11 @@ export default function TransactionDetailPage({ ctx }: { ctx: OrgContextValue })
     };
   }, [id, orgId, yearId, tick, roster]);
 
-  // How long a submitted row has waited, and until when. Who holds the seats matters only once it is overdue
+  // How long a submitted row has waited, and until when. Who holds the seats matters only once it is overdue, or signed (did they
+  // stand in for another?)
   const overdueDays = ctx.organization?.overdue_days ?? 0;
   const wait = detail ? waitOf(detail.tx, overdueDays) : null;
-  const officers = useYearOfficers(ctx, wait?.late === true);
+  const officers = useYearOfficers(ctx, wait?.late === true || detail?.signoffs.some((s) => s.step !== "audit") === true);
 
   // A refund under review: the same student's other refunds, which the paid amount does not show. Apart from the row, which does not wait for it
   const reviewed =
@@ -318,13 +320,23 @@ export default function TransactionDetailPage({ ctx }: { ctx: OrgContextValue })
   const needsReason = actions.includes("reject") || actions.includes("void");
   const canClear =
     detail.isAuthor && !ctx.readOnlyReason && ["draft", "confirming", "approving", "rejected"].includes(tx.status);
+  const state = (
+    <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+      <Badge tone={STATUS_TONES[tx.status]}>{STATUS_LABELS[tx.status]}</Badge>
+      {wait && (
+        <span className="text-ink-muted">
+          {wait.elapsed} · {wait.deadline ? <>기한 {overdueDays}일 <span className="whitespace-nowrap">({kstText(wait.deadline)}까지)</span></> : `기한 ${overdueDays}일은 승인 대기부터 셉니다`}
+        </span>
+      )}
+      {wait?.late && <Badge tone="danger">기한 지남</Badge>}
+    </span>
+  );
   const rows: Fact[] = [
-    ["적요", tx.summary, true],
+    ["상태", state, true],
     ["발생일", tx.occurred_on],
-    ["작성자", who(tx.author_id)],
     ["항목", tx.category_id == null ? "" : (catNames.get(tx.category_id) ?? "")],
     ["행사", tx.event_id == null ? "" : (eventNames.get(tx.event_id) ?? "")],
-    [counterpartyLabel(tx.kind), tx.counterparty, true],
+    [counterpartyLabel(tx.kind), tx.counterparty],
     [tx.action === "void" ? "취소 사유" : "메모", tx.memo, true], // the reason of a request is kept in its memo
   ];
   if (tx.prior_year_correction) {
@@ -355,49 +367,31 @@ export default function TransactionDetailPage({ ctx }: { ctx: OrgContextValue })
 
   return (
     <div className="max-w-4xl space-y-6 break-words break-keep">
-      <PageHeader
-        back={{ to: "/ledger", label: "장부" }}
-        title="거래 상세"
-        badge={
-          <>
-            {tx.action === "void" ? <Badge tone="danger">취소 요청</Badge> : tx.replaces_id != null && <Badge tone="brand">수정본</Badge>}
-            {tx.prior_year_correction && <Badge tone="warning">전년도 정정</Badge>}
-          </>
-        }
-      />
+      <PageHeader back={{ to: "/ledger", label: "장부" }} title="거래 상세" />
       {tx.action === "void" && !["approved", "cancelled"].includes(tx.status) && (
         <Alert tone="warning">이 요청이 승인되면 원본 거래가 장부에서 제외됩니다.</Alert>
       )}
       <Card padded={false} className="overflow-hidden">
-        {/* The head of the voucher: which one, where it stands, how much */}
-        <dl className="flex flex-wrap items-start gap-x-8 gap-y-3 px-3 py-4 text-sm">
-          <div>
-            <dt className="text-xs text-ink-muted">거래 번호</dt>
-            <dd className="mt-1 font-semibold tabular-nums text-ink">{`#${tx.id}`}</dd>
+        {/* The head of the voucher: which one, for what, how much, and the boxes of those who sign it */}
+        <div className="lg:flex lg:items-start lg:justify-between lg:gap-6 lg:p-5">
+          <div className="min-w-0 max-lg:p-4">
+            <dl className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm">
+              <dt className="sr-only">거래 번호</dt>
+              <dd className="font-medium text-ink-muted">전표 <span>{`#${tx.id}`}</span></dd>
+              <dt className="sr-only">종류</dt>
+              <dd className="flex flex-wrap gap-x-2 gap-y-1">
+                <Badge>{KIND_LABELS[tx.kind]}</Badge>
+                {tx.action === "void" ? <Badge tone="danger">취소 요청</Badge> : tx.replaces_id != null && <Badge tone="brand">수정본</Badge>}
+                {tx.prior_year_correction && <Badge tone="warning">전년도 정정</Badge>}
+              </dd>
+            </dl>
+            <h3 className="mt-2 text-lg font-semibold text-ink">{tx.summary}</h3>
+            <p className={`mt-3 text-3xl font-semibold tabular-nums tracking-tight ${amountColor}`}>
+              <span className="sr-only">금액</span> <span className="total-rule">{formatWon(tx.amount)}</span>
+            </p>
           </div>
-          <div>
-            <dt className="text-xs text-ink-muted">종류</dt>
-            <dd className="mt-1 text-ink">{KIND_LABELS[tx.kind]}</dd>
-          </div>
-          <div className="min-w-0 sm:flex-1">
-            <dt className="text-xs text-ink-muted">상태</dt>
-            <dd className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1 tabular-nums">
-              <Badge tone={STATUS_TONES[tx.status]}>{STATUS_LABELS[tx.status]}</Badge>
-              {wait && (
-                <span className="text-ink-muted">
-                  {wait.elapsed} · {wait.deadline ? <>기한 {overdueDays}일 <span className="whitespace-nowrap">({kstText(wait.deadline)}까지)</span></> : `기한 ${overdueDays}일은 승인 대기부터 셉니다`}
-                </span>
-              )}
-              {wait?.late && <Badge tone="danger">기한 지남</Badge>}
-            </dd>
-          </div>
-          <div className="max-sm:w-full sm:text-right">
-            <dt className="text-xs text-ink-muted">금액</dt>
-            <dd className={`mt-0.5 text-2xl font-semibold tabular-nums tracking-tight ${amountColor}`}>
-              <span className="total-rule">{formatWon(tx.amount)}</span>
-            </dd>
-          </div>
-        </dl>
+          <SignBoxes detail={detail} roles={ctx.roles} officers={officers} who={who} className="border-line max-lg:border-t lg:w-96 lg:shrink-0 lg:overflow-hidden lg:rounded-md lg:border" />
+        </div>
         <Facts rows={rows} className={`border-t border-line ${PAIRS}`} />
         {/* The signatures, one box each, as on a paper voucher. Only the ones that were given: a step can be skipped or stood in for */}
         <section className="grid grid-cols-[6rem_1fr] gap-px border-t border-surface-muted bg-surface-muted text-sm">

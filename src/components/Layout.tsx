@@ -174,11 +174,7 @@ export default function Layout({
       // The backdrop closes on its click, not here: gone at pointerdown, the click would land on what is under it
       if (![menu, menuButton, drawer, bell, profile, backdrop].some((r) => r.current?.contains(t))) setPanel(null);
     };
-    const esc = (e: KeyboardEvent) => {
-      if (e.key !== "Escape") return;
-      if (panel === "profile") setPanel(null);
-      else closeCover();
-    };
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && close();
     document.addEventListener("pointerdown", away);
     document.addEventListener("focusin", away);
     document.addEventListener("keydown", esc);
@@ -192,10 +188,10 @@ export default function Layout({
   useEffect(() => {
     if (drawerOpen) closer.current?.focus({ preventScroll: true });
   }, [drawerOpen]);
-  // The menu or the drawer lies over the page: closed, it gives the keyboard back to its button
-  const closeCover = () => {
+  // Closed by its own button, by Esc or by the backdrop, a panel gives the keyboard back to the button that opened it
+  const close = () => {
     setPanel(null);
-    (menuOpen ? menuButton : bell).current?.focus({ preventScroll: true });
+    (menuOpen ? menuButton.current : drawerOpen ? bell.current : profile.current?.querySelector("button"))?.focus({ preventScroll: true });
   };
   const current = currentItem(pathname);
   const toSettle = evidence + deposits; // both wait on the bank screen
@@ -207,7 +203,7 @@ export default function Layout({
       onClick={() => setPanel(null)} // also when it is this very screen
       className={`focus-ring relative flex items-center gap-2.5 rounded-md px-3 py-1.5 text-sm transition-colors max-md:py-2.5 ${
         item === current
-          ? "bg-brand-soft font-semibold text-brand-strong before:absolute before:inset-y-0 before:-left-3 before:w-0.5 before:bg-brand-strong"
+          ? "bg-brand-soft font-semibold text-brand-strong before:absolute before:inset-y-0 before:-left-3 before:w-0.75 before:bg-brand"
           : "font-medium text-ink-muted hover:bg-surface hover:text-ink"
       }`}
     >
@@ -225,15 +221,17 @@ export default function Layout({
 
   return (
     <div className="min-h-screen">
-      {/* The first Tab of a page: past the menu's dozen links */}
+      {/* The first Tab of a page: past the menu's dozen links. It stands on the navy corner, so its ring is the one of the navy shell */}
       <a
         href="#main"
-        className="focus-ring sr-only rounded-lg bg-card text-sm font-medium text-brand-strong shadow-lg focus:not-sr-only focus:fixed focus:left-3 focus:top-2 focus:z-40 focus:px-3 focus:py-2 print:hidden"
+        className="focus-ring sr-only rounded-lg bg-card text-sm font-medium text-brand-strong shadow-lg [--color-brand:var(--color-side-brand)] focus:not-sr-only focus:fixed focus:left-3 focus:top-2 focus:z-40 focus:px-3 focus:py-2 print:hidden"
       >
         본문으로 건너뛰기
       </a>
-      <header ref={header} className="sticky top-0 z-30 flex h-14 items-center justify-between gap-2 border-b border-line bg-card px-3 sm:px-4 print:hidden">
-        <div className="flex shrink-0 items-center gap-1 sm:gap-2 md:-ml-4 md:h-full md:w-60 md:border-r md:border-line md:pl-2">
+      {/* Navy with the menu that unfolds from it on a phone; beside the sidebar only the logo's corner is, down over the bar's line.
+          What stands on the bar is `on-side`, not the bar itself: the panel of my profile hangs in it and is a white one */}
+      <header ref={header} className="sticky top-0 z-30 flex h-14 items-center justify-between gap-2 border-b border-line bg-card px-3 max-md:border-side-line max-md:bg-side sm:px-4 print:hidden">
+        <div className="on-side flex shrink-0 items-center gap-1 sm:gap-2 md:-ml-4 md:h-14 md:w-60 md:self-start md:border-b md:border-line md:bg-card md:pl-2">
           <button
             ref={menuButton}
             type="button"
@@ -257,47 +255,51 @@ export default function Layout({
           </h1>
         </div>
         <div className="flex min-w-0 items-center gap-1.5 sm:gap-3">
-          {/* The year is chosen in the menu, which a phone keeps closed: say here which one is on screen */}
-          {year && <span className="shrink-0 text-sm font-medium tabular-nums text-ink md:hidden">{year.year}<span className="sr-only">년도</span></span>}
-          {/* My offices in the selected year (each, if concurrent); none: only the read-only badge says what I may do.
-              A phone has room for one of the two: in a read-only year the badge (my offices are also in the profile) */}
-          {myRoles.length > 0 && (
-            <span className={`truncate text-sm text-ink-muted ${readOnlyReason ? "hidden sm:inline" : ""}`}>
-              <span className="hidden sm:inline">나의 역할 : </span>
-              {myRoles.map((r) => r.name).join(" · ")}
-            </span>
-          )}
-          {readOnlyReason && (
-            <Badge tone="warning" className="min-w-0 truncate">
-              {/* A phone has no room for the reason; the dashboard's title gives it */}
-                읽기 전용<span className="max-sm:sr-only"> · {READ_ONLY_LABELS[readOnlyReason]}</span>
-            </Badge>
-          )}
-          <span aria-hidden className="h-5 w-px shrink-0 bg-line max-sm:hidden" />
-          {/* Everything that waits for me; the drawer lists it */}
-          <button
-            ref={bell}
-            type="button"
-            aria-label={alerts > 0 ? `알림 ${alerts}건` : "알림"}
-            aria-expanded={drawerOpen}
-            aria-controls="notifications"
-            onClick={() => toggle("notifications")}
-            className={`relative ${iconButton} ${drawerOpen ? "bg-surface-muted" : ""}`}
-          >
-            <Bell className="h-5 w-5" aria-hidden />
-            {alerts > 0 && <span className="absolute -right-1 top-0.5 min-w-4 rounded-sm bg-danger px-1 text-center text-[11px] font-medium leading-4 tabular-nums text-white ring-2 ring-card">{alerts}</span>}
-          </button>
-          <div ref={profile} className="relative -ml-1 shrink-0 sm:-ml-2">
+          <div className="contents max-md:on-side">
+            {/* The year is chosen in the menu, which a phone keeps closed: say here which one is on screen */}
+            {year && <span className="shrink-0 text-sm font-medium tabular-nums text-ink md:hidden">{year.year}<span className="sr-only">년도</span></span>}
+            {/* My offices in the selected year (each, if concurrent); none: only the read-only badge says what I may do.
+                A phone has room for one of the two: in a read-only year the badge (my offices are also in the profile) */}
+            {myRoles.length > 0 && (
+              <span className={`truncate text-sm text-ink-muted ${readOnlyReason ? "hidden sm:inline" : ""}`}>
+                <span className="hidden sm:inline">나의 역할 : </span>
+                {myRoles.map((r) => r.name).join(" · ")}
+              </span>
+            )}
+            {readOnlyReason && (
+              <Badge tone="warning" className="min-w-0 truncate">
+                {/* A phone has no room for the reason; the dashboard's title gives it */}
+                  읽기 전용<span className="max-sm:sr-only"> · {READ_ONLY_LABELS[readOnlyReason]}</span>
+              </Badge>
+            )}
+            <span aria-hidden className="h-5 w-px shrink-0 bg-line max-sm:hidden" />
+            {/* Everything that waits for me; the drawer lists it */}
             <button
+              ref={bell}
               type="button"
-              aria-label="내 정보"
-              aria-expanded={panel === "profile"}
-              aria-controls="profile"
-              onClick={() => toggle("profile")}
-              className={`${iconButton} ${panel === "profile" ? "bg-surface-muted" : ""}`}
+              aria-label={alerts > 0 ? `알림 ${alerts}건` : "알림"}
+              aria-expanded={drawerOpen}
+              aria-controls="notifications"
+              onClick={() => toggle("notifications")}
+              className={`relative ${iconButton} ${drawerOpen ? "bg-surface-muted" : ""}`}
             >
-              <User className="h-5 w-5" aria-hidden />
+              <Bell className="h-5 w-5" aria-hidden />
+              {alerts > 0 && <span className="absolute -right-1 top-0.5 min-w-4 rounded-sm bg-danger px-1 text-center text-[11px] font-medium leading-4 tabular-nums text-white ring-2 ring-card">{alerts}</span>}
             </button>
+          </div>
+          <div ref={profile} className="relative -ml-1 shrink-0 sm:-ml-2">
+            <span className="contents max-md:on-side">
+              <button
+                type="button"
+                aria-label="내 정보"
+                aria-expanded={panel === "profile"}
+                aria-controls="profile"
+                onClick={() => toggle("profile")}
+                className={`${iconButton} ${panel === "profile" ? "bg-surface-muted" : ""}`}
+              >
+                <User className="h-5 w-5" aria-hidden />
+              </button>
+            </span>
             {/* My account and what I may do; organization and year settings stay on /settings */}
             {panel === "profile" && (
               <div
@@ -344,7 +346,7 @@ export default function Layout({
         <aside
           ref={menu}
           id="sidebar"
-          className={`border-line bg-card max-md:fixed max-md:inset-x-0 max-md:top-14 max-md:z-25 max-md:grid max-md:shadow-lg max-md:transition-[grid-template-rows,visibility] max-md:duration-200 max-md:ease-glide md:sticky md:top-14 md:h-[calc(100dvh-3.5rem)] md:w-60 md:shrink-0 md:border-r print:hidden ${
+          className={`on-side bg-card max-md:fixed max-md:inset-x-0 max-md:top-14 max-md:z-25 max-md:grid max-md:shadow-lg max-md:transition-[grid-template-rows,visibility] max-md:duration-200 max-md:ease-glide md:sticky md:top-14 md:h-[calc(100dvh-3.5rem)] md:w-60 md:shrink-0 print:hidden ${
             menuOpen ? "max-md:grid-rows-[1fr]" : "max-md:invisible max-md:grid-rows-[0fr]"
           }`}
         >
@@ -413,7 +415,7 @@ export default function Layout({
       {dimmed && (
         <div
           ref={backdrop}
-          onClick={closeCover}
+          onClick={close}
           className={`fixed inset-x-0 bottom-0 top-14 z-20 bg-ink/30 transition-opacity duration-200 print:hidden ${
             covered ? "starting:opacity-0" : "pointer-events-none opacity-0"
           } ${menuOpen ? "md:hidden" : ""}`}
@@ -432,7 +434,7 @@ export default function Layout({
       >
         <div className="mb-3 flex items-center justify-between">
           <h2 className="font-semibold text-ink">알림</h2>
-          <button ref={closer} type="button" aria-label="알림 서랍 닫기" onClick={closeCover} className={iconButton}>
+          <button ref={closer} type="button" aria-label="알림 서랍 닫기" onClick={close} className={iconButton}>
             <X className="h-5 w-5" aria-hidden />
           </button>
         </div>

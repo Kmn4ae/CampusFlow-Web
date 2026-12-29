@@ -23,6 +23,10 @@ const tx = (id: number, over: Partial<Transaction>): Transaction => ({
   evidence_path: "", evidence_hash: "", evidence_fingerprint: "", evidence_total: null, duplicate_suspect: false, ...over,
 });
 
+/** The transactions of the list, without its head and its foot. */
+const entries = (table: HTMLElement) => [...(table as HTMLTableElement).tBodies[0].rows];
+const amounts = (row: HTMLTableRowElement) => [row.cells[4].textContent, row.cells[5].textContent];
+
 function renderPage(ctx = makeCtx()) {
   return render(
     <MemoryRouter initialEntries={["/ledger"]}>
@@ -58,33 +62,94 @@ describe("LedgerListPage", () => {
     expect(screen.getByText("현재 잔액").parentElement).toHaveTextContent("43,000원");
   });
 
-  it("행사 열을 보여주고 행사로 거른다", async () => {
+  it("행사를 적요 옆에 보여주고 행사로 거른다", async () => {
     const user = userEvent.setup();
     vi.mocked(listTransactions).mockResolvedValue([tx(1, { event_id: 5 }), tx(2, {})]);
     renderPage();
     const table = await screen.findByRole("table", { name: "거래 목록" });
-    expect(within(table).getByRole("cell", { name: "MT" })).toBeInTheDocument();
-    expect(within(table).getAllByRole("row")).toHaveLength(3);
+    expect(entries(table)[0].cells[3]).toHaveTextContent(/^건1 · MT /);
+    expect(entries(table)[1].cells[3]).not.toHaveTextContent("MT");
+    expect(entries(table)).toHaveLength(2);
     await user.selectOptions(screen.getByLabelText("행사"), "5");
-    expect(within(table).getAllByRole("row")).toHaveLength(2);
+    expect(entries(table)).toHaveLength(1);
     expect(within(table).getByText("건1")).toBeInTheDocument();
+  });
+
+  it("수입과 지출은 제 열에 서고, 장부에 들어간 금액만 색이 있다. 이월금은 수입 열에 이월로 적힌다", async () => {
+    vi.mocked(listTransactions).mockResolvedValue([
+      tx(1, { kind: "income", category_id: 1, amount: 50000 }),
+      tx(2, { amount: 7000 }),
+      tx(3, { amount: 900, status: "approving" }),
+      tx(4, { amount: 300, action: "void", replaces_id: 9 }),
+      tx(5, { kind: "carryover", category_id: null, amount: 1000 }),
+      tx(6, { amount: 20, status: "replaced" }),
+    ]);
+    renderPage();
+    const table = await screen.findByRole("table", { name: "거래 목록" });
+    expect(within(table).getAllByRole("columnheader").map((h) => h.textContent)).toEqual(["번호", "날짜", "항목", "적요", "금액", "수입", "지출", "상태"]);
+    expect(entries(table).map((r) => [r.cells[0].textContent, ...amounts(r)])).toEqual([
+      ["#1", "50,000원", ""], ["#2", "", "7,000원"], ["#3", "", "900원"], ["#4", "", "300원"], ["#5", "이월1,000원", ""], ["#6", "", "20원"],
+    ]);
+    const [income, spent, waiting, request, carryover, replaced] = entries(table).map((r) => (r.cells[4].textContent ? r.cells[4] : r.cells[5]));
+    expect(income).toHaveClass("text-income");
+    expect(spent).toHaveClass("text-expense");
+    expect(carryover).not.toHaveClass("text-income");
+    for (const cell of [waiting, request, replaced]) expect(cell).toHaveClass("text-ink-muted");
+    // On a phone the two are one column: of each row only the cell that holds the amount is there
+    for (const r of entries(table)) expect([r.cells[4], r.cells[5]].filter((c) => c.classList.contains("max-sm:hidden")).map((c) => c.textContent)).toEqual([""]);
+    expect(entries(table)[3]).toHaveTextContent("취소 요청"); // not a second expense
+    expect(entries(table)[4].cells[2]).toHaveTextContent("이월금");
+  });
+
+  it("표의 끝에 거른 결과의 승인 합계와 순액을 적고, 이월금·대기·취소 요청은 넣지 않는다", async () => {
+    vi.mocked(listTransactions).mockResolvedValue([
+      tx(1, { kind: "income", category_id: 1, amount: 50000 }),
+      tx(2, { amount: 7000 }),
+      tx(3, { amount: 900, status: "approving" }),
+      tx(4, { amount: 300, action: "void", replaces_id: 9 }),
+      tx(5, { kind: "carryover", category_id: null, amount: 1000 }),
+    ]);
+    renderPage();
+    const table = (await screen.findByRole("table", { name: "거래 목록" })) as HTMLTableElement;
+    const foot = () => [...table.tFoot!.rows].map((r) => [...r.cells].map((c) => c.textContent));
+    expect(foot()).toEqual([["", "승인 2건 · 이월금 제외합계", "50,000원", "7,000원", ""], ["", "수입 − 지출순액", "43,000원", ""]]);
+    expect(table.tFoot).toHaveClass("print:table-row-group"); // a table-footer-group is printed on every sheet
+    await userEvent.selectOptions(screen.getByLabelText("종류"), "expense");
+    expect(foot()).toEqual([["", "승인 1건 · 이월금 제외합계", "0원", "7,000원", ""], ["", "수입 − 지출순액", "-7,000원", ""]]);
+  });
+
+  it("증빙 없는 일반 지출은 적요 옆에 그렇게 적는다. 수입·환불·취소 요청과 장부에서 빠진 거래에는 적지 않는다", async () => {
+    vi.mocked(listCategories).mockResolvedValue([cat(1, "income", "회비"), cat(2, "expense", "행사비"), { ...cat(3, "expense", "환불"), student_refund: true }]);
+    vi.mocked(listTransactions).mockResolvedValue([
+      tx(1, {}),
+      tx(2, { status: "draft" }),
+      tx(3, { evidence_path: "u1/evidence/a.jpg" }),
+      tx(4, { kind: "income", category_id: 1 }),
+      tx(5, { category_id: 3 }),
+      tx(6, { action: "void" }),
+      ...(["cancelled", "replaced", "voided"] as const).map((status, i) => tx(7 + i, { status })),
+    ]);
+    renderPage();
+    const table = await screen.findByRole("table", { name: "거래 목록" });
+    expect(entries(table).filter((r) => r.textContent!.includes("증빙 없음")).map((r) => r.cells[0].textContent)).toEqual(["#1", "#2"]);
+    expect(within(table).getAllByText("증빙 없음")[0].closest("td")).toHaveTextContent(/^건1/); // beside the summary, on a phone too
   });
 
   it("종류·항목·상태 필터로 표를 좁히고 행 클릭 시 상세로 이동한다", async () => {
     const user = userEvent.setup();
     renderPage();
     const table = await screen.findByRole("table", { name: "거래 목록" });
-    expect(within(table).getAllByRole("row")).toHaveLength(4);
+    expect(entries(table)).toHaveLength(3);
     for (const text of ["임시저장", "전년도 정정", "중복 의심", "증빙"]) {
       const [phone, wide] = within(table).getAllByText(text); // a phone has no room for the column: it reads them under the summary
-      expect(phone.parentElement).toHaveClass("sm:hidden");
-      expect(wide.closest("td")).toHaveClass("max-sm:hidden");
+      expect(phone.parentElement).toHaveClass("lg:hidden");
+      expect(wide.closest("td")).toHaveClass("max-lg:hidden");
     }
 
     await user.selectOptions(screen.getByLabelText("종류"), "expense");
-    expect(within(table).getAllByRole("row")).toHaveLength(3);
+    expect(entries(table)).toHaveLength(2);
     await user.selectOptions(screen.getByLabelText("상태"), "draft");
-    expect(within(table).getAllByRole("row")).toHaveLength(2);
+    expect(entries(table)).toHaveLength(1);
     await user.selectOptions(screen.getByLabelText("항목"), "1");
     expect(screen.getByText("조건에 맞는 거래가 없습니다.")).toBeInTheDocument();
     expect(screen.queryByRole("table")).toBeNull(); // no column heads over nothing
@@ -109,7 +174,7 @@ describe("LedgerListPage", () => {
         <LedgerListPage ctx={makeCtx()} />
       </MemoryRouter>,
     );
-    const rows = async () => within(await screen.findByRole("table", { name: "거래 목록" })).getAllByRole("row").slice(1).map((r) => /건\d/.exec(r.textContent)![0]);
+    const rows = async () => entries(await screen.findByRole("table", { name: "거래 목록" })).map((r) => /건\d/.exec(r.textContent)![0]);
     expect(await rows()).toEqual(["건1", "건2", "건3", "건4"]);
     await user.type(screen.getByLabelText("적요 검색"), "건1");
     expect(await rows()).toEqual(["건1"]);
@@ -133,7 +198,7 @@ describe("LedgerListPage", () => {
         <LedgerListPage ctx={makeCtx()} />
       </MemoryRouter>,
     );
-    expect(within(await screen.findByRole("table", { name: "거래 목록" })).getAllByRole("row")).toHaveLength(4);
+    expect(entries(await screen.findByRole("table", { name: "거래 목록" }))).toHaveLength(3);
     expect(screen.getByLabelText("상태")).toHaveValue("");
     expect(screen.getByRole("checkbox", { name: "내가 작성한 거래만" })).not.toBeChecked();
   });
@@ -237,21 +302,23 @@ describe("LedgerListPage", () => {
     await user.type(screen.getByLabelText("시작일"), "2026-05-01");
     await user.clear(screen.getByLabelText("종료일"));
     await user.type(screen.getByLabelText("종료일"), "2026-05-31");
-    expect(within(table).getAllByRole("row")).toHaveLength(5);
+    expect(entries(table)).toHaveLength(4);
     await user.type(screen.getByLabelText("적요 검색"), "  Mt 간 ");
-    expect(within(table).getAllByRole("row")).toHaveLength(2);
+    expect(entries(table)).toHaveLength(1);
     expect(bar).toHaveTextContent("검색 결과 1건 · 이월금을 뺀 승인 1건 합계수입0원지출7,000원순액-7,000원");
   });
 
   it("시작일이 종료일보다 뒤면 안내하고 날짜 조건을 빼며 합계를 숨긴다", async () => {
     const user = userEvent.setup();
     renderPage();
-    const table = await screen.findByRole("table", { name: "거래 목록" });
+    await screen.findByRole("table", { name: "거래 목록" });
     await user.type(screen.getByLabelText("시작일"), "2026-06-01");
     await user.type(screen.getByLabelText("종료일"), "2026-05-01");
     expect(screen.getByRole("alert")).toHaveTextContent("날짜 조건은 적용하지 않았습니다");
-    expect(within(table).getAllByRole("row")).toHaveLength(4);
+    const table = screen.getByRole<HTMLTableElement>("table", { name: "거래 목록" }); // another one: after 시작일 alone the list was empty
+    expect(entries(table)).toHaveLength(3);
     expect(screen.queryByRole("group", { name: "검색 결과 합계" })).not.toBeInTheDocument();
+    expect(table.tFoot).toBeNull();
   });
 
   it("연도가 바뀌면 시작일·종료일을 비운다", async () => {
