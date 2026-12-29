@@ -3,9 +3,9 @@ import { useEffect, useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
 import Alert from "../components/ui/Alert";
 import Badge from "../components/ui/Badge";
-import BrandMark from "../components/ui/BrandMark";
 import Button from "../components/ui/Button";
-import Card from "../components/ui/Card";
+import EntryCard from "../components/ui/EntryCard";
+import Facts, { type Fact } from "../components/ui/Facts";
 import FormField from "../components/ui/FormField";
 import Input from "../components/ui/Input";
 import { writeSelection } from "../hooks/useOrgContext";
@@ -84,77 +84,67 @@ function Invite({ token, userId, email, onSignOut }: Props & { token: string }) 
   );
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-surface p-4">
-      <Card className="w-full max-w-sm space-y-4 break-words break-keep">
-        <div className="flex items-center gap-2">
-          <BrandMark />
-          <h1 className="text-xl font-semibold text-ink">임원 초대</h1>
-        </div>
-        {!loaded ? (
-          <p className="flex items-center text-sm text-ink-muted">
-            <Loader2 className="mr-2 h-5 w-5 animate-spin" aria-hidden /> 불러오는 중…
-          </p>
-        ) : "error" in loaded ? (
-          <>
-            <Alert tone="danger" role="alert">{loaded.error}</Alert>
-            <Button variant="primary" className="w-full" onClick={() => setAttempt((n) => n + 1)}>
-              다시 시도
-            </Button>
-          </>
-        ) : !preview ? (
-          <>
-            <Alert tone="warning" role="alert">{UNUSABLE}</Alert>
-            {account}
-            {otherAccount}
-            {home}
-          </>
-        ) : done ? (
-          <>
-            <Alert tone="success" role="status">
-              {preview.org_name} {preview.year}년도 {preview.role_name}(으)로 등록되었습니다.
-            </Alert>
-            {/* replace: the address with the secret must not stay behind the back button */}
-            <Button variant="primary" className="w-full" onClick={() => navigate("/", { replace: true })}>
-              시작하기
-            </Button>
-          </>
-        ) : (
-          <form
-            className="space-y-4"
-            onSubmit={(e) => {
-              e.preventDefault();
-              void accept();
-            }}
-          >
-            <dl className="space-y-1.5 text-sm text-ink">
-              {[
-                ["조직", preview.org_name],
-                ["연도", `${preview.year}년도`],
-                ["역할", preview.role_name],
-                ["만료", `${kstText(preview.expires_at)}(한국 시각)`],
-                ...(preview.has_profile ? [["이름", preview.full_name ?? ""]] : []),
-              ].map(([term, value]) => (
-                <div key={term} className="flex gap-2">
-                  <dt className="w-10 shrink-0 text-ink-muted">{term}</dt>
-                  <dd className="min-w-0 break-words font-medium tabular-nums">{term === "역할" ? <Badge tone="brand">{value}</Badge> : value}</dd>
-                </div>
-              ))}
-            </dl>
-            {account}
-            {!preview.has_profile && (
-              <FormField label={`이름(1~${NAME_MAX}자)`} required>
-                <Input required={false} aria-required="true" name="name" autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} />
-              </FormField>
-            )}
-            {actionError && <Alert tone="danger" role="alert">{actionError}</Alert>}
-            <Button type="submit" variant="primary" className="w-full" disabled={busy || !nameOk}>
-              {busy ? "처리 중…" : "초대 수락"}
-            </Button>
-            {otherAccount}
-            {home}
-          </form>
-        )}
-      </Card>
-    </main>
+    <EntryCard title="임원 초대">
+      {!loaded ? (
+        <p className="flex items-center text-sm text-ink-muted">
+          <Loader2 className="mr-2 h-5 w-5 animate-spin" aria-hidden /> 불러오는 중…
+        </p>
+      ) : "error" in loaded ? (
+        <>
+          <Alert tone="danger" role="alert">{loaded.error}</Alert>
+          <Button variant="primary" className="w-full" onClick={() => setAttempt((n) => n + 1)}>
+            다시 시도
+          </Button>
+        </>
+      ) : !preview ? (
+        <>
+          <Alert tone="warning" role="alert">{UNUSABLE}</Alert>
+          {account}
+          {otherAccount}
+          {home}
+        </>
+      ) : done ? (
+        <>
+          <Alert tone="success" role="status">
+            {preview.org_name} {preview.year}년도 {preview.role_name}(으)로 등록되었습니다.
+          </Alert>
+          {/* replace: the address with the secret must not stay behind the back button */}
+          <Button variant="primary" className="w-full" onClick={() => navigate("/", { replace: true })}>
+            시작하기
+          </Button>
+        </>
+      ) : (
+        <form
+          className="space-y-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void accept();
+          }}
+        >
+          <Facts
+            className="grid-cols-[4rem_1fr] overflow-hidden rounded-md border border-line font-medium"
+            rows={[
+              ["조직", preview.org_name],
+              ["연도", `${preview.year}년도`],
+              ["역할", <Badge tone="brand">{preview.role_name}</Badge>],
+              ["만료", `${kstText(preview.expires_at)}(한국 시각)`],
+              ...(preview.has_profile ? [["이름", preview.full_name ?? ""] satisfies Fact] : []),
+            ]}
+          />
+          {account}
+          {!preview.has_profile && (
+            <FormField label={`이름(1~${NAME_MAX}자)`} required>
+              <Input required={false} aria-required="true" name="name" autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} />
+            </FormField>
+          )}
+          {actionError && <Alert tone="danger" role="alert">{actionError}</Alert>}
+          <Button type="submit" variant="primary" className="w-full" disabled={busy || !nameOk}>
+            {busy ? "처리 중…" : "초대 수락"}
+          </Button>
+          {otherAccount}
+          {home}
+        </form>
+      )}
+    </EntryCard>
   );
 }

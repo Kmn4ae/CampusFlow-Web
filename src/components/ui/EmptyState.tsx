@@ -14,8 +14,8 @@ export default function EmptyState({
   action?: ReactNode;
 }) {
   return (
-    <div className="flex flex-col items-center gap-2 px-4 py-10 text-center">
-      <Icon className="h-8 w-8 text-ink-subtle" aria-hidden />
+    <div className="flex flex-col items-center gap-1.5 px-4 py-8 text-center">
+      <Icon className="mb-0.5 h-6 w-6 text-ink-subtle" strokeWidth={1.5} aria-hidden />
       <p className="text-sm font-medium text-ink">{title}</p>
       {description && <p className="max-w-sm text-sm text-ink-muted">{description}</p>}
       {action && <div className="mt-2">{action}</div>}

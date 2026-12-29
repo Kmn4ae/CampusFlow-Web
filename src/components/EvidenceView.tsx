@@ -36,7 +36,7 @@ export default function EvidenceView({ path }: { path: string }) {
     </a>
   ) : (
     <a href={url} target="_blank" rel="noreferrer" className="focus-ring block w-fit rounded">
-      <img src={url} alt="증빙" className="max-h-80 max-w-full rounded-lg border border-surface-muted" />
+      <img src={url} alt="증빙" className="max-h-80 max-w-full rounded border border-line" />
     </a>
   );
 }

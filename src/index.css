@@ -1,44 +1,88 @@
 @import "tailwindcss";
 
-/* Design tokens (light only). Tailwind's own colors stay as they are: the printed sheets use them.
-   Contrast (tokens.test.ts holds it): every text color is at least 4.5:1 on a card, and on surface all but ink-subtle.
-   On surface-muted only ink, ink-muted, warning and danger are. brand is 3.7:1 on white, so it is for icons, rings and
-   charts only: words, and fills under white words, take brand-strong. */
+/* Design tokens (light only): navy ink and hairlines on white paper. Tailwind's own colors stay as they are: the printed
+   sheets use them. Contrast (tokens.test.ts holds it): every text color is at least 4.5:1 on a card, and on surface all but
+   ink-subtle. On surface-muted only ink, ink-muted, warning and danger are held to it. brand is for icons, rings and charts:
+   words, and fills under white words, take brand-strong. That one is close to ink, so a link among words is underlined too.
+   expense (crimson) is what was spent, danger (vermilion) is what went wrong. warning keeps its values: the public settlement
+   prints it. */
 @theme {
   --font-sans: "Pretendard Variable", Pretendard, ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji";
   /* The printed settlement sheets keep the font they were laid out with (Tailwind's default stack) */
   --font-sheet: ui-sans-serif, system-ui, sans-serif, "Apple Color Emoji", "Segoe UI Emoji", "Segoe UI Symbol", "Noto Color Emoji";
 
-  --color-surface: #f2f4f6;
-  --color-surface-muted: #e5e8eb;
+  --color-surface: #f5f6f8;
+  --color-surface-muted: #e6e9ed;
   --color-card: #ffffff;
-  /* Outlines: around a button or a chip, and (strong, 3:1 on white) around a field */
-  --color-line: #d1d6db;
-  --color-line-strong: #8b95a1;
+  /* Outlines: around a card, a button or a tag, and (strong, 3:1 on white) around a field. Between rows: surface-muted */
+  --color-line: #d5dae1;
+  --color-line-strong: #87909e;
 
-  --color-ink: #191f28;
-  --color-ink-muted: #4e5968;
-  --color-ink-subtle: #6b7684;
+  --color-ink: #151b26;
+  --color-ink-muted: #475262;
+  --color-ink-subtle: #657082;
 
-  --color-brand: #3182f6;
-  --color-brand-strong: #1b64da;
-  --color-brand-deep: #1957c2; /* a filled button under the mouse */
-  --color-brand-soft: #e8f3ff;
+  --color-brand: #41669c;
+  --color-brand-strong: #1f3f6e;
+  --color-brand-deep: #162f54; /* a filled button under the mouse */
+  --color-brand-soft: #e9eff7;
 
-  --color-income: #0f766e;
-  --color-income-soft: #f0fdfa;
-  --color-expense: #c92a2a;
-  --color-expense-soft: #fff5f5;
-  --color-success: #047857;
-  --color-success-soft: #ecfdf5;
+  --color-income: #0b6b5c;
+  --color-income-soft: #ebf5f2;
+  --color-expense: #9c1f3f;
+  --color-expense-soft: #fbf0f3;
+  --color-success: #20693f;
+  --color-success-soft: #edf6ef;
   --color-warning: #92400e;
   --color-warning-soft: #fffbeb;
-  --color-danger: #b91c1c;
-  --color-danger-strong: #991b1b;
-  --color-danger-soft: #fef2f2;
+  --color-danger: #b42318;
+  --color-danger-strong: #8f1a11;
+  --color-danger-soft: #fdf1ef;
+
+  /* The navy shell around the page. What stands on it uses the usual names, through `on-side` */
+  --color-side: #131c2e;
+  --color-side-raised: #1d293e; /* the organization and the year, a row under the mouse */
+  --color-side-active: #2a3d5f; /* the screen that is open */
+  --color-side-line: #243247;
+  --color-side-edge: #6b7c96; /* around a field, 3:1 */
+  --color-side-ink: #f1f5f9;
+  --color-side-ink-muted: #b9c4d4;
+  --color-side-ink-subtle: #94a3b8;
+  --color-side-brand: #8db4ee;
 
   /* Motion glides to a stop. The hooks are in lib/motion.ts. */
   --ease-glide: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Money, dates, numbers and rates have digits of one width on every screen. The settlement sheets set their own, so that what
+   is shown of them breaks its lines where the paper does */
+@layer base {
+  @media screen {
+    body {
+      font-variant-numeric: tabular-nums;
+    }
+    .font-sheet {
+      font-variant-numeric: normal;
+    }
+  }
+}
+
+/* The sidebar and the logo's corner of the top bar (on a phone the whole bar) are navy. What stands in them is the same part as
+   on a card, a field, its label, the focus ring or the mark: here each name takes its value on navy (tokens.test.ts follows it) */
+@utility on-side {
+  --color-card: var(--color-side);
+  --color-surface: var(--color-side-raised);
+  --color-surface-muted: var(--color-side-line);
+  --color-line: var(--color-side-line);
+  --color-line-strong: var(--color-side-edge);
+  --color-ink: var(--color-side-ink);
+  --color-ink-muted: var(--color-side-ink-muted);
+  --color-ink-subtle: var(--color-side-ink-subtle);
+  --color-brand: var(--color-side-brand);
+  --color-brand-strong: var(--color-side-ink);
+  --color-brand-soft: var(--color-side-active);
+  color: var(--color-ink);
+  color-scheme: dark;
 }
 
 /* The one focus ring of every control */
@@ -47,6 +91,28 @@
     outline: 2px solid var(--color-brand);
     outline-offset: 2px;
   }
+}
+
+/* The double rule under what a column adds up to, as at the foot of a ledger page. Not on paper, which has its own lines */
+@utility total-rule {
+  @media screen {
+    display: inline-block;
+    border-bottom: 3px double color-mix(in oklab, currentColor 70%, transparent);
+  }
+}
+
+/* The line drawn through a box of a paper form that is not used */
+@utility crossed {
+  background-image: linear-gradient(to top right, transparent calc(50% - 0.5px), var(--color-line) 0 calc(50% + 0.5px), transparent 0);
+}
+
+/* A select's own arrow, as far in from the edge as its text: the browser's sticks to the border. One gray for the white fields
+   and the navy ones, 3:1 on both */
+@utility chevron {
+  appearance: none;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%23657082' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-position: right 0.625rem center;
+  background-repeat: no-repeat;
 }
 
 /* A button gives way a little under the press */

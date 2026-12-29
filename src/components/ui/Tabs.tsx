@@ -43,7 +43,7 @@ export default function Tabs<T extends string>({
       ref={list}
       role="tablist"
       aria-label={label}
-      className={`relative flex gap-1 overflow-x-auto ${underline ? "border-b border-line" : "w-fit max-w-full rounded-lg bg-surface-muted p-1"}`}
+      className={`relative flex gap-1 overflow-x-auto ${underline ? "border-b border-line" : "w-fit max-w-full rounded-md bg-surface-muted p-0.5"}`}
       onKeyDown={(e) => {
         if (e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return; // the browser's own shortcuts (Alt+← is back)
         const i = tabs.findIndex((t) => t.id === value);
@@ -70,8 +70,8 @@ export default function Tabs<T extends string>({
             // The ring is drawn inside: the scrolling list would cut it off
             className={`focus-ring -outline-offset-2! shrink-0 whitespace-nowrap px-3 text-sm font-medium transition-colors ${
               underline
-                ? `border-b-2 py-2 ${on && !mark ? "border-brand" : "border-transparent"} ${on ? "text-brand-strong" : "text-ink-muted hover:text-ink"}`
-                : `relative z-10 rounded-md py-1.5 ${on ? `text-ink ${mark ? "" : "bg-card shadow-xs"}` : "text-ink-muted hover:text-ink"}`
+                ? `border-b-2 py-2 ${on && !mark ? "border-brand-strong" : "border-transparent"} ${on ? "text-ink" : "text-ink-muted hover:text-ink"}`
+                : `relative z-10 rounded py-1.5 ${on ? `text-ink ${mark ? "" : "bg-card shadow-xs"}` : "text-ink-muted hover:text-ink"}`
             }`}
           >
             {t.label}
@@ -82,7 +82,7 @@ export default function Tabs<T extends string>({
         <span
           aria-hidden
           className={`pointer-events-none absolute left-0 transition-[transform,width] duration-200 ease-glide ${
-            underline ? "bottom-0 border-b-2 border-brand" : "inset-y-1 rounded-md bg-card shadow-xs"
+            underline ? "bottom-0 border-b-2 border-brand-strong" : "inset-y-0.5 rounded bg-card shadow-xs"
           }`}
           style={{ width: mark.width, transform: `translateX(${mark.left}px)` }}
         />

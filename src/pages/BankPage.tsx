@@ -10,6 +10,7 @@ import Card from "../components/ui/Card";
 import Collapse from "../components/ui/Collapse";
 import { confirmDialog } from "../components/ui/ConfirmDialog";
 import EmptyState from "../components/ui/EmptyState";
+import Facts from "../components/ui/Facts";
 import FileDropzone from "../components/ui/FileDropzone";
 import FormField from "../components/ui/FormField";
 import Input from "../components/ui/Input";
@@ -167,20 +168,18 @@ function ImportPanel({ ctx, onImported }: { ctx: OrgContextValue; onImported(): 
       {rows && !s && <Alert tone="danger" role="alert">거래 내역을 찾지 못했습니다.</Alert>}
       {rows && s && (
         <section aria-label="가져오기 미리보기" className="space-y-3">
-          <dl className="grid grid-cols-[4rem_1fr] gap-y-1 text-sm tabular-nums">
-            <dt className="text-ink-muted">기간</dt>
-            <dd>{s.from} ~ {s.to}</dd>
-            <dt className="text-ink-muted">거래</dt>
-            <dd>
-              {s.count}건 (입금 {s.ins}건 {formatWon(s.inSum)} · 출금 {s.outs}건 {formatWon(s.outSum)})
-            </dd>
-            <dt className="text-ink-muted">잔액</dt>
-            <dd>{formatWon(s.opening)} → {formatWon(s.closing)}</dd>
-          </dl>
+          <Facts
+            className="grid-cols-[4.5rem_1fr] overflow-hidden rounded-lg border border-line"
+            rows={[
+              ["기간", `${s.from} ~ ${s.to}`],
+              ["거래", `${s.count}건 (입금 ${s.ins}건 ${formatWon(s.inSum)} · 출금 ${s.outs}건 ${formatWon(s.outSum)})`],
+              ["잔액", `${formatWon(s.opening)} → ${formatWon(s.closing)}`],
+            ]}
+          />
           <Table wrapperClassName="max-h-96 overflow-auto">
             <thead>
               <tr>
-                <Th numeric>일시</Th>
+                <Th numeric className="w-px">일시</Th>
                 <Th>적요</Th>
                 <Th>보낸분/받는분</Th>
                 <Th>송금메모</Th>
@@ -205,11 +204,11 @@ function ImportPanel({ ctx, onImported }: { ctx: OrgContextValue; onImported(): 
           </Table>
           {rows.length > PREVIEW_ROWS && <p className="text-xs text-ink-muted">처음 {PREVIEW_ROWS}건만 표시했습니다. 가져오기는 {rows.length}건 모두 합니다.</p>}
           {last !== null && (
-            <dl className="grid grid-cols-2 gap-x-4 text-sm tabular-nums">
+            <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-lg border border-line bg-surface-muted text-sm tabular-nums">
               {compare(last, rows).map(([k, v]) => (
-                <div key={k}>
+                <div key={k} className="bg-card px-3 py-2">
                   <dt className="text-xs text-ink-muted">{k}</dt>
-                  <dd>{v}</dd>
+                  <dd className="mt-0.5 text-ink">{v}</dd>
                 </div>
               ))}
             </dl>
@@ -297,25 +296,27 @@ function MatchTab({ ctx, tick, fees, onChanged }: { ctx: OrgContextValue; tick: 
 
   return (
     <div className="space-y-3">
-      <p className="text-sm">
-        <span className="font-medium text-ink">증빙 필요 {evidence}건</span>
-        <span className="text-ink-muted"> · 거래와 짝이 없는 출금입니다. 연도를 확정하기 전에 모두 처리해야 합니다.</span>
-      </p>
-      <div className="flex flex-wrap gap-1" role="group" aria-label="보기">
-        {FILTERS.map(([id, label]) => (
-          <button
-            key={id}
-            type="button"
-            aria-pressed={filter === id}
-            onClick={() => setFilter(id)}
-            className={`focus-ring whitespace-nowrap rounded-full border px-3 py-1.5 text-xs font-medium ${
-              filter === id ? "border-brand bg-brand-soft text-brand-strong" : "border-line bg-card text-ink-muted hover:bg-surface"
-            }`}
-          >
-            {label}
-          </button>
-        ))}
-      </div>
+      <Card padded={false}>
+        <div className="flex flex-wrap gap-1 p-2" role="group" aria-label="보기">
+          {FILTERS.map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              aria-pressed={filter === id}
+              onClick={() => setFilter(id)}
+              className={`focus-ring h-8 whitespace-nowrap rounded-md border px-3 text-xs font-medium transition-colors max-md:h-10 ${
+                filter === id ? "border-brand/40 bg-brand-soft text-brand-strong" : "border-transparent text-ink-muted hover:bg-surface hover:text-ink"
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+        <p className="rounded-b-lg border-t border-line bg-surface px-3 py-2 text-sm">
+          <span className="font-semibold tabular-nums text-ink">증빙 필요 {evidence}건</span>
+          <span className="text-ink-muted"> · 거래와 짝이 없는 출금입니다. 연도를 확정하기 전에 모두 처리해야 합니다.</span>
+        </p>
+      </Card>
       {(actionError ?? error) && <Alert tone="danger" role="alert" reveal>{actionError ?? error}</Alert>}
       {data.rows.length === 0 ? (
         <EmptyState title="이 연도에 가져온 거래내역이 없습니다. '+ KB PDF 가져오기'로 PDF를 올려 주세요." />
@@ -325,7 +326,7 @@ function MatchTab({ ctx, tick, fees, onChanged }: { ctx: OrgContextValue; tick: 
         <Table>
           <thead>
             <tr>
-              <Th numeric>일시</Th>
+              <Th numeric className="w-px">일시</Th>
               <Th className="max-sm:hidden">적요</Th>
               <Th>보낸분/받는분</Th>
               <Th numeric className="max-sm:hidden">출금</Th>
@@ -376,7 +377,7 @@ function MatchTab({ ctx, tick, fees, onChanged }: { ctx: OrgContextValue; tick: 
                   </tr>
                   {canWrite && r.transaction_id == null && open === r.id && (
                     <tr>
-                      <td colSpan={7} className="bg-surface px-3 py-2.5">
+                      <td colSpan={7} className="bg-surface px-3 py-2">
                         {cands.length === 0 ? (
                             <p className="text-xs text-ink-muted">
                               금액이 같고 날짜가 3일 안인 제출된 거래가 없습니다.{" "}

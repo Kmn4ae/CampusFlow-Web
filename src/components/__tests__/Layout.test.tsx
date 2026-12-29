@@ -372,8 +372,10 @@ describe("Layout", () => {
     await userEvent.click(screen.getByText("대시보드 본문"));
     expect(screen.queryByRole("dialog", { name: "내 정보" })).toBeNull();
     await userEvent.click(me);
+    act(() => screen.getByRole("button", { name: "로그아웃" }).focus());
     await userEvent.keyboard("{Escape}");
     expect(screen.queryByRole("dialog", { name: "내 정보" })).toBeNull();
+    expect(me).toHaveFocus(); // not lost with the button it was on
   });
 
   it("서랍은 요약만 보여준다: 승인 요청 대기(거래·변경 요청 수)와 증빙 필요, 목록은 읽지 않는다", async () => {

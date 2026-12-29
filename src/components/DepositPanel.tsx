@@ -130,17 +130,18 @@ export default function DepositPanel({ ctx, matches, onChanged }: { ctx: OrgCont
         </Alert>
       )}
       {rows.length > 0 && (
-        <>
-          <Table>
+        <div>
+          <Table wrapperClassName="rounded-b-none">
             <thead>
               <tr>
                 <Th aria-label="선택" />
-                {/* The matched student and the reason come first: on a phone they must be in view next to the tick box */}
+                {/* The matched student and the reason come first: on a phone they must be in view next to the tick box, and so must
+                    the money, which stands under the student there */}
                 <Th>학생</Th>
                 <Th>상태</Th>
-                <Th numeric>일시</Th>
+                <Th numeric className="max-lg:hidden">일시</Th>
                 <Th>보낸분/받는분</Th>
-                <Th numeric>입금</Th>
+                <Th numeric className="max-lg:hidden">입금</Th>
                 <Th numeric>기준 회비</Th>
               </tr>
             </thead>
@@ -179,6 +180,8 @@ export default function DepositPanel({ ctx, matches, onChanged }: { ctx: OrgCont
                           ))}
                         </Select>
                       )}
+                      <span className="mt-1 block text-income lg:hidden">+{formatWon(m.row.in_amount)}</span>
+                      <span className="block text-xs text-ink-muted lg:hidden">{kstText(m.row.occurred_at)}</span>
                     </Td>
                     <Td className="min-w-40 sm:min-w-48">
                       {blocked ? (
@@ -204,22 +207,25 @@ export default function DepositPanel({ ctx, matches, onChanged }: { ctx: OrgCont
                         </>
                       )}
                     </Td>
-                    <Td numeric>{kstText(m.row.occurred_at)}</Td>
+                    <Td numeric className="max-lg:hidden">{kstText(m.row.occurred_at)}</Td>
                     <Td className="min-w-28">
                       {m.row.counterparty}
                       {m.row.remit_memo && <span className="block text-xs text-ink-muted">{m.row.remit_memo}</span>}
                     </Td>
-                    <Td numeric className="text-income">{formatWon(m.row.in_amount)}</Td>
+                    <Td numeric className="text-income max-lg:hidden">{formatWon(m.row.in_amount)}</Td>
                     <Td numeric>{picked?.due != null ? formatWon(picked.due) : "—"}</Td>
                   </tr>
                 );
               })}
             </tbody>
           </Table>
-          <Button variant="primary" disabled={locked || todo.length === 0} onClick={() => void run()}>
-            {busy ? "만드는 중…" : `선택한 ${todo.length}건 만들기`}
-          </Button>
-        </>
+          {/* The foot of the table: what the ticks above it come to */}
+          <div className="rounded-b-lg border border-t-0 border-line bg-surface px-3 py-2">
+            <Button variant="primary" disabled={locked || todo.length === 0} onClick={() => void run()}>
+              {busy ? "만드는 중…" : `선택한 ${todo.length}건 만들기`}
+            </Button>
+          </div>
+        </div>
       )}
     </section>
   );

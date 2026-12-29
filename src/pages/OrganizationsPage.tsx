@@ -50,15 +50,18 @@ export default function OrganizationsPage({ email }: { email: string }) {
   );
 
   return (
-    <main className="min-h-screen bg-surface px-4 py-6 text-sm text-ink">
-      <div className="mx-auto w-full max-w-3xl space-y-6 break-words break-keep">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="flex items-center gap-2.5">
-            <BrandMark />
-            <h1 className="text-xl font-semibold tracking-tight">조직 관리</h1>
+    <main className="min-h-screen bg-surface text-sm text-ink">
+      {/* The app's top bar, without the app */}
+      <div className="border-b border-line bg-card">
+        <div className="mx-auto flex h-14 max-w-3xl items-center justify-between gap-3 px-4">
+          <div className="flex items-center gap-2">
+            <BrandMark className="h-7 w-7 text-sm" />
+            <h1 className="text-base font-semibold tracking-tight">조직 관리</h1>
           </div>
           <Link to="/" className={buttonClass()}>처음 화면으로</Link>
         </div>
+      </div>
+      <div className="mx-auto w-full max-w-3xl space-y-6 break-words break-keep px-4 py-6">
         {rows === undefined ? (
           failed || <p className="text-ink-muted">불러오는 중…</p>
         ) : rows === null ? (
@@ -88,11 +91,11 @@ export default function OrganizationsPage({ email }: { email: string }) {
               ) : (
                 <ul className={`divide-y divide-surface-muted ${CARD}`}>
                   {rows.map((o) => (
-                    <li key={o.id} className="space-y-0.5 px-4 py-3 sm:px-5">
+                    <li key={o.id} className="px-4 py-2.5 sm:flex sm:items-baseline sm:justify-between sm:gap-6 sm:px-5">
                       <p>
                         <span className="font-medium">{o.name}</span> <span className="text-ink-muted">{o.slug}</span>
                       </p>
-                      <p className="text-ink-muted">
+                      <p className="tabular-nums text-ink-muted">
                         {o.year === null ? "회계연도 없음" : `${o.year}년도`} · {o.approver_title ?? "승인 자리"} {o.approver_name ?? "공석"}
                       </p>
                     </li>
@@ -195,7 +198,7 @@ function AddForm({ onAdded, onSettled }: { onAdded(o: Added | null): void; onSet
             </FormField>
           </div>
           <p className="text-ink-muted">
-            <span className="whitespace-nowrap">{period(v)}</span> 사이의 거래만 적을 수 있습니다.
+            <span className="whitespace-nowrap tabular-nums">{period(v)}</span> 사이의 거래만 적을 수 있습니다.
           </p>
         </fieldset>
         <fieldset className={GROUP}>

@@ -13,7 +13,7 @@ import { listYearOfficers } from "../../lib/db/org";
 import { getRefundLink, listLinkHistory, listTransactionEvidences } from "../../lib/db/refunds";
 import { answer, mountConfirm } from "../../test/confirm";
 import { OWN_TITLES, makeCtx, officer, role, year } from "../../test/orgFixtures";
-import type { FeeData, Transaction, TransactionAction, TransactionDetail } from "../../types/ledger";
+import type { FeeData, Signoff, Transaction, TransactionAction, TransactionDetail } from "../../types/ledger";
 import { notify } from "../../components/Toast";
 import TransactionDetailPage from "../TransactionDetailPage";
 
@@ -229,6 +229,59 @@ describe("TransactionDetailPage", () => {
     it("경고에 적힌 번호와 맞춰 볼 수 있게 거래 번호를 보인다", async () => {
       await open({});
       expect(screen.getByText("거래 번호").nextSibling).toHaveTextContent("#7");
+    });
+  });
+
+  describe("결재란", () => {
+    const NAMES = new Map([["u1", "김작성"], ["u2", "이승인"], ["u3", "박대행"], ["u4", "최확인"]]);
+    const since = { created_at: "2026-03-01T00:00:00+00:00" };
+    const sign = (step: Signoff["step"], user_id: string, day: number, reason = ""): Signoff => ({ id: day, transaction_id: 7, step, user_id, reason, created_at: `2026-04-0${day}T03:00:00+00:00` });
+    const open = async (status: Transaction["status"], signoffs: Signoff[], over: Partial<TransactionDetail> = {}, ctx = makeCtx()) => {
+      cleanup();
+      vi.mocked(loadTransactionDetail).mockResolvedValue(detail([], { tx: { ...tx, status, submitted_at: status === "draft" ? null : "2026-04-01T03:00:00+00:00" }, signoffs, names: NAMES, ...over }));
+      renderPage(ctx);
+      const list = await screen.findByRole("list", { name: "결재란" });
+      await act(async () => {}); // the officers are read after the row
+      return within(list).getAllByRole("listitem").map((li) => li.textContent);
+    };
+
+    it("칸의 제목은 조직이 정한 역할 이름이고, 빈자리를 대신한 서명에는 누구의 대행인지 적는다", async () => {
+      vi.mocked(listYearOfficers).mockResolvedValue([officer(4, OWN_TITLES[0], "", since), officer(3, OWN_TITLES[2], "", since)]);
+      const own = makeCtx({ roles: OWN_TITLES });
+      expect(await open("approved", [sign("confirm", "u4", 2), sign("approve", "u3", 3)], {}, own)).toEqual([
+        "작성김작성2026-04-01", "확인 · 회계최확인2026-04-02", "승인 · 회장박대행부회장 대행2026-04-03",
+      ]);
+      // the approver left while it waited: the 회계's second signature closed it, and does not read as the 회장's
+      expect((await open("approved", [sign("confirm", "u4", 2), sign("confirm", "u4", 3)], {}, own))[2]).toBe("승인 · 회장최확인회계2026-04-03확인으로 확정");
+      const second = { ...OWN_TITLES[0], id: 9, name: "부회계", sort_order: 9 }; // two roles may confirm: the box has the title of the first
+      vi.mocked(listYearOfficers).mockResolvedValue([officer(4, second, "", since)]);
+      expect((await open("approving", [sign("confirm", "u4", 2)], {}, makeCtx({ roles: [...OWN_TITLES, second] })))[1]).toBe("확인 · 회계최확인부회계2026-04-02");
+    });
+
+    it("임원 명단을 읽지 못하면 누구의 자리인지 확인하지 못했다고 적고, 읽는 동안에는 아무 말도 하지 않는다", async () => {
+      vi.mocked(listYearOfficers).mockRejectedValue(new Error("x"));
+      expect((await open("approved", [sign("confirm", "u4", 2), sign("approve", "u3", 3)]))[2]).toBe("승인 · 학회장박대행직책 확인 불가2026-04-03");
+      vi.mocked(listYearOfficers).mockReturnValue(new Promise(() => {}));
+      expect((await open("approved", [sign("confirm", "u4", 2), sign("approve", "u3", 3)]))[2]).toBe("승인 · 학회장박대행2026-04-03");
+    });
+
+    it("아직인 칸, 건너뛴 칸, 반려한 칸, 감사 확인으로 대신한 칸을 서로 다르게 적는다", async () => {
+      const { roles: [treasurer, president] } = makeCtx();
+      vi.mocked(listYearOfficers).mockResolvedValue([officer(4, treasurer, "", since), officer(2, president, "", since)]);
+      const [confirm, approve] = ["확인 · 총무", "승인 · 학회장"];
+      const none = "—서명 없음";
+      expect(await open("draft", [])).toEqual(["작성김작성제출 전", `${confirm}${none}`, `${approve}${none}`]);
+      expect((await open("cancelled", [], { tx: { ...tx, status: "cancelled", submitted_at: null } }))[0]).toBe("작성김작성제출 안 함");
+      expect(await open("confirming", [])).toEqual(["작성김작성2026-04-01", `${confirm}대기`, `${approve}${none}`]);
+      expect((await open("approving", [])).slice(1)).toEqual([`${confirm}건너뜀`, `${approve}대기`]);
+      expect((await open("approving", [sign("confirm", "u4", 2), sign("audit", "u3", 6)])).slice(1)).toEqual([`${confirm}최확인2026-04-02`, `${approve}대기감사 확인박대행2026-04-06`]);
+      expect((await open("approved", [sign("confirm", "u4", 2), sign("audit", "u3", 6), sign("audit", "u4", 7)]))[2]).toBe(`${approve}감사 확인박대행2026-04-06최확인2026-04-07`);
+      expect((await open("approved", [sign("confirm", "u4", 2), sign("audit", "u3", 6), sign("approve", "u2", 7)]))[2]).toBe(`${approve}이승인2026-04-07감사 확인박대행2026-04-06`);
+      expect((await open("approved", [sign("confirm", "u4", 2)])).slice(1)).toEqual([`${confirm}최확인2026-04-02`, `${approve}건너뜀확인으로 확정`]);
+      expect((await open("approved", [])).slice(1)).toEqual([`${confirm}기록 없음`, `${approve}기록 없음`]);
+      expect((await open("approved", [sign("approve", "u9", 2, "자동 이월")])).slice(1)).toEqual([`${confirm}건너뜀`, `${approve}이름 미등록2026-04-02자동 이월`]); // by last year's officers
+      const history = [{ id: 1, table_name: "transactions", row_id: 7, op: "UPDATE" as const, actor: "u4", created_at: "2026-04-02T03:00:00+00:00", old_row: { status: "confirming" }, new_row: { status: "rejected" } }];
+      expect((await open("rejected", [sign("reject", "u4", 2, "금액 오류")], { history })).slice(1)).toEqual([`${confirm}반려최확인2026-04-02`, `${approve}${none}`]); // the reason is said once, below
     });
   });
 

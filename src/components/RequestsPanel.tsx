@@ -261,7 +261,7 @@ export default function RequestsPanel({ ctx }: { ctx: OrgContextValue }) {
         <Table aria-label="변경 요청 목록">
           <thead>
             <tr>
-              <Th numeric>날짜</Th>
+              <Th numeric className="w-px">날짜</Th>
               <Th>내용</Th>
               <Th>상태</Th>
               <Th>작성자</Th>

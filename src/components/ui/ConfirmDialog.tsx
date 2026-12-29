@@ -110,13 +110,13 @@ export default function ConfirmDialog({ scope }: { scope: string }) {
         aria-labelledby={`${id}-title`}
         aria-describedby={`${id}-message`}
         inert={!open}
-        className={`max-h-[90dvh] w-full max-w-sm overflow-y-auto overscroll-contain break-words break-keep rounded-2xl border border-black/[0.04] bg-card p-6 text-sm text-ink shadow-xl transition-[scale] duration-200 ease-glide ${
+        className={`max-h-[90dvh] w-full max-w-sm overflow-y-auto overscroll-contain break-words break-keep rounded-lg border border-line bg-card p-5 text-sm text-ink shadow-xl transition-[scale] duration-200 ease-glide ${
           open ? "starting:scale-95" : "scale-95"
         }`}
       >
         <h2 id={`${id}-title`} className="text-base font-semibold">{title}</h2>
         <p id={`${id}-message`} className="mt-2 whitespace-pre-line text-ink-muted">{message}</p>
-        <div className="mt-6 flex flex-wrap justify-end gap-2">
+        <div className="mt-5 flex flex-wrap justify-end gap-2">
           <Button ref={cancel} onClick={() => settle(false)}>{cancelLabel}</Button>
           <Button ref={confirm} variant={tone} onClick={() => settle(true)}>{confirmLabel}</Button>
         </div>

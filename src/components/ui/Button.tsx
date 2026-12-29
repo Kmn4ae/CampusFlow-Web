@@ -5,16 +5,16 @@ export type ButtonVariant = "primary" | "secondary" | "ghost" | "danger";
 export type ButtonSize = "sm" | "md";
 
 const VARIANT: Record<ButtonVariant, string> = {
-  primary: "bg-brand-strong text-white shadow-xs enabled:hover:bg-brand-deep [a&]:hover:bg-brand-deep",
-  secondary: "border border-line bg-card text-ink shadow-xs enabled:hover:bg-surface [a&]:hover:bg-surface",
+  primary: "bg-brand-strong text-white enabled:hover:bg-brand-deep [a&]:hover:bg-brand-deep",
+  secondary: "border border-line bg-card text-ink enabled:hover:bg-surface [a&]:hover:bg-surface",
   ghost: "text-ink-muted enabled:hover:bg-surface-muted enabled:hover:text-ink [a&]:hover:bg-surface-muted [a&]:hover:text-ink",
-  danger: "bg-danger text-white shadow-xs enabled:hover:bg-danger-strong [a&]:hover:bg-danger-strong",
+  danger: "bg-danger text-white enabled:hover:bg-danger-strong [a&]:hover:bg-danger-strong",
 };
-const SIZE: Record<ButtonSize, string> = { sm: "h-8 px-3 text-xs max-md:h-10", md: "h-10 px-4 text-sm" };
+const SIZE: Record<ButtonSize, string> = { sm: "h-8 px-2.5 text-xs max-md:h-10", md: "h-9 px-3.5 text-sm max-md:h-10" };
 
 /** The look alone, for a link that should read as a button: `<Link className={buttonClass("primary")}>`. */
 export const buttonClass = (variant: ButtonVariant = "secondary", size: ButtonSize = "md") =>
-  `focus-ring press inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg font-medium disabled:cursor-not-allowed disabled:opacity-50 ${VARIANT[variant]} ${SIZE[size]}`;
+  `focus-ring press inline-flex shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-md font-medium disabled:cursor-not-allowed disabled:opacity-50 ${VARIANT[variant]} ${SIZE[size]}`;
 
 /** `loading` disables the button and adds a spinner; its name stays the same. `className` is for margin and width only. */
 export default function Button({
